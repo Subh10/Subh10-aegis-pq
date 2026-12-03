@@ -47,8 +47,16 @@ The action will:
 - [x] Published v0.1.0 tag/release with immutable action reference.
 - [x] Marketplace listing copy, categories/search terms, and action branding/icon metadata.
 - [x] Marketplace submission and public listing visibility confirmed.
-- [x] Released Action install smoke test passed for PQC-only, classical-only, mixed, and classical-policy failure scenarios.
-- [ ] Separate public demo repository populated and independently tested (pending repository-creation capability).
+- [x] Released Action install smoke test passed for PQC-only, classical-only, mixed, and classical-policy failure scenarios in the source repository.
+- [x] Separate public demo repository populated and independently tested: [Subh10/aegis-pq-marketplace-demo](https://github.com/Subh10/aegis-pq-marketplace-demo).
+- [x] Published Subh10/Subh10-aegis-pq@v0.1.0 integration workflow passed in the separate demo repository: [Actions run #47152909696](https://github.com/Subh10/aegis-pq-marketplace-demo/actions/runs/47152909696).
+- [ ] Independently inspect the rendered Marketplace listing UI and verify its visual presentation.
+
+### External demo evidence and scope
+
+The public demo workflow tested the published v0.1.0 Action against three separate Cargo manifest fixtures: PQC-only, classical-only, and mixed dependency sets. It asserted the generated JSON counts and verified the fail-on-classical policy behavior (success for PQC-only; expected failure for classical-only and mixed).
+
+The demo intentionally uses manifest-only fixtures and exercises the Action's Cargo.toml fallback path. It does not perform Cargo dependency resolution, compile the fixture projects, exercise runtime cryptography, or inspect application code. This is an independent-repository Action integration test, not a full real-world Rust build or cryptographic validation.
 
 ## Relationship to the cryptographic engine
 
