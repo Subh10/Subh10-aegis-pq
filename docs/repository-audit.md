@@ -255,3 +255,18 @@ Use a modular monolith and a portable scanner core.
 ## 10. Known limitations of this audit
 
 This audit is based on the repository's public/default-branch Git tree and fetched text source files at the commit identified above, plus GitHub Actions run metadata for that commit. It did not run a local build in a clean environment, perform a penetration test, audit every upstream dependency, validate license provenance for all transitive packages, or conduct an independent cryptographic review. Large vector fixture contents were assessed through their metadata, provenance documentation and test runners rather than manually reproducing every vector in this report.
+
+
+## 11. Implementation progress after the audit
+
+The following first-phase scanner hardening changes were committed to `main` after the audit snapshot:
+
+- Escaped repository-controlled values in Markdown table output.
+- Restricted the selected scan root and resolved workspace member manifests to the checked-out workspace, including symlink resolution checks.
+- Added explicit size/count limits for Cargo.lock, Cargo.toml, workspace member manifests, workspace members and package entries.
+- Added manifest fallback handling for renamed package aliases and target-specific dependency tables.
+- Added regression tests for malicious Markdown values, scan-root traversal, workspace symlink escape and input-size limits.
+
+**Validation:** GitHub Actions CI run #85 completed successfully on commit `9aecd844cba99403d1bd7f0e736bf0c0a3ba7fd2`. Both the stable and Rust 1.87 jobs passed; Python scanner unit tests, formatting, Clippy, workspace tests, ML-KEM evaluation tests and NIST vector tests all passed. The current-branch Marketplace Action workflow also completed successfully on commit `742c4defd3ebc3d1eebd79341fdf0b2c633301ae` (run `47227011281`).
+
+These changes are on `main`; they do not alter the already-published immutable `v0.1.0` tag. A future release must be versioned and tested separately before Marketplace consumers receive the hardened scanner.
