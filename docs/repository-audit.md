@@ -213,10 +213,10 @@ Use a modular monolith and a portable scanner core.
 - [x] Select the narrowest valuable MVP.
 
 ### Phase 1 — Scanner safety and evidence quality
-- [ ] Escape all untrusted values in Markdown output.
-- [ ] Enforce scan-root and workspace-member path containment.
-- [ ] Add bounded input and workspace limits.
-- [ ] Add adversarial/malformed input tests.
+- [x] Escape all untrusted values in Markdown output.
+- [x] Enforce scan-root and workspace-member path containment.
+- [x] Add bounded input and workspace limits.
+- [x] Add adversarial Markdown, path escape, symlink escape and size-limit tests.
 - [ ] Add explicit evidence/source types and registry version to JSON.
 - [ ] Add tests for package aliases and target-specific declarations.
 - [ ] Preserve schema v1 and action output compatibility; introduce schema v2 additively.
