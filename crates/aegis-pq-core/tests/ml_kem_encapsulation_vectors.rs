@@ -10,6 +10,7 @@ use ml_kem::{EncapsulationKey, MlKem768, array::ArrayN, kem::TryKeyInit};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Fixture {
     revision: String,
     upstream_commit: String,
@@ -19,6 +20,7 @@ struct Fixture {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Vector {
     tc_id: u32,
     ek: String,
