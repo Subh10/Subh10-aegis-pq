@@ -8,7 +8,7 @@
 
 ## Decision summary
 
-Use the RustCrypto `ml-kem` crate as the first candidate for an implementation spike, subject to the gates below. Do not implement ML-KEM primitives in this repository and do not expose a stable public API until conformance, interoperability, dependency, and security reviews are complete.
+Use the RustCrypto `ml-kem` crate as the first candidate for an implementation spike, subject to the gates below. The exact upstream release inspected for this decision is `0.3.4`. Do not implement ML-KEM primitives in this repository and do not expose a stable public API until conformance, interoperability, dependency, and security reviews are complete.
 
 Candidate: [RustCrypto ml-kem on docs.rs](https://docs.rs/ml-kem/latest/ml_kem/)
 
@@ -16,8 +16,8 @@ The crate documentation describes a pure-Rust implementation of final FIPS 203 a
 
 ## Compatibility and dependency controls
 
-- The workspace currently declares Rust 1.85. The current candidate's recent changelog records a dependency security update that raises the MSRV to Rust 1.87. Confirm the exact published crate metadata and CI toolchain before adding it; do not silently raise the workspace MSRV.
-- Pin the exact reviewed crate version in the lockfile once implementation begins. Avoid floating or wildcard dependency versions.
+- The workspace currently declares Rust 1.85. The inspected upstream `ml-kem` `0.3.4` manifest explicitly declares `rust-version = "1.87"`; its changelog also records the `ctutils` security update and MSRV increase to 1.87. The current CI uses the moving `stable` toolchain, but the workspace MSRV remains 1.85. Do not add `0.3.4` until the project explicitly approves raising its declared MSRV to at least 1.87, and pin the toolchain/MSRV policy consistently.
+- If adoption proceeds, pin `ml-kem = 0.3.4` exactly and commit the generated lockfile. Avoid floating or wildcard dependency versions.
 - Review the complete transitive dependency tree, licenses, release provenance, advisories, and upstream maintenance activity before adoption.
 - Keep optional features minimal. In particular, do not enable deterministic/hazmat APIs in production builds.
 - Enable and test secret zeroization support where compatible with the selected API and threat model.
