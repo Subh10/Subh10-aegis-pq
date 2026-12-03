@@ -12,6 +12,10 @@ use ml_kem::{
     ml_kem_768::{Ciphertext, DecapsulationKey},
 };
 use serde::Deserialize;
+use sha3::{
+    Shake256,
+    digest::{ExtendableOutput, Update, XofReader},
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +34,17 @@ struct Vector {
     dk: String,
     c: String,
     k: String,
+}
+
+fn implicit_rejection_secret(z: &[u8], ciphertext: &[u8]) -> [u8; 32] {
+    // FIPS 203: J(z || c) = SHAKE256(z || c, 32).
+    let mut hasher = Shake256::default();
+    hasher.update(z);
+    hasher.update(ciphertext);
+    let mut reader = hasher.finalize_xof();
+    let mut output = [0u8; 32];
+    reader.read(&mut output);
+    output
 }
 
 fn decode_hex(input: &str) -> Vec<u8> {
@@ -62,6 +77,9 @@ fn nist_fips203_ml_kem_768_decapsulation_vectors_match() {
     );
     assert_eq!(fixture.tests.len(), 10, "expected complete tgId 5 group");
 
+    let mut implicit_rejection_cases = 0usize;
+    let mut valid_decapsulation_cases = 0usize;
+
     for vector in fixture.tests {
         let dk_bytes = decode_hex(&vector.dk);
         let ciphertext_bytes = decode_hex(&vector.c);
@@ -81,6 +99,17 @@ fn nist_fips203_ml_kem_768_decapsulation_vectors_match() {
 
         let shared_secret = dk.decapsulate(&ciphertext);
 
+        // The expanded FIPS 203 decapsulation key ends with the 32-byte z value.
+        // Compare the NIST expected result with J(z || c) to positively identify
+        // cases that exercised implicit rejection, without exposing a validity flag.
+        let z = &dk_bytes[2368..2400];
+        let fallback_secret = implicit_rejection_secret(z, &ciphertext_bytes);
+        if expected_shared_secret.as_slice() == fallback_secret {
+            implicit_rejection_cases += 1;
+        } else {
+            valid_decapsulation_cases += 1;
+        }
+
         assert_eq!(
             shared_secret.as_slice(),
             expected_shared_secret.as_slice(),
@@ -88,4 +117,13 @@ fn nist_fips203_ml_kem_768_decapsulation_vectors_match() {
             vector.tc_id
         );
     }
+
+    assert!(
+        implicit_rejection_cases > 0,
+        "NIST decapsulation VAL group must exercise implicit rejection"
+    );
+    assert!(
+        valid_decapsulation_cases > 0,
+        "NIST decapsulation VAL group must exercise valid decapsulation"
+    );
 }
