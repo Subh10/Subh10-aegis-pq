@@ -49,3 +49,5 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Test ML-KEM evaluation feature on MSRV
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
+      - name: Test NIST ML-KEM vector suite on MSRV
+        run: cargo test --workspace --features aegis-pq-core/ml-kem-nist-vectors
