@@ -14,7 +14,7 @@ The action will:
 1. Read a target Rust workspace's Cargo.lock (preferred) and Cargo.toml.
 2. Inventory recognized PQC-related packages, including ML-KEM, ML-DSA, SLH-DSA and known PQC provider crates.
 3. Separately identify selected classical/public-key cryptography dependencies that may deserve migration review.
-4. Emit a concise Markdown summary in the GitHub Actions job summary and a machine-readable JSON report as an artifact.
+4. Emit a concise Markdown summary in the GitHub Actions job summary and a machine-readable JSON report whose path is exposed as an action output; consuming workflows can upload it as an artifact.
 5. Support a configurable report-only mode and an opt-in failure threshold for policy enforcement.
 
 ## Explicit non-goals
