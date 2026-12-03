@@ -3,6 +3,9 @@
 //! Cryptographic functionality is currently limited to the explicitly gated ML-KEM evaluation module.
 //! The evaluation module is not a production-ready API. Do not use this scaffold to protect data or authenticate messages.
 
+/// Evidence-oriented inventory model shared by discovery tools.
+pub mod inventory;
+
 /// Current scaffold version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
