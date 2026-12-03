@@ -1,67 +1,98 @@
 # AEGIS-PQ
 
-**A post-quantum cryptography platform for application developers and enterprises.**
+**Post-quantum cryptography engineering and Rust dependency inventory for application developers.**
 
-AEGIS-PQ is an early-stage, Rust-first project exploring a production-oriented platform for post-quantum cryptography (PQC), enterprise trust infrastructure, and cryptographic research.
+AEGIS-PQ is an early-stage, Rust-first project. It currently contains (1) a GitHub Action that inventories selected cryptography dependency names in Rust workspaces and (2) an opt-in ML-KEM-768 evaluation track with pinned NIST vectors and independent OpenSSL interoperability tests.
 
-> **Security status:** This repository is an initial scaffold, not a production cryptographic implementation. It does not currently provide validated encryption, signatures, key management, or PKI. Do not use it to protect real data.
+> **Security status:** The GitHub Action is a dependency inventory, not a cryptographic audit or quantum-safety certification. The ML-KEM code is an evaluation integration, not a stable production cryptographic API. Do not use this repository as a production cryptographic service or to protect real data.
+
+## GitHub Action: Rust PQC Inventory
+
+Use AEGIS-PQ to inventory recognized post-quantum packages and selected classical public-key cryptography dependencies in a Rust repository.
+
+```yaml
+name: PQC dependency inventory
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pqc-inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inventory cryptography dependencies
+        id: aegis-pq
+        uses: Subh10/Subh10-aegis-pq@main
+        with:
+          path: .
+          fail-on-classical: "false"
+```
+
+The action reads `Cargo.lock` when available, otherwise it falls back to direct dependencies in `Cargo.toml`. It writes a Markdown summary to the Actions job summary and a JSON report to the runner temporary directory; the report path and category counts are exposed as action outputs.
+
+Inputs:
+- `path`: Rust workspace directory, default `.`.
+- `fail-on-classical`: optional policy gate that fails when selected classical public-key package names are found. Default `false`.
+
+Outputs:
+- `report`: path to the generated JSON report.
+- `pqc-count`: recognized post-quantum package entries.
+- `classical-count`: selected classical public-key package entries.
+
+**Important limitations:** classification is based on package names and a deliberately limited list. Dependency presence does not prove runtime use; absence does not prove that no cryptography is present. The action does not inspect algorithms, key sizes, protocols, source-level usage, or runtime behavior. A finding is a prompt for engineering review, not a vulnerability verdict.
+
+For a report artifact, add `actions/upload-artifact` to your workflow using the `report` output path. Pin third-party actions to reviewed immutable commit SHAs in security-sensitive workflows.
 
 ## Project pillars
 
-- **AEGIS-PQ Core** — developer-facing cryptographic APIs and standardized post-quantum algorithms.
-- **AEGIS-PQ Trust** — certificate and identity workflows, enterprise PKI integration, and HSM/KMS interfaces.
-- **AEGIS Research Lab** — experimental algorithms, benchmarks, and reproducible research kept separate from production paths.
+- **AEGIS-PQ Core** — developer-facing cryptographic abstractions and standards-based algorithm integrations.
+- **AEGIS-PQ Trust** — future certificate, identity, PKI, and HSM/KMS integration work.
+- **AEGIS Research Lab** — experimental algorithms and reproducible research isolated from production paths.
 
 ## Cryptographic direction
 
-The initial standards roadmap prioritizes NIST-standardized algorithms:
-
+The standards roadmap prioritizes:
 - **ML-KEM** (FIPS 203) for key encapsulation.
 - **ML-DSA** (FIPS 204) for digital signatures.
 - **SLH-DSA** (FIPS 205) for hash-based digital signatures.
 
-Algorithm selection, parameter sets, implementation dependencies, and interoperability profiles must be reviewed before implementation. Experimental algorithms must never be enabled in production by default.
+### ML-KEM-768 evaluation evidence
 
-## Repository status
+The opt-in ML-KEM evaluation uses RustCrypto `ml-kem` 0.3.4. The repository's pinned ML-KEM-768 test corpus includes 80 NIST ACVP-Server FIPS 203 test cases across key generation, encapsulation, decapsulation, and key checks. A separate OpenSSL 3.5.10 harness matched 25 encapsulation and 10 decapsulation expected outputs byte-for-byte.
 
-Current milestone: **v0.1.0 — foundation and architecture**
+These are test results for the covered cases, not ACVP validation, FIPS 140 validation, a side-channel assessment, independent security audit, or production-security certification. The OpenSSL deterministic `ikme` parameter is used only in the isolated interoperability test harness.
 
-The first milestone establishes repository structure, engineering policy, threat-model documentation, and CI. Subsequent milestones will add carefully reviewed implementations and interoperability tests.
+Enable evaluation tests locally with:
 
-## Development principles
-
-1. Prefer standardized, independently reviewed cryptographic implementations over bespoke primitives.
-2. Keep research code isolated from production APIs and release artifacts.
-3. Make security claims only when supported by evidence and clearly stated assumptions.
-4. Treat constant-time behavior, memory handling, randomness, side channels, and dependency provenance as first-class concerns.
-5. Passing tests is necessary but does not establish cryptographic security.
-
-## Planned workspace
-
-```text
-crates/
-  aegis-pq-core/       # Stable developer-facing abstractions
-  aegis-pq-trust/      # PKI and enterprise trust integrations
-  aegis-pq-research/   # Experimental work; never a production dependency
-docs/
-  architecture.md
-  threat-model.md
-  roadmap.md
+```bash
+cargo test --workspace --features aegis-pq-core/ml-kem-eval
+cargo test --workspace --features aegis-pq-core/ml-kem-nist-vectors
 ```
 
-## Getting started
+Do not enable the test-only `ml-kem-nist-vectors` feature in production builds.
 
-The workspace is being established. Once the initial Rust crates land, build and test with:
+## Development
 
 ```bash
 cargo fmt --all -- --check
-cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+python3 -m unittest discover -s tests -v
 ```
 
-## Contributing
+Rust 1.87 is the minimum supported toolchain. Python 3.11+ is required for the inventory scanner.
 
-Please read [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), and the architecture and threat-model documents before proposing cryptographic changes.
+## Security and project status
+
+Read [SECURITY.md](SECURITY.md), [docs/threat-model.md](docs/threat-model.md), [docs/ml-kem-validation-plan.md](docs/ml-kem-validation-plan.md), and [docs/marketplace-preview-scope.md](docs/marketplace-preview-scope.md).
+
+The GitHub Action is an early developer preview. The cryptographic workspace remains under evaluation; production APIs, fuzzing of public parsing boundaries, ML-DSA/SLH-DSA integrations, and independent security review remain future work.
 
 ## License
 
