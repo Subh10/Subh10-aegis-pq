@@ -1,8 +1,8 @@
 # AEGIS-PQ
 
-**Post-quantum cryptography engineering and Rust dependency inventory for application developers.**
+**Inventory post-quantum and classical cryptography dependencies in Rust projects.**
 
-AEGIS-PQ is an early-stage, Rust-first project. It currently contains (1) a GitHub Action that inventories selected cryptography dependency names in Rust workspaces and (2) an opt-in ML-KEM-768 evaluation track with pinned NIST vectors and independent OpenSSL interoperability tests.
+AEGIS-PQ is an early-stage, Rust-first project. Its GitHub Action inventories selected cryptography dependency names in Rust workspaces, while its opt-in ML-KEM-768 evaluation track includes pinned NIST vectors and independent OpenSSL interoperability tests.
 
 > **Security status:** The GitHub Action is a dependency inventory, not a cryptographic audit or quantum-safety certification. The ML-KEM code is an evaluation integration, not a stable production cryptographic API. Do not use this repository as a production cryptographic service or to protect real data.
 
@@ -90,7 +90,7 @@ Rust 1.87 is the minimum supported toolchain. Python 3.11+ is required for the i
 
 ## Security and project status
 
-Read [SECURITY.md](SECURITY.md), [docs/threat-model.md](docs/threat-model.md), [docs/ml-kem-validation-plan.md](docs/ml-kem-validation-plan.md), [docs/marketplace-preview-scope.md](docs/marketplace-preview-scope.md), and the [GitHub Marketplace listing draft](docs/marketplace-listing.md).
+Read [SECURITY.md](SECURITY.md), [docs/threat-model.md](docs/threat-model.md), [docs/ml-kem-validation-plan.md](docs/ml-kem-validation-plan.md), [docs/marketplace-preview-scope.md](docs/marketplace-preview-scope.md), and the [GitHub Marketplace listing](docs/marketplace-listing.md).
 
 The GitHub Action is an early developer preview. The cryptographic workspace remains under evaluation; production APIs, fuzzing of public parsing boundaries, ML-DSA/SLH-DSA integrations, and independent security review remain future work.
 
