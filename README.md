@@ -88,6 +88,10 @@ python3 -m unittest discover -s tests -v
 
 Rust 1.87 is the minimum supported toolchain. Python 3.11+ is required for the inventory scanner.
 
+## Enterprise product direction
+
+The next product milestone is **AEGIS-PQ Discover**, an evidence-based cryptographic inventory engine for Rust repositories. The repository audit, MVP specification, and staged architecture are documented in [docs/repository-audit.md](docs/repository-audit.md), [docs/PRODUCT_SPEC.md](docs/PRODUCT_SPEC.md), and [docs/architecture.md](docs/architecture.md). Enterprise capabilities are planned incrementally; they are not yet implemented in this repository.
+
 ## Security and project status
 
 Read [SECURITY.md](SECURITY.md), [docs/threat-model.md](docs/threat-model.md), [docs/ml-kem-validation-plan.md](docs/ml-kem-validation-plan.md), [docs/marketplace-preview-scope.md](docs/marketplace-preview-scope.md), and the [GitHub Marketplace listing](docs/marketplace-listing.md).
