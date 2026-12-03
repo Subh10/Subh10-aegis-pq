@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/aegis-pq-core",
+    "crates/aegis-pq-trust",
+    "crates/aegis-pq-research",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/Subh10/Subh10-aegis-pq"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = "warn"
