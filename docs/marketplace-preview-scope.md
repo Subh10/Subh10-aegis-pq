@@ -1,0 +1,52 @@
+# AEGIS-PQ GitHub Marketplace Preview — Product Scope
+
+**Working product:** AEGIS-PQ Rust PQC Inventory  
+**Distribution:** GitHub Marketplace Action, backed by a small dependency-free Python scanner  
+**Target:** First public developer-preview release, not a cryptographic product certification.
+
+## User problem
+
+Rust maintainers need a quick, repeatable way to inventory post-quantum cryptography dependencies in a repository and identify where a migration assessment may be needed. Today this often requires manually inspecting Cargo manifests and lockfiles.
+
+## v0.1.0 action behavior
+
+The action will:
+1. Read a target Rust workspace's Cargo.lock (preferred) and Cargo.toml.
+2. Inventory recognized PQC-related packages, including ML-KEM, ML-DSA, SLH-DSA and known PQC provider crates.
+3. Separately identify selected classical/public-key cryptography dependencies that may deserve migration review.
+4. Emit a concise Markdown summary in the GitHub Actions job summary and a machine-readable JSON report as an artifact.
+5. Support a configurable report-only mode and an opt-in failure threshold for policy enforcement.
+
+## Explicit non-goals
+
+- It does not inspect cryptographic correctness, runtime usage, key sizes, protocol negotiation, or cryptographic configuration.
+- It does not certify that a repository is quantum-safe or vulnerable.
+- A dependency's presence does not prove that the code uses it; absence does not prove that no cryptography is present.
+- It does not invoke AEGIS-PQ's experimental ML-KEM evaluation feature in a user's project.
+- It does not issue, store, or process keys or secrets.
+
+## Implementation constraints
+
+- Use Python standard library only; parse TOML with tomllib on Python 3.11+.
+- Prefer lockfile inventory for resolved package versions; clearly label manifest-only findings when no lockfile exists.
+- Keep package classification data explicit, versioned, and documented. Avoid claiming exhaustive detection.
+- Never read or print secret material.
+- Pin action dependencies by immutable commit SHA in examples and test workflows.
+- Use least-privilege workflow permissions; the default scanner should need only repository contents read.
+- Test positive, negative, missing-lockfile, malformed-TOML, workspace, and duplicate-package cases.
+
+## Marketplace acceptance checklist
+
+- [ ] action.yml with clear branding, description, inputs, outputs, and supported runner.
+- [ ] Scanner with deterministic JSON and Markdown output.
+- [ ] Unit tests and fixture repositories.
+- [ ] End-to-end example workflow in this repository.
+- [ ] CI validates the action and scanner.
+- [ ] README includes setup, sample output, limitations, and security disclosures.
+- [ ] Apache-2.0 license and release notes.
+- [ ] Tagged release with immutable action reference.
+- [ ] Marketplace listing metadata and icon.
+
+## Relationship to the cryptographic engine
+
+The Rust ML-KEM work remains a separate evaluation track. Its pinned NIST vector suite and OpenSSL interoperability evidence are useful engineering credibility, but the Marketplace inventory action must not imply that its scan results inherit those test claims. Production cryptographic APIs remain out of scope for this preview.
