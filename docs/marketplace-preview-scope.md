@@ -37,13 +37,13 @@ The action will:
 
 ## Marketplace acceptance checklist
 
-- [ ] action.yml with clear branding, description, inputs, outputs, and supported runner.
-- [ ] Scanner with deterministic JSON and Markdown output.
-- [ ] Unit tests and fixture repositories.
-- [ ] End-to-end example workflow in this repository.
-- [ ] CI validates the action and scanner.
-- [ ] README includes setup, sample output, limitations, and security disclosures.
-- [ ] Apache-2.0 license and release notes.
+- [x] action.yml with clear branding, description, inputs, outputs, and supported runner.
+- [x] Scanner with deterministic JSON and Markdown output.
+- [x] Unit tests and fixture repositories.
+- [x] End-to-end example workflow in this repository.
+- [x] CI validates the action and scanner.
+- [x] README includes setup, usage, limitations, and security disclosures.
+- [x] Apache-2.0 license and [release notes](release-notes-v0.1.0.md).
 - [ ] Tagged release with immutable action reference.
 - [ ] Marketplace listing metadata and icon.
 
