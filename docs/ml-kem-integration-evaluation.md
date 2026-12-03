@@ -1,6 +1,8 @@
 # ML-KEM Integration Evaluation
 
-**Status:** Candidate selected for a controlled evaluation; not integrated and not approved for production.
+**Status:** Integrated behind an opt-in evaluation feature; not approved for production.
+
+**Dependency:** `ml-kem = 0.3.4` (exact version), optional; requires Rust 1.87.
 
 **Standard:** NIST FIPS 203, Module-Lattice-Based Key-Encapsulation Mechanism (ML-KEM).
 
@@ -16,7 +18,7 @@ The crate documentation describes a pure-Rust implementation of final FIPS 203 a
 
 ## Compatibility and dependency controls
 
-- The workspace currently declares Rust 1.85. The inspected upstream `ml-kem` `0.3.4` manifest explicitly declares `rust-version = "1.87"`; its changelog also records the `ctutils` security update and MSRV increase to 1.87. The current CI uses the moving `stable` toolchain, but the workspace MSRV remains 1.85. Do not add `0.3.4` until the project explicitly approves raising its declared MSRV to at least 1.87, and pin the toolchain/MSRV policy consistently.
+- The workspace MSRV has been raised from Rust 1.85 to Rust 1.87 to match the inspected `ml-kem` `0.3.4` manifest. CI now includes an explicit Rust 1.87.0 test job.
 - If adoption proceeds, pin `ml-kem = 0.3.4` exactly and commit the generated lockfile. Avoid floating or wildcard dependency versions.
 - Review the complete transitive dependency tree, licenses, release provenance, advisories, and upstream maintenance activity before adoption.
 - Keep optional features minimal. In particular, do not enable deterministic/hazmat APIs in production builds.
@@ -27,7 +29,11 @@ The crate documentation describes a pure-Rust implementation of final FIPS 203 a
 
 Evaluate ML-KEM-768 first as the proposed general-purpose default, while retaining explicit support evaluation for ML-KEM-512 and ML-KEM-1024. This is a project policy proposal, not a claim that one parameter set is universally optimal. Any application protocol must identify the selected parameter set explicitly and must not silently downgrade.
 
-## Required implementation spike
+## Initial implementation spike
+
+The crate is added as an exact, optional dependency with only the `getrandom` and `zeroize` features enabled. The isolated `aegis-pq-core::ml_kem_eval` module exposes a self-test that generates an ML-KEM-768 keypair, encapsulates a shared secret, decapsulates it, and compares the results. It is gated behind `ml-kem-eval`; it is not a stable application API and must not be used as one. CI is configured to exercise this feature on stable and Rust 1.87.0. Execution evidence is required before marking either job as passing.
+
+## Remaining implementation spike
 
 1. Confirm the exact crate release, MSRV, feature flags, source repository, maintainers, license, and transitive dependencies.
 2. Add the dependency only to the isolated core implementation module; keep research code and provider integrations separate.
