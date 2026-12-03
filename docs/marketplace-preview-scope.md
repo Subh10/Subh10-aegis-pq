@@ -50,7 +50,9 @@ The action will:
 - [x] Released Action install smoke test passed for PQC-only, classical-only, mixed, and classical-policy failure scenarios in the source repository.
 - [x] Separate public demo repository populated and independently tested: [Subh10/aegis-pq-marketplace-demo](https://github.com/Subh10/aegis-pq-marketplace-demo).
 - [x] Published Subh10/Subh10-aegis-pq@v0.1.0 integration workflow passed in the separate demo repository: [Actions run #47152909696](https://github.com/Subh10/aegis-pq-marketplace-demo/actions/runs/47152909696).
-- [ ] Independently inspect the rendered Marketplace listing UI and verify its visual presentation.
+- [x] Review rendered Marketplace listing screenshots: title, icon, short description, version, publisher, tags, and security/status documentation section reviewed; the lower license heading is visible, but its rendered license text was not captured.
+- [x] Verify repository license independently: root `LICENSE` contains Apache License 2.0; GitHub repository metadata reports `license.key=apache-2.0` and `spdx_id=Apache-2.0`.
+- [ ] Independently inspect the remaining rendered Marketplace README sections (installation, usage, inputs, outputs) and the full rendered license section.
 
 ### External demo evidence and scope
 
