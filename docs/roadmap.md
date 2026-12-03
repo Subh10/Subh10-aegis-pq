@@ -9,6 +9,9 @@
 
 ## v0.2.0 — Standards-based integration evaluation
 
+- [x] Add an ML-KEM (FIPS 203) candidate evaluation plan; no dependency or cryptographic implementation added yet.
+
+
 - [ ] Evaluate maintained Rust implementations for ML-KEM, ML-DSA, and SLH-DSA.
 - [ ] Record implementation provenance, supported parameter sets, platform constraints, and known limitations.
 - [ ] Add published test vectors and interoperability tests for selected dependencies.
