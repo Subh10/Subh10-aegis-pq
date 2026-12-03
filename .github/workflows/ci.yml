@@ -33,6 +33,8 @@ jobs:
         run: cargo test --workspace
       - name: Test ML-KEM evaluation feature
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
+      - name: Test NIST ML-KEM vector suite
+        run: cargo test --workspace --features aegis-pq-core/ml-kem-nist-vectors
 
   msrv:
     name: Minimum Rust version (1.87)
