@@ -67,7 +67,7 @@ jobs:
           path: ${{ steps.inventory.outputs.report }}
 ```
 
-The `v0.1.0` reference becomes usable after the GitHub Release and tag are published. For stricter supply-chain pinning, replace the version tag with the full immutable commit SHA for the release.
+For stricter supply-chain pinning, replace the version tag with the full immutable commit SHA for the release.
 
 ### Inputs
 
@@ -108,11 +108,12 @@ The Action does not provide cryptographic certification, compliance attestation,
 - [x] action.yml metadata, inputs, outputs and branding
 - [x] README setup and usage documentation
 - [x] Automated tests and Marketplace smoke workflow
-- [x] v0.1.0 release notes drafted
-- [ ] Create and publish the `v0.1.0` Git tag and GitHub Release
-- [ ] Confirm release tag points to the final validated commit
-- [ ] Submit/enable the Action in GitHub Marketplace
-- [ ] Review listing preview, category and search terms in GitHub's submission UI
-- [ ] Confirm Marketplace listing is publicly visible after approval
+- [x] v0.1.0 release notes published
+- [x] Create and publish the `v0.1.0` Git tag and GitHub Release
+- [x] Confirm release tag points to the final validated commit
+- [x] Submit/enable the Action in GitHub Marketplace
+- [x] Review listing preview, category and search terms in GitHub's submission UI
+- [x] Confirm Marketplace listing is publicly visible
+- [x] Released Action install smoke test against `@v0.1.0` passes for PQC-only, classical-only, mixed, and policy-failure cases
 
-Do not submit until the release tag has been created and the release target has passed the repository's required workflows.
+Do not imply cryptographic certification or exhaustive dependency coverage in the Marketplace listing.
