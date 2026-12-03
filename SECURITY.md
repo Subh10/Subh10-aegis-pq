@@ -2,7 +2,7 @@
 
 ## Important
 
-This repository is an early-stage scaffold. It does not yet implement cryptographic operations and must not be used to protect production data, keys, identities, or communications.
+This repository contains a working dependency-inventory GitHub Action and an experimental, feature-gated ML-KEM-768 evaluation integration. The evaluation module is not a stable or production-approved cryptographic API. The repository does not provide a production cryptographic service, enterprise PKI, key-management system, or security certification. Do not use the evaluation code to protect production data, keys, identities, or communications.
 
 Do not disclose sensitive key material, credentials, private customer data, or exploit details in public issues.
 
