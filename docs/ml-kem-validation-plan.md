@@ -1,0 +1,77 @@
+# ML-KEM Validation and Interoperability Plan
+
+**Status:** Test strategy only. No NIST ACVP vector set has been imported or executed by this repository yet.
+
+## Scope
+
+This plan extends the ML-KEM-768 evaluation in `aegis-pq-core`. It does not change the production API and does not authorize production use.
+
+## 1. Authoritative test sources
+
+### NIST ACVP
+
+Use the ML-KEM procedures defined by NIST's ACVP specification for the exact FIPS 203 revision under evaluation:
+
+- `ML-KEM / keyGen / FIPS203`: deterministic key generation from supplied seeds.
+- `ML-KEM / encapDecap / FIPS203`: encapsulation and decapsulation functional testing.
+- Validation tests for valid and modified ciphertexts, encapsulation-key checks, and decapsulation-key checks.
+- Track the newer `FIPS203-tr1` encap/decap test revision separately; do not silently mix its schema or key-format requirements with `FIPS203`.
+
+ACVP test vectors are issued by the ACVP server in test sessions. The specification describes vector-set JSON schemas and server/client processing; it is not itself a downloadable, static KAT corpus. Before committing any vector fixture, record its originating ACVP session or official source, algorithm/mode/revision, parameter set, retrieval date, and applicable terms. Never synthesize expected outputs or label locally generated examples as NIST vectors.
+
+References:
+- NIST ACVP ML-KEM specification: https://pages.nist.gov/ACVP/draft-celi-acvp-ml-kem.html
+- NIST ACVP project: https://github.com/usnistgov/ACVP
+- NIST FIPS 203: https://doi.org/10.6028/NIST.FIPS.203
+
+### Independent test corpus
+
+Assess Project Wycheproof's ML-KEM coverage as a supplementary negative/edge-case corpus. It is maintained separately from RustCrypto and is Apache-2.0 licensed at the repository level. Pin a specific commit, inspect the individual vector file's metadata and license, and record exactly which test cases are applicable before importing fixtures.
+
+Reference: https://github.com/C2SP/wycheproof
+
+RustCrypto's own changelog records that its ML-KEM implementation added validation against Wycheproof vectors in the 0.3.0 release. This is useful upstream evidence, but it is not evidence that AEGIS-PQ independently ran those vectors. Do not count upstream tests as AEGIS-PQ test results.
+
+## 2. Required test layers
+
+1. **Deterministic key generation:** execute official ACVP keyGen cases for ML-KEM-768, comparing the complete encoded key outputs byte-for-byte.
+2. **Encapsulation:** execute official ACVP encap cases using supplied test inputs and compare both ciphertext and shared secret.
+3. **Valid decapsulation:** verify the official expected shared secret for each valid test case.
+4. **Implicit rejection:** for modified ciphertext cases, verify the expected implicit-rejection shared secret from the test vector. Do not expect a conventional invalid-ciphertext error: ML-KEM decapsulation deliberately returns a pseudorandom fallback secret on this path.
+5. **Encapsulation-key validation:** reject malformed encodings that violate FIPS 203's encapsulation-key checks, including out-of-range encoded coefficients where applicable.
+6. **Decapsulation-key validation:** reject malformed encodings that fail the standard's decapsulation-key consistency checks.
+7. **Length and parameter-set boundaries:** test truncated, oversized, and cross-parameter-set inputs at AEGIS-PQ's eventual byte-parsing boundary. Confirm that malformed lengths cannot be silently truncated or reinterpreted.
+8. **Interoperability:** run the same fixed official test cases against AEGIS-PQ and at least one independently maintained implementation. Compare canonical public-key, ciphertext, and shared-secret bytes. A same-library round trip is not interoperability.
+9. **Fuzzing:** add fuzz targets for every byte-oriented parsing/decoding boundary once those boundaries exist. Keep fuzzing distinct from conformance testing.
+
+## 3. Important semantic distinction
+
+A modified ML-KEM ciphertext is not generally rejected by returning an error. FIPS 203 decapsulation uses implicit rejection: the recipient derives a fallback pseudorandom shared secret. Consequently:
+
+- A test should compare the derived secret against the official expected fallback value when supplied.
+- A test must not treat successful return from decapsulation as proof that the ciphertext was valid.
+- Protocols using the shared secret must authenticate the resulting channel/transcript and must not expose a validity oracle.
+- Key-encoding checks are a separate validation path and can fail before decapsulation.
+
+## 4. Implementation constraints
+
+- Keep the existing `ml-kem-eval` feature opt-in.
+- Do not enable RustCrypto's `hazmat` feature in normal builds. Its deterministic encapsulation API is explicitly marked for testing purposes.
+- If deterministic test-only APIs are required, isolate them behind a dedicated test-only configuration and ensure they are absent from release builds.
+- Prefer seed-based decapsulation-key construction over deprecated expanded-key encodings.
+- Do not add a hand-written ML-KEM implementation or custom cryptographic encoding.
+- Do not log seeds, secret keys, or shared secrets in CI output.
+- Keep vector fixtures small and provenance-documented; avoid copying large corpora without a clear need.
+
+## 5. Acceptance gates
+
+The milestone may be marked complete only after all of the following are evidenced:
+
+- Official ACVP vector fixtures are sourced, versioned, and pass for the claimed parameter set and modes.
+- Negative key checks and implicit-rejection cases pass with semantics matching FIPS 203.
+- At least one independent implementation agrees on fixed test cases.
+- Parsing boundaries have fuzz targets and recorded fuzzing runs.
+- CI runs the conformance and regression suites without exposing secret test material.
+- Results identify the exact crate version, Rust toolchain, vector revision, and test corpus commit.
+
+Passing these tests is evidence of implementation correctness for the covered cases. It is not a cryptographic audit, side-channel assessment, FIPS 140 validation, or production-security certification.
