@@ -14,7 +14,7 @@ AEGIS-PQ is a Rust-first platform for adopting standardized post-quantum cryptog
 
 The initial standards roadmap evaluates NIST FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), and FIPS 205 (SLH-DSA). The project will prefer mature, independently reviewed implementations and will document exact versions, parameter sets, interoperability constraints, and platform support before exposing APIs.
 
-No algorithm is currently implemented by this scaffold. No cryptographic security or compliance claim is made.
+An opt-in ML-KEM-768 evaluation integration exists behind the ml-kem-eval feature, with deterministic vector support isolated behind ml-kem-nist-vectors. It is experimental and is not an approved production API. No cryptographic security or compliance claim is made.
 
 ## Design requirements
 
