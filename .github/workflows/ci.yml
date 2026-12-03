@@ -31,3 +31,19 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run tests
         run: cargo test --workspace
+      - name: Test ML-KEM evaluation feature
+        run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
+
+  msrv:
+    name: Minimum Rust version (1.87)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust 1.87.0
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.87.0
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Test ML-KEM evaluation feature on MSRV
+        run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
