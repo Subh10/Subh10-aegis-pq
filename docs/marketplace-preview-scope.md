@@ -44,8 +44,9 @@ The action will:
 - [x] CI validates the action and scanner.
 - [x] README includes setup, usage, limitations, and security disclosures.
 - [x] Apache-2.0 license and [release notes](release-notes-v0.1.0.md).
-- [ ] Tagged release with immutable action reference.
-- [ ] Marketplace listing metadata and icon.
+- [ ] Published v0.1.0 tag/release with immutable action reference.
+- [x] Marketplace listing copy, suggested categories/search terms, and action branding/icon metadata drafted in [marketplace-listing.md](marketplace-listing.md).
+- [ ] Marketplace submission and public listing approval.
 
 ## Relationship to the cryptographic engine
 
