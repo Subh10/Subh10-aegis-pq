@@ -6,6 +6,9 @@
 /// Evidence-oriented inventory model shared by discovery tools.
 pub mod inventory;
 
+/// Read-only Cargo manifest and lockfile parsing.
+pub mod cargo;
+
 /// Current scaffold version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
