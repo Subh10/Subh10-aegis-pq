@@ -1,6 +1,6 @@
 # ML-KEM Validation and Interoperability Plan
 
-**Status:** All 25 ML-KEM-768 key-generation cases in the pinned NIST ACVP FIPS203 group (tgId 2, tcIds 26-50) are now included in the test harness. CI execution for the full group is pending. Encapsulation/decapsulation vectors, malformed-input cases, and independent interoperability are not yet implemented.
+**Status:** The 25 ML-KEM-768 key-generation cases (FIPS203 keyGen, tgId 2, tcIds 26-50) are included and passed GitHub Actions run #16. The 25 ML-KEM-768 encapsulation cases (FIPS203 encapDecap, tgId 2, tcIds 26-50) and deterministic vector runner are committed; their CI execution is pending. Decapsulation, malformed-input/key-check cases, and independent interoperability are not yet implemented.
 
 ## Scope
 
@@ -24,6 +24,8 @@ Verified upstream corpus snapshot (NIST ACVP-Server `master` at `c719d09ba78c58c
 - `ML-KEM-keyGen-FIPS203/expectedResults.json` blob `3fe5231fd27b789f4600a8c5c728ab9b0fd56305`
 - `ML-KEM-encapDecap-FIPS203/prompt.json` blob `2e6814300bb3b9130a2e3463a26ccab65c1b84e1`
 - `ML-KEM-encapDecap-FIPS203/expectedResults.json` blob `59638619edc66321fac4c3aca324c1d670052f8b`
+
+The pinned ML-KEM-768 encapsulation group (tgId 2, tcIds 26-50) is stored as a reduced fixture at `crates/aegis-pq-core/tests/vectors/ml_kem_768_encapsulation_fips203.json` (Git blob `110ad43d4c06247ac9054e8c8cdf3ce2c9b8e69a`). It preserves each case's `ek` and `m` inputs and expected `c` and `k` outputs. Its source prompt and expected-results files are the two pinned blobs above.
 - `ML-KEM-encapDecap-FIPS203-tr1/prompt.json` blob `568124cb68bf3ef9adfe6aa0d947a3206cbfcfec`
 - `ML-KEM-encapDecap-FIPS203-tr1/expectedResults.json` blob `1da1e136a343465c3a6f2c33cf6d2998d32e1b3c`
 
@@ -44,7 +46,7 @@ RustCrypto's own changelog records that its ML-KEM implementation added validati
 ## 2. Required test layers
 
 1. **Deterministic key generation:** execute official ACVP keyGen cases for ML-KEM-768, comparing the complete encoded key outputs byte-for-byte. The complete ML-KEM-768 group (FIPS203 tgId 2, tcIds 26-50) is now in `crates/aegis-pq-core/tests/ml_kem_keygen_vectors.rs`. It compares the public encapsulation key and the legacy expanded decapsulation-key encoding required by this vector format; that deprecated encoding is confined to this evaluation test.
-2. **Encapsulation:** execute official ACVP encap cases using supplied test inputs and compare both ciphertext and shared secret.
+2. **Encapsulation:** the 25-case ML-KEM-768 FIPS203 AFT group is implemented in `crates/aegis-pq-core/tests/ml_kem_encapsulation_vectors.rs`; it uses RustCrypto's deterministic API only behind the dedicated `ml-kem-nist-vectors` feature and compares ciphertext and shared-secret bytes. CI execution is pending. This test-only feature must never be enabled in production builds.
 3. **Valid decapsulation:** verify the official expected shared secret for each valid test case.
 4. **Implicit rejection:** for modified ciphertext cases, verify the expected implicit-rejection shared secret from the test vector. Do not expect a conventional invalid-ciphertext error: ML-KEM decapsulation deliberately returns a pseudorandom fallback secret on this path.
 5. **Encapsulation-key validation:** reject malformed encodings that violate FIPS 203's encapsulation-key checks, including out-of-range encoded coefficients where applicable.
@@ -66,7 +68,7 @@ A modified ML-KEM ciphertext is not generally rejected by returning an error. FI
 
 - Keep the existing `ml-kem-eval` feature opt-in.
 - Do not enable RustCrypto's `hazmat` feature in normal builds. Its deterministic encapsulation API is explicitly marked for testing purposes.
-- If deterministic test-only APIs are required, isolate them behind a dedicated test-only configuration and ensure they are absent from release builds.
+- The `ml-kem-nist-vectors` feature enables `hazmat` only for the dedicated vector-test command in CI; do not enable it in production builds or release configurations.
 - Prefer seed-based decapsulation-key construction over deprecated expanded-key encodings.
 - Do not add a hand-written ML-KEM implementation or custom cryptographic encoding.
 - Do not log seeds, secret keys, or shared secrets in CI output.
