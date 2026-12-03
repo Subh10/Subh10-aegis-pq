@@ -1,35 +1,38 @@
 # GitHub Marketplace Listing — AEGIS-PQ Rust PQC Inventory
 
-This file contains the proposed public listing copy for the v0.1.0 developer preview.
+Recommended public listing metadata for the v0.1.0 developer preview.
 
 ## Listing identity
 
-- **Action name:** AEGIS-PQ Rust PQC Inventory
-- **Short description:** Inventory recognized post-quantum and selected classical cryptography dependencies in Rust workspaces.
-- **Suggested category:** Code quality
-- **Suggested secondary category (if available):** Security
+- **Marketplace title:** AEGIS-PQ Rust PQC Inventory
+- **Short description:** Inventory post-quantum and classical cryptography dependencies in Rust projects.
+- **Primary category:** Code quality
+- **Secondary positioning:** Security (select if the Marketplace submission UI offers a suitable secondary category)
 - **Repository:** https://github.com/Subh10/Subh10-aegis-pq
 - **License:** Apache-2.0
-- **Runtime:** Composite GitHub Action; Ubuntu runner with Python 3.11+
-- **Branding:** Shield icon, blue (already declared in action.yml)
+- **Platform:** GitHub Actions
+- **Ecosystem:** Rust / Cargo
+- **Runtime:** Composite Action; Ubuntu runner with Python 3.11+
+- **Branding:** Shield icon, blue (declared in action.yml)
 
 ## Marketplace description
 
-### Find post-quantum cryptography dependencies in your Rust workspace
+### Understand your Rust project's cryptographic dependency landscape
 
-AEGIS-PQ Rust PQC Inventory scans a Rust Cargo workspace and reports recognized post-quantum cryptography packages alongside a deliberately limited set of classical public-key cryptography dependencies that may warrant migration review.
+Prepare for the post-quantum transition with a lightweight inventory of cryptography-related dependencies in your Rust projects.
 
-It prefers resolved package entries from Cargo.lock and falls back to workspace Cargo.toml manifests when a lockfile is unavailable. The action writes a Markdown summary to the GitHub Actions job summary and generates a machine-readable JSON report.
+AEGIS-PQ Rust PQC Inventory scans Cargo.lock or Cargo.toml workspace manifests, identifies recognized post-quantum cryptography (PQC) package names and a documented selection of classical public-key cryptography dependencies, then generates a machine-readable JSON report and a human-readable Markdown summary.
 
-Use it as a lightweight inventory step in a post-quantum migration workflow—not as a cryptographic security scanner or compliance verdict.
+Use it as an inventory step in your post-quantum migration workflow—not as a cryptographic security scanner, audit, or compliance verdict.
 
 ### Features
 
 - Recognizes selected PQC package names, including ML-KEM, ML-DSA, SLH-DSA and the pqcrypto-* family.
 - Separately reports a limited, documented set of classical public-key dependency names.
-- Supports Cargo.lock-first scanning and workspace-manifest fallback.
+- Prefers resolved package entries from Cargo.lock and falls back to workspace Cargo.toml manifests.
+- Supports Rust workspace member manifest discovery.
 - Emits Markdown and JSON inventory reports.
-- Exposes report path and package counts as action outputs.
+- Exposes report path and package counts as GitHub Actions outputs.
 - Offers an opt-in fail-on-classical policy gate.
 - Uses Python's standard library; no third-party Python packages are installed.
 
@@ -64,7 +67,7 @@ jobs:
           path: ${{ steps.inventory.outputs.report }}
 ```
 
-For stricter supply-chain pinning, replace the version tag with the full immutable commit SHA for the release.
+The `v0.1.0` reference becomes usable after the GitHub Release and tag are published. For stricter supply-chain pinning, replace the version tag with the full immutable commit SHA for the release.
 
 ### Inputs
 
@@ -85,7 +88,7 @@ For stricter supply-chain pinning, replace the version tag with the full immutab
 
 This is a package-name inventory heuristic. It does not inspect runtime code paths, prove that a dependency is used, evaluate cryptographic configuration or protocol negotiation, detect every cryptographic library, or determine whether a repository is quantum-safe or vulnerable. Presence is not proof of use; absence is not proof of absence.
 
-The Action does not provide cryptographic certification, compliance attestation, vulnerability assessment, or a production security verdict. Review findings in the context of your application and maintainers' migration plans.
+The Action does not provide cryptographic certification, compliance attestation, vulnerability assessment, or a production security verdict. Review findings in the context of your application and migration plans.
 
 ## Suggested Marketplace search terms
 
