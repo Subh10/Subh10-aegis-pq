@@ -17,10 +17,19 @@ Use the ML-KEM procedures defined by NIST's ACVP specification for the exact FIP
 - Validation tests for valid and modified ciphertexts, encapsulation-key checks, and decapsulation-key checks.
 - Track the newer `FIPS203-tr1` encap/decap test revision separately; do not silently mix its schema or key-format requirements with `FIPS203`.
 
-ACVP test vectors are issued by the ACVP server in test sessions. The specification describes vector-set JSON schemas and server/client processing; it is not itself a downloadable, static KAT corpus. Before committing any vector fixture, record its originating ACVP session or official source, algorithm/mode/revision, parameter set, retrieval date, and applicable terms. Never synthesize expected outputs or label locally generated examples as NIST vectors.
+Official sample vector sets are available in the NIST-maintained ACVP-Server repository under `gen-val/json-files/`. This repository contains ML-KEM keyGen FIPS203 vectors and encapDecap FIPS203 and FIPS203-tr1 vectors, including prompt and expected-results JSON. The FIPS203-tr1 sample is explicitly marked `isSample: true`; the FIPS203 keyGen corpus is a non-sample validation set. Pin the upstream repository commit and each fixture blob SHA before importing any files. Do not confuse public sample/validation vectors with a successful ACVP validation of this implementation. Never synthesize expected outputs or label locally generated examples as NIST vectors.
+
+Verified upstream corpus snapshot (NIST ACVP-Server `master` at `c719d09ba78c58c8a2083f0967c23fafb2e088bc`):
+- `ML-KEM-keyGen-FIPS203/prompt.json` blob `4ac096d383c99a5c18dd34a913e0b752385225bf`
+- `ML-KEM-keyGen-FIPS203/expectedResults.json` blob `3fe5231fd27b789f4600a8c5c728ab9b0fd56305`
+- `ML-KEM-encapDecap-FIPS203/prompt.json` blob `2e6814300bb3b9130a2e3463a26ccab65c1b84e1`
+- `ML-KEM-encapDecap-FIPS203/expectedResults.json` blob `59638619edc66321fac4c3aca324c1d670052f8b`
+- `ML-KEM-encapDecap-FIPS203-tr1/prompt.json` blob `568124cb68bf3ef9adfe6aa0d947a3206cbfcfec`
+- `ML-KEM-encapDecap-FIPS203-tr1/expectedResults.json` blob `1da1e136a343465c3a6f2c33cf6d2998d32e1b3c`
 
 References:
 - NIST ACVP ML-KEM specification: https://pages.nist.gov/ACVP/draft-celi-acvp-ml-kem.html
+- NIST ACVP-Server vector directory: https://github.com/usnistgov/ACVP-Server/tree/master/gen-val/json-files
 - NIST ACVP project: https://github.com/usnistgov/ACVP
 - NIST FIPS 203: https://doi.org/10.6028/NIST.FIPS.203
 
