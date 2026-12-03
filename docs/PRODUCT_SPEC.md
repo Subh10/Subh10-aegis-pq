@@ -165,4 +165,11 @@ The core crate now contains an initial dependency-free Rust model in `crates/aeg
 - Deterministic transparent finding IDs using unambiguous UTF-8 hex components; this is an identifier, not a cryptographic digest.
 - Validation rejects empty provenance fields and absolute or parent-traversing evidence paths.
 
-This is a foundational data model only. It is not yet wired to the Python scanner, a Rust Cargo parser, JSON serialization, a CLI, CBOM or SARIF output. The existing Marketplace Action remains unchanged.
+The core crate now also contains an initial read-only Cargo text parser in `crates/aegis-pq-core/src/cargo.rs`:
+- Parses Cargo.lock package name/version records as lockfile-package evidence.
+- Parses normal, development, build and target-specific dependency declarations from Cargo.toml as manifest-declaration evidence.
+- Preserves dependency aliases by recording the declared package name.
+- Applies a 64 MiB text-input bound and rejects non-repository-relative evidence paths.
+- Does not invoke Cargo, build scripts, proc macros or repository code.
+
+The parser is deliberately conservative: lockfile entries use unknown dependency scope until dependency-graph edges are parsed; workspace-inherited dependency resolution and source/runtime analysis are not yet implemented. JSON serialization, a CLI, CBOM and SARIF output remain future work. The existing Marketplace Action remains unchanged.
