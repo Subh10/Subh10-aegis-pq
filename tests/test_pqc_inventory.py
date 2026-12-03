@@ -79,8 +79,8 @@ class InventoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "Cargo.toml").write_text(
-                '[dependencies]\\ncrypto_alias = { package = "ml-kem", version = "0.3" }\\n'
-                '[target."cfg(unix)".dependencies]\\nrsa = "0.9"\\n',
+                '[dependencies]\ncrypto_alias = { package = "ml-kem", version = "0.3" }\n'
+                '[target."cfg(unix)".dependencies]\nrsa = "0.9"\n',
                 encoding="utf-8",
             )
             findings, _ = scanner.load_packages(root)
@@ -118,10 +118,10 @@ class InventoryTests(unittest.TestCase):
             (root / "crates").mkdir(parents=True)
             outside.mkdir()
             (root / "Cargo.toml").write_text(
-                '[workspace]\\nmembers = ["crates/*"]\\n', encoding="utf-8"
+                '[workspace]\nmembers = ["crates/*"]\n', encoding="utf-8"
             )
             (outside / "Cargo.toml").write_text(
-                '[dependencies]\\nml-kem = "0.3"\\n', encoding="utf-8"
+                '[dependencies]\nml-kem = "0.3"\n', encoding="utf-8"
             )
             (root / "crates" / "escape").symlink_to(outside, target_is_directory=True)
             with self.assertRaises(ValueError):
@@ -131,7 +131,7 @@ class InventoryTests(unittest.TestCase):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "Cargo.toml").write_text('[dependencies]\\nml-kem = "0.3"\\n', encoding="utf-8")
+            (root / "Cargo.toml").write_text('[dependencies]\nml-kem = "0.3"\n', encoding="utf-8")
             with patch.object(scanner, "MAX_MANIFEST_BYTES", 4):
                 with self.assertRaises(ValueError):
                     scanner.load_packages(root)
