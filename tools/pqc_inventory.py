@@ -63,21 +63,35 @@ def load_packages(root: Path) -> tuple[list[dict[str, str]], str]:
         with manifest_path.open("rb") as handle:
             manifest = tomllib.load(handle)
         packages = []
-        sections: list[dict[str, Any]] = []
-        for section_name in ("dependencies", "dev-dependencies", "build-dependencies"):
-            section = manifest.get(section_name, {})
-            if isinstance(section, dict):
-                sections.append(section)
+        manifests = [manifest]
         workspace = manifest.get("workspace", {})
-        if isinstance(workspace, dict) and isinstance(workspace.get("dependencies"), dict):
-            sections.append(workspace["dependencies"])
-        for section in sections:
-            for name, spec in section.items():
-                version = spec if isinstance(spec, str) else (
-                    spec.get("version", "unspecified") if isinstance(spec, dict) else "unspecified"
-                )
-                packages.append({"name": name, "version": str(version)})
-        source = "Cargo.toml (unresolved manifest declarations)"
+        if isinstance(workspace, dict):
+            members = workspace.get("members", [])
+            if isinstance(members, list):
+                for pattern in members:
+                    if isinstance(pattern, str):
+                        for member_dir in root.glob(pattern):
+                            member_manifest = member_dir / "Cargo.toml"
+                            if member_manifest.is_file():
+                                with member_manifest.open("rb") as handle:
+                                    manifests.append(tomllib.load(handle))
+            shared = workspace.get("dependencies", {})
+            if isinstance(shared, dict):
+                for name, spec in shared.items():
+                    version = spec if isinstance(spec, str) else (
+                        spec.get("version", "unspecified") if isinstance(spec, dict) else "unspecified"
+                    )
+                    packages.append({"name": name, "version": str(version)})
+        for current_manifest in manifests:
+            for section_name in ("dependencies", "dev-dependencies", "build-dependencies"):
+                section = current_manifest.get(section_name, {})
+                if isinstance(section, dict):
+                    for name, spec in section.items():
+                        version = spec if isinstance(spec, str) else (
+                            spec.get("version", "unspecified") if isinstance(spec, dict) else "unspecified"
+                        )
+                        packages.append({"name": name, "version": str(version)})
+        source = "Cargo.toml workspace manifests (unresolved declarations)"
     findings: list[dict[str, str]] = []
     seen: set[tuple[str, str, str]] = set()
     for package in packages:
