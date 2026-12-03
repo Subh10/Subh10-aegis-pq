@@ -1,6 +1,4 @@
 import importlib.util
-import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -48,13 +46,13 @@ class InventoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "Cargo.toml").write_text(
-                '[workspace]\\nmembers = ["crates/*"]\\n',
+                '[workspace]\nmembers = ["crates/*"]\n',
                 encoding="utf-8",
             )
             member = root / "crates" / "core"
             member.mkdir(parents=True)
             (member / "Cargo.toml").write_text(
-                '[dependencies]\\nml-kem = { version = "0.3", optional = true }\\n',
+                '[dependencies]\nml-kem = { version = "0.3", optional = true }\n',
                 encoding="utf-8",
             )
             findings, source = scanner.load_packages(root)
