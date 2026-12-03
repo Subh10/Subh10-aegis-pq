@@ -75,6 +75,67 @@ class InventoryTests(unittest.TestCase):
         self.assertIn("not a cryptographic audit", summary)
         self.assertIn("ml-kem", summary)
 
+    def test_manifest_fallback_resolves_package_alias_and_target_dependencies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Cargo.toml").write_text(
+                '[dependencies]\\ncrypto_alias = { package = "ml-kem", version = "0.3" }\\n'
+                '[target."cfg(unix)".dependencies]\\nrsa = "0.9"\\n',
+                encoding="utf-8",
+            )
+            findings, _ = scanner.load_packages(root)
+            self.assertEqual(
+                {(item["package"], item["category"]) for item in findings},
+                {("ml-kem", "post-quantum"), ("rsa", "classical-public-key")},
+            )
+
+    def test_markdown_escapes_untrusted_table_values(self):
+        rendered = scanner.render_markdown(
+            [{"category": "post-quantum", "package": "ml-kem|\n| injected", "version": "`bad`",
+              "algorithm_family": "<script>alert(1)</script>"}],
+            "Cargo.lock",
+            ".",
+        )
+        self.assertNotIn("ml-kem|", rendered)
+        self.assertNotIn("<script>", rendered)
+        self.assertNotIn("`bad`", rendered)
+        self.assertIn("&#124;", rendered)
+        self.assertIn("&#96;", rendered)
+
+    def test_scan_root_cannot_escape_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            outside = Path(tmp) / "outside"
+            checkout.mkdir()
+            outside.mkdir()
+            with self.assertRaises(ValueError):
+                scanner.resolve_scan_root("../outside", checkout)
+
+    def test_workspace_member_symlink_cannot_escape_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "workspace"
+            outside = Path(tmp) / "outside"
+            (root / "crates").mkdir(parents=True)
+            outside.mkdir()
+            (root / "Cargo.toml").write_text(
+                '[workspace]\\nmembers = ["crates/*"]\\n', encoding="utf-8"
+            )
+            (outside / "Cargo.toml").write_text(
+                '[dependencies]\\nml-kem = "0.3"\\n', encoding="utf-8"
+            )
+            (root / "crates" / "escape").symlink_to(outside, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                scanner.load_packages(root)
+
+    def test_manifest_size_limit_is_enforced(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Cargo.toml").write_text('[dependencies]\\nml-kem = "0.3"\\n', encoding="utf-8")
+            with patch.object(scanner, "MAX_MANIFEST_BYTES", 4):
+                with self.assertRaises(ValueError):
+                    scanner.load_packages(root)
+
 
 if __name__ == "__main__":
     unittest.main()
