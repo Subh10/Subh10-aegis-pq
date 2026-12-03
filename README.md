@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Inventory cryptography dependencies
         id: aegis-pq
-        uses: Subh10/Subh10-aegis-pq@main
+        uses: Subh10/Subh10-aegis-pq@2931937555430001070cf3a46f05a544885c9515
         with:
           path: .
           fail-on-classical: "false"
