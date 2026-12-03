@@ -44,6 +44,23 @@ class InventoryTests(unittest.TestCase):
             self.assertIn("unresolved", source)
             self.assertEqual(len(findings), 2)
 
+    def test_workspace_member_manifest_is_scanned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Cargo.toml").write_text(
+                '[workspace]\\nmembers = ["crates/*"]\\n',
+                encoding="utf-8",
+            )
+            member = root / "crates" / "core"
+            member.mkdir(parents=True)
+            (member / "Cargo.toml").write_text(
+                '[dependencies]\\nml-kem = { version = "0.3", optional = true }\\n',
+                encoding="utf-8",
+            )
+            findings, source = scanner.load_packages(root)
+            self.assertIn("workspace manifests", source)
+            self.assertEqual([item["package"] for item in findings], ["ml-kem"])
+
     def test_malformed_lockfile_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
