@@ -1,6 +1,6 @@
 # ML-KEM Validation and Interoperability Plan
 
-**Status:** The 25 ML-KEM-768 key-generation cases (FIPS203 keyGen, tgId 2, tcIds 26-50) are included and passed GitHub Actions run #16. The 25 ML-KEM-768 encapsulation cases (FIPS203 encapDecap, tgId 2, tcIds 26-50) and deterministic vector runner are committed; their CI execution is pending. Decapsulation, malformed-input/key-check cases, and independent interoperability are not yet implemented.
+**Status:** The 25 ML-KEM-768 key-generation cases (FIPS203 keyGen, tgId 2, tcIds 26-50) are included and passed GitHub Actions run #16. The 25 ML-KEM-768 encapsulation cases (FIPS203 encapDecap, tgId 2, tcIds 26-50) passed GitHub Actions run #27 on stable Rust and Rust 1.87. The 10 ML-KEM-768 decapsulation cases (FIPS203 encapDecap, tgId 5, tcIds 86-95) and a dedicated runner are now committed; CI execution is pending. Key-check cases, independent interoperability, and fuzzing are not yet implemented.
 
 ## Scope
 
@@ -46,9 +46,9 @@ RustCrypto's own changelog records that its ML-KEM implementation added validati
 ## 2. Required test layers
 
 1. **Deterministic key generation:** execute official ACVP keyGen cases for ML-KEM-768, comparing the complete encoded key outputs byte-for-byte. The complete ML-KEM-768 group (FIPS203 tgId 2, tcIds 26-50) is now in `crates/aegis-pq-core/tests/ml_kem_keygen_vectors.rs`. It compares the public encapsulation key and the legacy expanded decapsulation-key encoding required by this vector format; that deprecated encoding is confined to this evaluation test.
-2. **Encapsulation:** the 25-case ML-KEM-768 FIPS203 AFT group is implemented in `crates/aegis-pq-core/tests/ml_kem_encapsulation_vectors.rs`; it uses RustCrypto's deterministic API only behind the dedicated `ml-kem-nist-vectors` feature and compares ciphertext and shared-secret bytes. CI execution is pending. This test-only feature must never be enabled in production builds.
-3. **Valid decapsulation:** verify the official expected shared secret for each valid test case.
-4. **Implicit rejection:** for modified ciphertext cases, verify the expected implicit-rejection shared secret from the test vector. Do not expect a conventional invalid-ciphertext error: ML-KEM decapsulation deliberately returns a pseudorandom fallback secret on this path.
+2. **Encapsulation:** the 25-case ML-KEM-768 FIPS203 AFT group is implemented in `crates/aegis-pq-core/tests/ml_kem_encapsulation_vectors.rs`; it uses RustCrypto's deterministic API only behind the dedicated `ml-kem-nist-vectors` feature and compares ciphertext and shared-secret bytes. All 25 cases passed stable Rust and Rust 1.87 in GitHub Actions run #27. This test-only feature must never be enabled in production builds.
+3. **Decapsulation:** the 10-case ML-KEM-768 FIPS203 VAL group (tgId 5, tcIds 86-95) is committed in `crates/aegis-pq-core/tests/vectors/ml_kem_768_decapsulation_fips203.json`, with a runner in `crates/aegis-pq-core/tests/ml_kem_decapsulation_vectors.rs`. It compares decapsulated shared-secret bytes against the official expected results. The NIST inputs use the legacy 2400-byte expanded decapsulation-key encoding; compatibility parsing is isolated to this test because RustCrypto deprecates that representation in favor of 64-byte seeds. CI execution is pending.
+4. **Implicit rejection:** verify expected implicit-rejection shared secrets for any modified-ciphertext cases in the applicable vector groups. Do not expect a conventional invalid-ciphertext error: ML-KEM decapsulation deliberately returns a pseudorandom fallback secret on this path.
 5. **Encapsulation-key validation:** reject malformed encodings that violate FIPS 203's encapsulation-key checks, including out-of-range encoded coefficients where applicable.
 6. **Decapsulation-key validation:** reject malformed encodings that fail the standard's decapsulation-key consistency checks.
 7. **Length and parameter-set boundaries:** test truncated, oversized, and cross-parameter-set inputs at AEGIS-PQ's eventual byte-parsing boundary. Confirm that malformed lengths cannot be silently truncated or reinterpreted.
