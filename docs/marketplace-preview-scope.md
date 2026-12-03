@@ -44,9 +44,11 @@ The action will:
 - [x] CI validates the action and scanner.
 - [x] README includes setup, usage, limitations, and security disclosures.
 - [x] Apache-2.0 license and [release notes](release-notes-v0.1.0.md).
-- [ ] Published v0.1.0 tag/release with immutable action reference.
-- [x] Marketplace listing copy, suggested categories/search terms, and action branding/icon metadata drafted in [marketplace-listing.md](marketplace-listing.md).
-- [ ] Marketplace submission and public listing approval.
+- [x] Published v0.1.0 tag/release with immutable action reference.
+- [x] Marketplace listing copy, categories/search terms, and action branding/icon metadata.
+- [x] Marketplace submission and public listing visibility confirmed.
+- [x] Released Action install smoke test passed for PQC-only, classical-only, mixed, and classical-policy failure scenarios.
+- [ ] Separate public demo repository populated and independently tested (pending repository-creation capability).
 
 ## Relationship to the cryptographic engine
 
