@@ -1,6 +1,6 @@
 # ML-KEM Validation and Interoperability Plan
 
-**Status:** Initial NIST key-generation known-answer test added for one ML-KEM-768 FIPS203 case (tgId 2, tcId 26). CI execution is pending. The full vector set, encapsulation/decapsulation vectors, malformed-input cases, and independent interoperability are not yet implemented.
+**Status:** All 25 ML-KEM-768 key-generation cases in the pinned NIST ACVP FIPS203 group (tgId 2, tcIds 26-50) are now included in the test harness. CI execution for the full group is pending. Encapsulation/decapsulation vectors, malformed-input cases, and independent interoperability are not yet implemented.
 
 ## Scope
 
@@ -43,7 +43,7 @@ RustCrypto's own changelog records that its ML-KEM implementation added validati
 
 ## 2. Required test layers
 
-1. **Deterministic key generation:** execute official ACVP keyGen cases for ML-KEM-768, comparing the complete encoded key outputs byte-for-byte. The first case (FIPS203 tgId 2, tcId 26) is now in `crates/aegis-pq-core/tests/ml_kem_keygen_vectors.rs`. It compares the public encapsulation key and the legacy expanded decapsulation-key encoding required by this vector format; that deprecated encoding is confined to this evaluation test.
+1. **Deterministic key generation:** execute official ACVP keyGen cases for ML-KEM-768, comparing the complete encoded key outputs byte-for-byte. The complete ML-KEM-768 group (FIPS203 tgId 2, tcIds 26-50) is now in `crates/aegis-pq-core/tests/ml_kem_keygen_vectors.rs`. It compares the public encapsulation key and the legacy expanded decapsulation-key encoding required by this vector format; that deprecated encoding is confined to this evaluation test.
 2. **Encapsulation:** execute official ACVP encap cases using supplied test inputs and compare both ciphertext and shared secret.
 3. **Valid decapsulation:** verify the official expected shared secret for each valid test case.
 4. **Implicit rejection:** for modified ciphertext cases, verify the expected implicit-rejection shared secret from the test vector. Do not expect a conventional invalid-ciphertext error: ML-KEM decapsulation deliberately returns a pseudorandom fallback secret on this path.
