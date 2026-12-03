@@ -7,9 +7,9 @@
 #![allow(deprecated)]
 
 use ml_kem::{
+    ExpandedKeyEncoding, FromSeed, MlKem768,
     array::{ArrayN, sizes::U64},
     kem::{Kem, KeyExport},
-    ExpandedKeyEncoding, FromSeed, MlKem768,
 };
 
 const D: &str = "662F991D44C84D2580DD89393968EC2DDD33B905195C3596EC5293CD714F78CB";
