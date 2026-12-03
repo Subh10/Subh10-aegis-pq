@@ -68,7 +68,10 @@ fn nist_fips203_ml_kem_768_decapsulation_vectors_match() {
         let expected_shared_secret = decode_hex(&vector.k);
 
         let dk_encoded = ArrayN::<u8, 2400>::try_from(dk_bytes.as_slice()).unwrap_or_else(|_| {
-            panic!("tcId {}: decapsulation key must be 2400 bytes", vector.tc_id)
+            panic!(
+                "tcId {}: decapsulation key must be 2400 bytes",
+                vector.tc_id
+            )
         });
         let dk = DecapsulationKey::from_expanded_bytes(&dk_encoded).unwrap_or_else(|_| {
             panic!("tcId {}: invalid expanded decapsulation key", vector.tc_id)
