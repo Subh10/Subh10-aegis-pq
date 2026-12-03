@@ -20,6 +20,7 @@ ml-kem-eval = ["dep:ml-kem"]
 ml-kem-nist-vectors = ["ml-kem-eval", "ml-kem/hazmat"]
 
 [dependencies]
+toml = "0.8.23"
 ml-kem = { version = "=0.3.4", default-features = false, features = ["getrandom", "zeroize"], optional = true }
 
 [dev-dependencies]
