@@ -52,7 +52,8 @@ The action will:
 - [x] Published Subh10/Subh10-aegis-pq@v0.1.0 integration workflow passed in the separate demo repository: [Actions run #47152909696](https://github.com/Subh10/aegis-pq-marketplace-demo/actions/runs/47152909696).
 - [x] Review rendered Marketplace listing screenshots: title, icon, short description, version, publisher, tags, security/status disclosure, and the full visible License section (`Apache-2.0. See LICENSE.`) reviewed.
 - [x] Verify repository license independently: root `LICENSE` contains Apache License 2.0; GitHub repository metadata reports `license.key=apache-2.0` and `spdx_id=Apache-2.0`.
-- [ ] Independently inspect the remaining rendered Marketplace README sections (installation, usage, inputs, and outputs). The License section has been visually confirmed.
+- [x] Independently inspect the rendered Marketplace Inputs and Outputs sections; names, defaults, descriptions, and limitation notice are visible and consistent with the documented Action interface.
+- [ ] Independently inspect the rendered Marketplace installation and usage sections.
 
 ### External demo evidence and scope
 
