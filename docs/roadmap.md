@@ -47,11 +47,11 @@ The enterprise platform vision is being delivered incrementally. The first comme
 - [x] Select the smallest commercially valuable MVP.
 
 ### Phase 1 — Scanner safety and evidence quality
-- [ ] Escape repository-controlled values in Markdown and job summaries.
-- [ ] Enforce scan-root, symlink and workspace-member containment.
-- [ ] Bound TOML input size, workspace members and package entries.
-- [ ] Cover malicious input, path escape and size-limit cases with tests.
-- [ ] Correctly identify renamed Cargo dependency packages and target-specific dependency tables.
+- [x] Escape repository-controlled values in Markdown and job summaries.
+- [x] Enforce scan-root, symlink and workspace-member containment.
+- [x] Bound TOML input size, workspace members and package entries.
+- [x] Cover malicious Markdown values, path escape, workspace symlink escape and manifest-size limit with tests.
+- [x] Identify renamed Cargo dependency packages and target-specific dependency tables in manifest fallback.
 - [ ] Preserve current Action outputs and JSON schema v1 compatibility.
 
 ### Phase 2 — Portable Discover engine
