@@ -152,3 +152,17 @@ Before implementing billing:
 - Every finding states what it establishes and what it does not.
 - No production dashboard uses fabricated findings.
 - Customer pilots validate the workflow before enterprise SaaS breadth is built.
+
+
+## 11. Initial Rust evidence model implementation
+
+The core crate now contains an initial dependency-free Rust model in `crates/aegis-pq-core/src/inventory.rs`:
+
+- Explicit evidence types: manifest declaration, lockfile package, source API reference, runtime observation and independently verified.
+- Explicit dependency scopes: direct, transitive, development, build, target-specific and unknown.
+- A classification-rule structure with rule ID, registry version, canonical package, classification and source reference.
+- An inventory finding structure with evidence type, scope, package/version and repository-relative evidence path.
+- Deterministic transparent finding IDs using unambiguous UTF-8 hex components; this is an identifier, not a cryptographic digest.
+- Validation rejects empty provenance fields and absolute or parent-traversing evidence paths.
+
+This is a foundational data model only. It is not yet wired to the Python scanner, a Rust Cargo parser, JSON serialization, a CLI, CBOM or SARIF output. The existing Marketplace Action remains unchanged.
