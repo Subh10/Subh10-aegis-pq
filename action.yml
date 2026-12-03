@@ -1,5 +1,5 @@
 name: AEGIS-PQ Rust PQC Inventory
-description: Inventory recognized post-quantum and selected classical cryptography dependencies in a Rust workspace.
+description: Inventory post-quantum and classical cryptography dependencies in Rust projects.
 author: AEGIS-PQ
 branding:
   icon: shield
