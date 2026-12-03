@@ -90,8 +90,7 @@ pub fn parse_manifest(
     }
 
     dependencies.sort_by(|a, b| {
-        (&a.package, &a.version, a.scope.as_str())
-            .cmp(&(&b.package, &b.version, b.scope.as_str()))
+        (&a.package, &a.version, a.scope.as_str()).cmp(&(&b.package, &b.version, b.scope.as_str()))
     });
     Ok(dependencies)
 }
@@ -213,17 +212,25 @@ platform-kem = { package = "ml-kem", version = "0.3" }
 "#;
         let parsed = parse_manifest(input, "Cargo.toml").unwrap();
         assert_eq!(parsed.len(), 5);
-        assert!(parsed.iter().any(|dep| {
-            dep.package == "ml-kem" && dep.scope == DependencyScope::Direct
-        }));
+        assert!(
+            parsed
+                .iter()
+                .any(|dep| { dep.package == "ml-kem" && dep.scope == DependencyScope::Direct })
+        );
         assert!(parsed.iter().any(|dep| {
             dep.package == "ml-kem" && dep.scope == DependencyScope::TargetSpecific
         }));
-        assert!(parsed.iter().any(|dep| dep.scope == DependencyScope::Development));
+        assert!(
+            parsed
+                .iter()
+                .any(|dep| dep.scope == DependencyScope::Development)
+        );
         assert!(parsed.iter().any(|dep| dep.scope == DependencyScope::Build));
-        assert!(parsed.iter().all(|dep| {
-            dep.evidence_type == EvidenceType::ManifestDeclaration
-        }));
+        assert!(
+            parsed
+                .iter()
+                .all(|dep| { dep.evidence_type == EvidenceType::ManifestDeclaration })
+        );
     }
 
     #[test]
