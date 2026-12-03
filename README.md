@@ -90,7 +90,7 @@ Rust 1.87 is the minimum supported toolchain. Python 3.11+ is required for the i
 
 ## Security and project status
 
-Read [SECURITY.md](SECURITY.md), [docs/threat-model.md](docs/threat-model.md), [docs/ml-kem-validation-plan.md](docs/ml-kem-validation-plan.md), and [docs/marketplace-preview-scope.md](docs/marketplace-preview-scope.md).
+Read [SECURITY.md](SECURITY.md), [docs/threat-model.md](docs/threat-model.md), [docs/ml-kem-validation-plan.md](docs/ml-kem-validation-plan.md), [docs/marketplace-preview-scope.md](docs/marketplace-preview-scope.md), and the [GitHub Marketplace listing draft](docs/marketplace-listing.md).
 
 The GitHub Action is an early developer preview. The cryptographic workspace remains under evaluation; production APIs, fuzzing of public parsing boundaries, ML-DSA/SLH-DSA integrations, and independent security review remain future work.
 
