@@ -6,11 +6,7 @@
 
 #![cfg(feature = "ml-kem-nist-vectors")]
 
-use ml_kem::{
-    EncapsulationKey, MlKem768,
-    array::ArrayN,
-    kem::TryKeyInit,
-};
+use ml_kem::{EncapsulationKey, MlKem768, array::ArrayN, kem::TryKeyInit};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
