@@ -34,3 +34,43 @@
 - [ ] Production readiness decision based on evidence, not test status alone.
 
 Dates and scope may change based on review findings and upstream standards or implementation changes.
+
+
+## Enterprise Discover roadmap
+
+The enterprise platform vision is being delivered incrementally. The first commercial wedge is AEGIS-PQ Discover: a trustworthy, evidence-based Rust cryptographic inventory engine. See [the repository audit](repository-audit.md) and [Discover product specification](PRODUCT_SPEC.md).
+
+### Phase 0 — Repository audit
+- [x] Inspect current source, workflows, tests, dependencies and documentation.
+- [x] Record the working baseline and compatibility constraints.
+- [x] Document security, architecture and product gaps.
+- [x] Select the smallest commercially valuable MVP.
+
+### Phase 1 — Scanner safety and evidence quality
+- [ ] Escape repository-controlled values in Markdown and job summaries.
+- [ ] Enforce scan-root, symlink and workspace-member containment.
+- [ ] Bound TOML input size, workspace members and package entries.
+- [ ] Cover malicious input, path escape and size-limit cases with tests.
+- [ ] Correctly identify renamed Cargo dependency packages and target-specific dependency tables.
+- [ ] Preserve current Action outputs and JSON schema v1 compatibility.
+
+### Phase 2 — Portable Discover engine
+- [ ] Define versioned evidence and finding contracts.
+- [ ] Implement a Rust local CLI and normalized Cargo inventory.
+- [ ] Add lockfile dependency graph and direct/transitive evidence.
+- [ ] Add source-level Rust API-reference analysis with explicit syntax-only limitations.
+- [ ] Add reproducible JSON v2, CBOM-compatible export and validated SARIF.
+- [ ] Add deterministic before/after inventory comparison.
+
+### Phase 3 — Design-partner platform
+- [ ] Validate workflow and budget with 3–5 design partners.
+- [ ] Define source-data retention, residency and processing boundaries.
+- [ ] Implement minimal API, PostgreSQL schema, scan jobs and report storage.
+- [ ] Add tenant-scoped authentication, authorization and audit events before multi-tenant use.
+- [ ] Add a persisted-data UI after API and authorization contracts stabilize.
+
+### Phase 4 — Enterprise governance and integrations
+- [ ] RBAC, SSO, policies, exceptions and approvals.
+- [ ] Read-only PKI, certificate, KMS and HSM metadata integrations.
+- [ ] Human-reviewed migration plans and evidence collection.
+- [ ] Expand language coverage based on validated customer demand.
