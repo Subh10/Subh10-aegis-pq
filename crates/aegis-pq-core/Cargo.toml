@@ -11,3 +11,10 @@ path = "src/lib.rs"
 
 [lints]
 workspace = true
+
+[features]
+default = []
+ml-kem-eval = ["dep:ml-kem"]
+
+[dependencies]
+ml-kem = { version = "=0.3.4", default-features = false, features = ["getrandom", "zeroize"], optional = true }
