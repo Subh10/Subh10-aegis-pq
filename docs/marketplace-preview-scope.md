@@ -53,7 +53,7 @@ The action will:
 - [x] Review rendered Marketplace listing screenshots: title, icon, short description, version, publisher, tags, security/status disclosure, and the full visible License section (`Apache-2.0. See LICENSE.`) reviewed.
 - [x] Verify repository license independently: root `LICENSE` contains Apache License 2.0; GitHub repository metadata reports `license.key=apache-2.0` and `spdx_id=Apache-2.0`.
 - [x] Independently inspect the rendered Marketplace Inputs and Outputs sections; names, defaults, descriptions, and limitation notice are visible and consistent with the documented Action interface.
-- [ ] Independently inspect the rendered Marketplace installation and usage sections.
+- [x] Independently inspect the rendered Marketplace installation and usage section: purpose statement, workflow YAML, pull-request/push triggers, contents-read permissions, published Action reference, and configuration inputs are visible. Mobile screenshot clips the far-right side of the wide code block; source README remains available for full YAML inspection.
 
 ### External demo evidence and scope
 
