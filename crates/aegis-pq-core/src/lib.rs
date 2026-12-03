@@ -1,10 +1,17 @@
 //! AEGIS-PQ Core: stable, developer-facing foundations.
 //!
-//! This crate intentionally contains no cryptographic implementation yet.
-//! Do not use this scaffold to protect data or authenticate messages.
+//! Cryptographic functionality is currently limited to the explicitly gated ML-KEM evaluation module.
+//! The evaluation module is not a production-ready API. Do not use this scaffold to protect data or authenticate messages.
 
 /// Current scaffold version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Describes the implementation status of the core crate.
 pub const IMPLEMENTATION_STATUS: &str = "scaffold-only; no cryptographic operations available";
+
+/// Isolated ML-KEM-768 evaluation support.
+///
+/// Enable with the `ml-kem-eval` Cargo feature. This module is a controlled
+/// integration spike, not a stable or production-approved cryptographic API.
+#[cfg(feature = "ml-kem-eval")]
+pub mod ml_kem_eval;
