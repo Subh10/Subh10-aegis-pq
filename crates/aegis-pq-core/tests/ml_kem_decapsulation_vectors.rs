@@ -6,10 +6,10 @@
 #![cfg(feature = "ml-kem-nist-vectors")]
 
 use ml_kem::{
+    ExpandedKeyEncoding,
     array::ArrayN,
     kem::Decapsulate,
     ml_kem_768::{Ciphertext, DecapsulationKey},
-    ExpandedKeyEncoding,
 };
 use serde::Deserialize;
 
@@ -67,10 +67,12 @@ fn nist_fips203_ml_kem_768_decapsulation_vectors_match() {
         let ciphertext_bytes = decode_hex(&vector.c);
         let expected_shared_secret = decode_hex(&vector.k);
 
-        let dk_encoded = ArrayN::<u8, 2400>::try_from(dk_bytes.as_slice())
-            .unwrap_or_else(|_| panic!("tcId {}: decapsulation key must be 2400 bytes", vector.tc_id));
-        let dk = DecapsulationKey::from_expanded_bytes(&dk_encoded)
-            .unwrap_or_else(|_| panic!("tcId {}: invalid expanded decapsulation key", vector.tc_id));
+        let dk_encoded = ArrayN::<u8, 2400>::try_from(dk_bytes.as_slice()).unwrap_or_else(|_| {
+            panic!("tcId {}: decapsulation key must be 2400 bytes", vector.tc_id)
+        });
+        let dk = DecapsulationKey::from_expanded_bytes(&dk_encoded).unwrap_or_else(|_| {
+            panic!("tcId {}: invalid expanded decapsulation key", vector.tc_id)
+        });
         let ciphertext = Ciphertext::try_from(ciphertext_bytes.as_slice())
             .unwrap_or_else(|_| panic!("tcId {}: invalid ciphertext length", vector.tc_id));
 
