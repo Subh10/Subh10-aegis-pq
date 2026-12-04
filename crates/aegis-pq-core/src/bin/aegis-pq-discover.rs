@@ -59,7 +59,7 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<(), String> {
             .map_err(|error| format!("cannot read Cargo.lock as UTF-8: {error}"))?;
         let relative = canonical_input.strip_prefix(&root)
             .map_err(|_| "Cargo.lock is outside scan directory".to_owned())?
-            .to_string_lossy().replace('\\\\', "/");
+            .to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
         lockfile_findings(&input, &relative).map_err(|error| error.to_string())?
     } else {
         parse_workspace(&root).map_err(|error| error)?
@@ -72,7 +72,7 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<(), String> {
     println!("{json}");
     eprintln!(
         "Scanned {}: {} evidence finding(s) using registry {}; unknown package names remain unclassified.",
-        relative_path,
+        source_label,
         findings.len(),
         REGISTRY_VERSION
     );
