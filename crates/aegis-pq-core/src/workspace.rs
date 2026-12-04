@@ -95,7 +95,14 @@ pub fn parse_workspace(root: &Path) -> Result<Vec<CargoDependency>, String> {
         findings.extend(parse_manifest(&text, &relative).map_err(|e| e.to_string())?);
     }
 
-    findings.sort_by(|a, b| (&a.evidence_path, &a.package, &a.version, a.scope.as_str()).cmp(&(&b.evidence_path, &b.package, &b.version, b.scope.as_str())));
+    findings.sort_by(|a, b| {
+        (&a.evidence_path, &a.package, &a.version, a.scope.as_str()).cmp(&(
+            &b.evidence_path,
+            &b.package,
+            &b.version,
+            b.scope.as_str(),
+        ))
+    });
     findings.dedup_by(|a, b| {
         a.evidence_path == b.evidence_path
             && a.package == b.package
@@ -195,7 +202,11 @@ fn resolve_inherited_dependencies(
         resolve_table(root.get_mut(key), inherited)?;
     }
     if let Some(targets) = root.get_mut("target").and_then(toml::Value::as_table_mut) {
-        for target in targets.iter_mut().map(|(_, value)| value).filter_map(toml::Value::as_table_mut) {
+        for target in targets
+            .iter_mut()
+            .map(|(_, value)| value)
+            .filter_map(toml::Value::as_table_mut)
+        {
             for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
                 resolve_table(target.get_mut(key), inherited)?;
             }
@@ -255,21 +266,33 @@ mod tests {
         let _ = fs::remove_dir_all(&temp);
         fs::create_dir_all(temp.join("crates/app")).unwrap();
         fs::create_dir_all(temp.join("crates/ignored")).unwrap();
-        fs::write(temp.join("Cargo.toml"), r#"
+        fs::write(
+            temp.join("Cargo.toml"),
+            r#"
 [workspace]
 members = ["crates/*"]
 exclude = ["crates/ignored"]
 [workspace.dependencies]
 kem-alias = { package = "ml-kem", version = "0.3.4" }
-"#).unwrap();
-        fs::write(temp.join("crates/app/Cargo.toml"), r#"
+"#,
+        )
+        .unwrap();
+        fs::write(
+            temp.join("crates/app/Cargo.toml"),
+            r#"
 [package]
 name = "app"
 version = "0.1.0"
 [dependencies]
 kem-alias = { workspace = true }
-"#).unwrap();
-        fs::write(temp.join("crates/ignored/Cargo.toml"), "[dependencies]\nrsa = \"0.9\"\n").unwrap();
+"#,
+        )
+        .unwrap();
+        fs::write(
+            temp.join("crates/ignored/Cargo.toml"),
+            "[dependencies]\nrsa = \"0.9\"\n",
+        )
+        .unwrap();
         let result = parse_workspace(&temp).unwrap();
         assert!(result.iter().any(|d| d.package == "ml-kem"
             && d.version.as_deref() == Some("0.3.4")
