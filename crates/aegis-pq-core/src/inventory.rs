@@ -92,12 +92,19 @@ impl InventoryFinding {
         for finding in findings {
             finding.validate().map_err(|error| error.to_string())?;
         }
-        let records: Vec<ReportFinding> = findings.iter().cloned().map(|finding| ReportFinding {
-            finding_id: finding.finding_id(),
-            finding,
-        }).collect();
-        serde_json::to_string_pretty(&InventoryReport { schema_version: 1, findings: records })
-            .map_err(|error| error.to_string())
+        let records: Vec<ReportFinding> = findings
+            .iter()
+            .cloned()
+            .map(|finding| ReportFinding {
+                finding_id: finding.finding_id(),
+                finding,
+            })
+            .collect();
+        serde_json::to_string_pretty(&InventoryReport {
+            schema_version: 1,
+            findings: records,
+        })
+        .map_err(|error| error.to_string())
     }
 
     pub fn validate(&self) -> Result<(), FindingValidationError> {
@@ -115,7 +122,6 @@ impl InventoryFinding {
             }
         }
         if self.evidence_path.starts_with('/')
-            || self.evidence_path.contains('\\\\')
             || self.evidence_path.split('/').any(|part| part == "..")
         {
             return Err(FindingValidationError {
