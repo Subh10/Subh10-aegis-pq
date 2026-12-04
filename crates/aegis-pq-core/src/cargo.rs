@@ -142,7 +142,10 @@ pub fn parse_lockfile(
 }
 
 /// Parse lockfile package records directly into explicitly unclassified evidence findings.
-pub fn lockfile_findings(input: &str, evidence_path: &str) -> Result<Vec<InventoryFinding>, CargoParseError> {
+pub fn lockfile_findings(
+    input: &str,
+    evidence_path: &str,
+) -> Result<Vec<InventoryFinding>, CargoParseError> {
     parse_lockfile(input, evidence_path).map(|items| items.into_iter().map(Into::into).collect())
 }
 
