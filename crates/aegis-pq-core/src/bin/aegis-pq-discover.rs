@@ -7,7 +7,7 @@ use aegis_pq_core::cargo::{lockfile_findings, manifest_findings};
 use aegis_pq_core::inventory::InventoryFinding;
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
@@ -107,7 +107,3 @@ LIMITATIONS:
     CBOM, SARIF, and runtime observation are not yet implemented."
     );
 }
-
-// Keep Path in the import list to make path-based behavior explicit in docs and signatures.
-#[allow(dead_code)]
-fn _path_type_is_path(_: &Path) {}
