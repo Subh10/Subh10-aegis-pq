@@ -96,7 +96,10 @@ pub fn parse_manifest(
 }
 
 /// Parse manifest declarations directly into explicitly unclassified evidence findings.
-pub fn manifest_findings(input: &str, evidence_path: &str) -> Result<Vec<InventoryFinding>, CargoParseError> {
+pub fn manifest_findings(
+    input: &str,
+    evidence_path: &str,
+) -> Result<Vec<InventoryFinding>, CargoParseError> {
     parse_manifest(input, evidence_path).map(|items| items.into_iter().map(Into::into).collect())
 }
 
