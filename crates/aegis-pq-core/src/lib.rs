@@ -24,3 +24,6 @@ pub const IMPLEMENTATION_STATUS: &str = "scaffold-only; no cryptographic operati
 /// integration spike, not a stable or production-approved cryptographic API.
 #[cfg(feature = "ml-kem-eval")]
 pub mod ml_kem_eval;
+
+/// Bounded, read-only Cargo workspace member discovery.
+pub mod workspace;
