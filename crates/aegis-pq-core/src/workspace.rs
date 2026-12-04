@@ -3,7 +3,6 @@
 //! This module reads Cargo.toml files only. It never invokes Cargo or executes project code.
 
 use crate::cargo::{CargoDependency, parse_manifest};
-use crate::inventory::DependencyScope;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -93,7 +92,8 @@ fn expand_member_pattern(root: &Path, pattern: &str) -> Result<Vec<PathBuf>, Str
             if !canonical.starts_with(root) { return Err("workspace member pattern escapes root".into()); }
             let entries = fs::read_dir(canonical).map_err(|e| format!("cannot enumerate workspace member pattern: {e}"))?;
             let mut paths = Vec::new();
-            for entry in entries {
+            for (index, entry) in entries.enumerate() {
+                if index >= MAX_WORKSPACE_MEMBERS { return Err("workspace member pattern exceeds 2,000 directory entries".into()); }
                 let entry = entry.map_err(|e| format!("cannot read workspace member entry: {e}"))?;
                 if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
                     paths.push(entry.path());
