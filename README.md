@@ -59,7 +59,7 @@ cargo run -p aegis-pq-core --bin aegis-pq-discover -- scan /path/to/rust-project
 
 The CLI prefers `Cargo.lock` and falls back to the root `Cargo.toml`. JSON is written to stdout; a concise scan summary is written to stderr. It does not invoke Cargo, execute project code, or write into the scanned repository. The input file is limited to 64 MiB and symlinks resolving outside the scan root are rejected.
 
-**Current CLI limitations:** findings are intentionally marked `unclassified` until a reviewed package registry is implemented. When using the manifest fallback, only the root manifest is read; workspace-inherited dependencies and member manifests are not resolved yet. Lockfile entries have unknown dependency scope because dependency graph edges are not yet parsed. Source/API analysis, CBOM, SARIF, and runtime observation are not implemented.
+**Current registry and CLI limitations:** the CLI applies a bundled, versioned registry (`2026.12.0`) using exact Cargo package names for named crates and one explicit `pqcrypto-` family prefix. Rules include a stable rule ID and source reference in each finding. Unknown names remain `unclassified`; package-name matches do not establish runtime use, enabled algorithms, algorithm configuration, or quantum safety. The registry is intentionally narrow and is not a complete cryptographic ecosystem catalogue. When using the manifest fallback, only the root manifest is read; workspace-inherited dependencies and member manifests are not resolved yet. Lockfile entries have unknown dependency scope because dependency graph edges are not yet parsed. Source/API analysis, CBOM, SARIF, and runtime observation are not implemented.
 
 ## Project pillars
 
