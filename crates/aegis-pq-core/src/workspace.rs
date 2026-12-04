@@ -315,4 +315,72 @@ kem-alias = { workspace = true }
         assert!(parse_workspace(&temp).is_err());
         let _ = fs::remove_dir_all(temp);
     }
+
+    #[test]
+    fn resolves_string_form_inheritance_and_target_specific_dependencies() {
+        let temp = std::env::temp_dir().join(format!(
+            "aegis-workspace-inherit-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&temp);
+        fs::create_dir_all(temp.join("crates/app")).unwrap();
+        fs::write(
+            temp.join("Cargo.toml"),
+            r#"
+[workspace]
+members = ["crates/app"]
+
+[workspace.dependencies]
+serde = "1"
+rsa-workspace = { package = "rsa", version = "0.9" }
+"#,
+        )
+        .unwrap();
+        fs::write(
+            temp.join("crates/app/Cargo.toml"),
+            r#"
+[package]
+name = "app"
+version = "0.1.0"
+
+[dependencies]
+serde = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rsa-workspace = { workspace = true }
+"#,
+        )
+        .unwrap();
+
+        let result = parse_workspace(&temp).unwrap();
+        assert!(result.iter().any(|d| {
+            d.package == "serde"
+                && d.version.as_deref() == Some("1")
+                && d.evidence_path == "crates/app/Cargo.toml"
+        }));
+        assert!(result.iter().any(|d| {
+            d.package == "rsa"
+                && d.evidence_path == "crates/app/Cargo.toml"
+                && d.scope == crate::inventory::DependencyScope::TargetSpecific
+        }));
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn rejects_unsupported_workspace_glob_patterns() {
+        let temp = std::env::temp_dir().join(format!(
+            "aegis-workspace-glob-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&temp);
+        fs::create_dir_all(&temp).unwrap();
+        fs::write(
+            temp.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/**\"]\n",
+        )
+        .unwrap();
+        assert!(parse_workspace(&temp).is_err());
+        let _ = fs::remove_dir_all(temp);
+    }
+
 }
