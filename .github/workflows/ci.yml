@@ -33,18 +33,39 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run tests
         run: cargo test --workspace
-      - name: Smoke test local Discover CLI
+      - name: Smoke test local Discover CLI and registry
         run: |
-          cargo run -p aegis-pq-core --bin aegis-pq-discover -- scan . > /tmp/aegis-pq-discover-report.json
+          cargo build -p aegis-pq-core --bin aegis-pq-discover
           python3 - <<'PY'
           import json
+          import subprocess
+          import tempfile
           from pathlib import Path
 
-          report = json.loads(Path("/tmp/aegis-pq-discover-report.json").read_text())
+          with tempfile.TemporaryDirectory(prefix="aegis-pq-fixture-") as directory:
+              root = Path(directory)
+              (root / "Cargo.toml").write_text(
+                  '[package]\\nname = "registry-fixture"\\nversion = "0.1.0"\\n'
+                  '[dependencies]\\nml-kem = "0.3.4"\\nunknown-crypto-widget = "1"\\n',
+                  encoding="utf-8",
+              )
+              result = subprocess.run(
+                  ["target/debug/aegis-pq-discover", "scan", directory],
+                  check=True,
+                  capture_output=True,
+                  text=True,
+              )
+              report = json.loads(result.stdout)
+
           assert report["schema_version"] == 1
-          assert isinstance(report["findings"], list)
-          assert all(item["rule"]["classification"] == "unclassified" for item in report["findings"])
-          print(f"Validated {len(report['findings'])} unclassified evidence finding(s)")
+          findings = {item["package"]: item for item in report["findings"]}
+          assert findings["ml-kem"]["rule"]["rule_id"] == "PQC-ML-KEM"
+          assert findings["ml-kem"]["rule"]["classification"] == "post-quantum-kem"
+          assert findings["ml-kem"]["rule"]["registry_version"] == "2026.12.0"
+          assert findings["ml-kem"]["rule"]["source_reference"].startswith("https://")
+          assert findings["unknown-crypto-widget"]["rule"]["classification"] == "unclassified"
+          assert findings["unknown-crypto-widget"]["rule"]["rule_id"] == "UNCLASSIFIED"
+          print("Validated registry match, rule provenance, version, and unknown-package fallback")
           PY
       - name: Test ML-KEM evaluation feature
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
