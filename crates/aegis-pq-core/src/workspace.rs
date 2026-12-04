@@ -128,7 +128,7 @@ fn resolve_inherited_dependencies(
         resolve_table(root.get_mut(key), inherited)?;
     }
     if let Some(targets) = root.get_mut("target").and_then(toml::Value::as_table_mut) {
-        for target in targets.values_mut().filter_map(toml::Value::as_table_mut) {
+        for target in targets.iter_mut().map(|(_, value)| value).filter_map(toml::Value::as_table_mut) {
             for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
                 resolve_table(target.get_mut(key), inherited)?;
             }
