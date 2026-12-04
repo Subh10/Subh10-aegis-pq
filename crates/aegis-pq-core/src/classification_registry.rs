@@ -1,4 +1,4 @@
-//! Reviewed, exact-name package classification registry.
+//! Curated, provenance-backed package classification registry.
 //!
 //! A package match classifies a dependency name only. It does not establish
 //! that the package is used at runtime, that a particular algorithm is enabled,
