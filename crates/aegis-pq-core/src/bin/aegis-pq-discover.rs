@@ -3,11 +3,11 @@
 //! This CLI does not execute Cargo or repository code. It emits evidence, not
 //! runtime-use, vulnerability, compliance, or quantum-safety conclusions.
 
-use aegis_pq_core::cargo::{lockfile_findings, manifest_findings};
+use aegis_pq_core::cargo::lockfile_findings;
+use aegis_pq_core::workspace::parse_workspace;
 use aegis_pq_core::classification_registry::{REGISTRY_VERSION, apply_registry};
 use aegis_pq_core::inventory::InventoryFinding;
 use std::env;
-use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -40,45 +40,29 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<(), String> {
         return Err("scan target must be a directory".into());
     }
 
-    // Cargo.lock is preferred because it records resolved package versions.
-    // If it is absent, report declarations from the root Cargo.toml instead.
+    // A lockfile remains the preferred source of resolved package records.
+    // Without one, discover the root manifest and bounded workspace member manifests.
     let lockfile = root.join("Cargo.lock");
-    let manifest = root.join("Cargo.toml");
-    let (input_path, use_lockfile) = if lockfile.exists() {
-        (lockfile, true)
-    } else if manifest.exists() {
-        (manifest, false)
+    let findings: Vec<InventoryFinding> = if lockfile.exists() {
+        let canonical_input = lockfile.canonicalize()
+            .map_err(|error| format!("cannot resolve Cargo.lock: {error}"))?;
+        if !canonical_input.starts_with(&root) {
+            return Err("Cargo.lock resolves outside the scan directory; refusing symlink escape".into());
+        }
+        let metadata = std::fs::metadata(&canonical_input)
+            .map_err(|error| format!("cannot inspect Cargo.lock: {error}"))?;
+        if metadata.len() > MAX_INPUT_BYTES {
+            return Err("Cargo.lock exceeds the 64 MiB CLI limit".into());
+        }
+        let input = std::fs::read_to_string(&canonical_input)
+            .map_err(|error| format!("cannot read Cargo.lock as UTF-8: {error}"))?;
+        let relative = canonical_input.strip_prefix(&root)
+            .map_err(|_| "Cargo.lock is outside scan directory".to_owned())?
+            .to_string_lossy().replace('\\\\', "/");
+        lockfile_findings(&input, &relative).map_err(|error| error.to_string())?
     } else {
-        return Err("no Cargo.lock or Cargo.toml found at the scan root".into());
-    };
-
-    let canonical_input = input_path
-        .canonicalize()
-        .map_err(|error| format!("cannot resolve {}: {error}", input_path.display()))?;
-    if !canonical_input.starts_with(&root) {
-        return Err(
-            "Cargo input resolves outside the scan directory; refusing symlink escape".into(),
-        );
-    }
-
-    let metadata = fs::metadata(&canonical_input)
-        .map_err(|error| format!("cannot inspect Cargo input: {error}"))?;
-    if metadata.len() > MAX_INPUT_BYTES {
-        return Err("Cargo input exceeds the 64 MiB CLI limit".into());
-    }
-    let input = fs::read_to_string(&canonical_input)
-        .map_err(|error| format!("cannot read Cargo input as UTF-8: {error}"))?;
-
-    let relative_path = canonical_input
-        .strip_prefix(&root)
-        .map_err(|_| "Cargo input is outside scan directory".to_owned())?
-        .to_string_lossy()
-        .replace('\\', "/");
-
-    let mut findings: Vec<InventoryFinding> = if use_lockfile {
-        lockfile_findings(&input, &relative_path).map_err(|error| error.to_string())?
-    } else {
-        manifest_findings(&input, &relative_path).map_err(|error| error.to_string())?
+        parse_workspace(&root).map_err(|error| error)?
+            .into_iter().map(Into::into).collect()
     };
     apply_registry(&mut findings);
     let json = InventoryFinding::report(&findings)
@@ -102,7 +86,7 @@ USAGE:
     aegis-pq-discover scan <workspace-directory>
 
 BEHAVIOR:
-    Reads Cargo.lock when present; otherwise reads the root Cargo.toml.
+    Reads Cargo.lock when present; otherwise reads the root and bounded workspace member Cargo.toml files.
     Emits a versioned JSON evidence report to stdout.
     Writes no files and does not execute Cargo, build scripts, or project code.
 
