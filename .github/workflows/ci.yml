@@ -45,8 +45,8 @@ jobs:
           with tempfile.TemporaryDirectory(prefix="aegis-pq-fixture-") as directory:
               root = Path(directory)
               (root / "Cargo.toml").write_text(
-                  '[package]\nname = "registry-fixture"\\nversion = "0.1.0"\\n'
-                  '[dependencies]\\nml-kem = "0.3.4"\\nunknown-crypto-widget = "1"\\n',
+                  '[package]\nname = "registry-fixture"\nversion = "0.1.0"\n'
+                  '[dependencies]\nml-kem = "0.3.4"\nunknown-crypto-widget = "1"\n',
                   encoding="utf-8",
               )
               result = subprocess.run(
