@@ -4,9 +4,9 @@
 //! runtime-use, vulnerability, compliance, or quantum-safety conclusions.
 
 use aegis_pq_core::cargo::lockfile_findings;
-use aegis_pq_core::workspace::parse_workspace;
 use aegis_pq_core::classification_registry::{REGISTRY_VERSION, apply_registry};
 use aegis_pq_core::inventory::InventoryFinding;
+use aegis_pq_core::workspace::parse_workspace;
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -43,12 +43,19 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<(), String> {
     // A lockfile remains the preferred source of resolved package records.
     // Without one, discover the root manifest and bounded workspace member manifests.
     let lockfile = root.join("Cargo.lock");
-    let source_label = if lockfile.exists() { "Cargo.lock" } else { "Cargo workspace manifests" };
+    let source_label = if lockfile.exists() {
+        "Cargo.lock"
+    } else {
+        "Cargo workspace manifests"
+    };
     let mut findings: Vec<InventoryFinding> = if lockfile.exists() {
-        let canonical_input = lockfile.canonicalize()
+        let canonical_input = lockfile
+            .canonicalize()
             .map_err(|error| format!("cannot resolve Cargo.lock: {error}"))?;
         if !canonical_input.starts_with(&root) {
-            return Err("Cargo.lock resolves outside the scan directory; refusing symlink escape".into());
+            return Err(
+                "Cargo.lock resolves outside the scan directory; refusing symlink escape".into(),
+            );
         }
         let metadata = std::fs::metadata(&canonical_input)
             .map_err(|error| format!("cannot inspect Cargo.lock: {error}"))?;
@@ -57,13 +64,17 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<(), String> {
         }
         let input = std::fs::read_to_string(&canonical_input)
             .map_err(|error| format!("cannot read Cargo.lock as UTF-8: {error}"))?;
-        let relative = canonical_input.strip_prefix(&root)
+        let relative = canonical_input
+            .strip_prefix(&root)
             .map_err(|_| "Cargo.lock is outside scan directory".to_owned())?
-            .to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/");
         lockfile_findings(&input, &relative).map_err(|error| error.to_string())?
     } else {
-        parse_workspace(&root).map_err(|error| error)?
-            .into_iter().map(Into::into).collect()
+        parse_workspace(&root)?
+            .into_iter()
+            .map(Into::into)
+            .collect()
     };
     apply_registry(&mut findings);
     let json = InventoryFinding::report(&findings)
