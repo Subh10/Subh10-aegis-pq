@@ -43,7 +43,8 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<(), String> {
     // A lockfile remains the preferred source of resolved package records.
     // Without one, discover the root manifest and bounded workspace member manifests.
     let lockfile = root.join("Cargo.lock");
-    let findings: Vec<InventoryFinding> = if lockfile.exists() {
+    let source_label = if lockfile.exists() { "Cargo.lock" } else { "Cargo workspace manifests" };
+    let mut findings: Vec<InventoryFinding> = if lockfile.exists() {
         let canonical_input = lockfile.canonicalize()
             .map_err(|error| format!("cannot resolve Cargo.lock: {error}"))?;
         if !canonical_input.starts_with(&root) {
