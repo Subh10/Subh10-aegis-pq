@@ -223,7 +223,6 @@ fn validate_evidence_path(path: &str) -> Result<(), CargoParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inventory::InventoryFinding;
 
     #[test]
     fn parses_manifest_alias_and_dependency_scopes() {
