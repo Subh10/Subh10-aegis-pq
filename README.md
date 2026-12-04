@@ -49,6 +49,18 @@ Outputs:
 
 For a report artifact, add `actions/upload-artifact` to your workflow using the `report` output path. Pin third-party actions to reviewed immutable commit SHAs in security-sensitive workflows.
 
+## Local Discover CLI (early preview)
+
+Build and run the read-only Rust CLI against a Cargo project:
+
+```bash
+cargo run -p aegis-pq-core --bin aegis-pq-discover -- scan /path/to/rust-project > aegis-pq-report.json
+```
+
+The CLI prefers `Cargo.lock` and falls back to the root `Cargo.toml`. JSON is written to stdout; a concise scan summary is written to stderr. It does not invoke Cargo, execute project code, or write into the scanned repository. The input file is limited to 64 MiB and symlinks resolving outside the scan root are rejected.
+
+**Current CLI limitations:** findings are intentionally marked `unclassified` until a reviewed package registry is implemented. When using the manifest fallback, only the root manifest is read; workspace-inherited dependencies and member manifests are not resolved yet. Lockfile entries have unknown dependency scope because dependency graph edges are not yet parsed. Source/API analysis, CBOM, SARIF, and runtime observation are not implemented.
+
 ## Project pillars
 
 - **AEGIS-PQ Core** — developer-facing cryptographic abstractions and standards-based algorithm integrations.
