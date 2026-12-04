@@ -4,6 +4,7 @@
 //! runtime-use, vulnerability, compliance, or quantum-safety conclusions.
 
 use aegis_pq_core::cargo::{lockfile_findings, manifest_findings};
+use aegis_pq_core::classification_registry::{apply_registry, REGISTRY_VERSION};
 use aegis_pq_core::inventory::InventoryFinding;
 use std::env;
 use std::fs;
