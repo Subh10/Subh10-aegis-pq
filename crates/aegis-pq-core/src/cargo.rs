@@ -3,7 +3,7 @@
 //! Parsing never invokes Cargo, build scripts, proc macros, or repository code.
 //! Manifest declarations and lockfile package records are distinct evidence.
 
-use crate::inventory::{DependencyScope, EvidenceType};
+use crate::inventory::{ClassificationRule, DependencyScope, EvidenceType, InventoryFinding};
 use std::fmt;
 
 const MAX_CARGO_INPUT_BYTES: usize = 64 * 1024 * 1024;
@@ -95,6 +95,11 @@ pub fn parse_manifest(
     Ok(dependencies)
 }
 
+/// Parse manifest declarations directly into explicitly unclassified evidence findings.
+pub fn manifest_findings(input: &str, evidence_path: &str) -> Result<Vec<InventoryFinding>, CargoParseError> {
+    parse_manifest(input, evidence_path).map(|items| items.into_iter().map(Into::into).collect())
+}
+
 /// Parse package records from Cargo.lock text. A package record is not proof of runtime use.
 pub fn parse_lockfile(
     input: &str,
@@ -134,6 +139,31 @@ pub fn parse_lockfile(
     }
     dependencies.sort_by(|a, b| (&a.package, &a.version).cmp(&(&b.package, &b.version)));
     Ok(dependencies)
+}
+
+/// Parse lockfile package records directly into explicitly unclassified evidence findings.
+pub fn lockfile_findings(input: &str, evidence_path: &str) -> Result<Vec<InventoryFinding>, CargoParseError> {
+    parse_lockfile(input, evidence_path).map(|items| items.into_iter().map(Into::into).collect())
+}
+
+impl From<CargoDependency> for InventoryFinding {
+    fn from(dependency: CargoDependency) -> Self {
+        let package = dependency.package;
+        Self {
+            rule: ClassificationRule {
+                rule_id: "UNCLASSIFIED".to_owned(),
+                registry_version: "none".to_owned(),
+                canonical_package: package.clone(),
+                classification: "unclassified".to_owned(),
+                source_reference: "aegis-pq:unclassified".to_owned(),
+            },
+            evidence_type: dependency.evidence_type,
+            dependency_scope: dependency.scope,
+            package,
+            version: dependency.version,
+            evidence_path: dependency.evidence_path,
+        }
+    }
 }
 
 fn collect_dependency_table(
@@ -193,6 +223,7 @@ fn validate_evidence_path(path: &str) -> Result<(), CargoParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inventory::InventoryFinding;
 
     #[test]
     fn parses_manifest_alias_and_dependency_scopes() {
@@ -253,6 +284,19 @@ version = "1.0.200"
         assert_eq!(parsed[0].version.as_deref(), Some("0.3.4"));
         assert_eq!(parsed[0].scope, DependencyScope::Unknown);
         assert_eq!(parsed[0].evidence_type, EvidenceType::LockfilePackage);
+    }
+
+    #[test]
+    fn parsed_manifest_becomes_unclassified_inventory_findings() {
+        let findings = manifest_findings("[dependencies]\nml-kem = \"0.3\"\n", "Cargo.toml").unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].rule.classification, "unclassified");
+        assert_eq!(findings[0].evidence_type, EvidenceType::ManifestDeclaration);
+        assert!(findings[0].validate().is_ok());
+        let json = InventoryFinding::report(&findings).unwrap();
+        assert!(json.contains("\"schema_version\": 1"));
+        assert!(json.contains("\"finding_id\""));
+        assert!(json.contains("\"classification\": \"unclassified\""));
     }
 
     #[test]
