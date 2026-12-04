@@ -74,7 +74,7 @@ impl InventoryFinding {
     /// Stable transparent ID. Components are UTF-8 hex encoded to avoid delimiter ambiguity.
     pub fn finding_id(&self) -> String {
         format!(
-            "aegis:v1:{}:{}:{}:{}:{}",
+            "aegis:v1:{}:{}:{}:{}:{}:{}",
             hex(self.rule.rule_id.as_bytes()),
             hex(self.evidence_path.as_bytes()),
             hex(self.package.as_bytes()),
@@ -82,7 +82,8 @@ impl InventoryFinding {
                 .as_deref()
                 .map(|v| hex(v.as_bytes()))
                 .unwrap_or_else(|| "unresolved".to_owned()),
-            self.evidence_type.as_str()
+            self.evidence_type.as_str(),
+            self.dependency_scope.as_str()
         )
     }
 
@@ -114,6 +115,7 @@ impl InventoryFinding {
             }
         }
         if self.evidence_path.starts_with('/')
+            || self.evidence_path.contains('\\\\')
             || self.evidence_path.split('/').any(|part| part == "..")
         {
             return Err(FindingValidationError {
