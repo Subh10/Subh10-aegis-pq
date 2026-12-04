@@ -36,6 +36,12 @@ The initial MVP supports manifest and lockfile evidence. Source API references a
 
 Confidence must be tied to evidence type and measured analyzer behavior. Do not invent numeric confidence percentages before precision/recall evaluation on a labelled corpus.
 
+### Current implementation checkpoint
+
+The repository now includes an early local `aegis-pq-discover` CLI. It reads the root `Cargo.lock` when present, otherwise the root `Cargo.toml`, and emits the current version-1 evidence JSON to stdout. It does not execute Cargo or project code. Package classifications remain explicitly `unclassified` pending the reviewed registry milestone.
+
+The CLI currently does not resolve `workspace.dependencies` / `workspace = true` declarations or enumerate workspace member manifests when no lockfile is present. Lockfile dependency scope remains `unknown` until graph edges are parsed. The current JSON is an initial internal evidence envelope, not yet a validated CBOM or SARIF export.
+
 ## 4. MVP scope
 
 ### Included
