@@ -318,10 +318,8 @@ kem-alias = { workspace = true }
 
     #[test]
     fn resolves_string_form_inheritance_and_target_specific_dependencies() {
-        let temp = std::env::temp_dir().join(format!(
-            "aegis-workspace-inherit-{}",
-            std::process::id()
-        ));
+        let temp =
+            std::env::temp_dir().join(format!("aegis-workspace-inherit-{}", std::process::id()));
         let _ = fs::remove_dir_all(&temp);
         fs::create_dir_all(temp.join("crates/app")).unwrap();
         fs::write(
@@ -368,10 +366,8 @@ rsa-workspace = { workspace = true }
 
     #[test]
     fn rejects_unsupported_workspace_glob_patterns() {
-        let temp = std::env::temp_dir().join(format!(
-            "aegis-workspace-glob-{}",
-            std::process::id()
-        ));
+        let temp =
+            std::env::temp_dir().join(format!("aegis-workspace-glob-{}", std::process::id()));
         let _ = fs::remove_dir_all(&temp);
         fs::create_dir_all(&temp).unwrap();
         fs::write(
@@ -382,5 +378,4 @@ rsa-workspace = { workspace = true }
         assert!(parse_workspace(&temp).is_err());
         let _ = fs::remove_dir_all(temp);
     }
-
 }
