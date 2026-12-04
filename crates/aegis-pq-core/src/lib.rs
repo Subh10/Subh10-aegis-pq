@@ -9,6 +9,9 @@ pub mod inventory;
 /// Read-only Cargo manifest and lockfile parsing.
 pub mod cargo;
 
+/// Explicit, provenance-backed Cargo package classification rules.
+pub mod classification_registry;
+
 /// Current scaffold version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
