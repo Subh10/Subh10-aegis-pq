@@ -75,19 +75,21 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<(), String> {
         .to_string_lossy()
         .replace('\\', "/");
 
-    let findings: Vec<InventoryFinding> = if use_lockfile {
+    let mut findings: Vec<InventoryFinding> = if use_lockfile {
         lockfile_findings(&input, &relative_path).map_err(|error| error.to_string())?
     } else {
         manifest_findings(&input, &relative_path).map_err(|error| error.to_string())?
     };
+    apply_registry(&mut findings);
     let json = InventoryFinding::report(&findings)
         .map_err(|error| format!("cannot serialize inventory report: {error}"))?;
 
     println!("{json}");
     eprintln!(
-        "Scanned {}: {} evidence finding(s); classification remains unclassified until a reviewed registry is applied.",
+        "Scanned {}: {} evidence finding(s) using registry {}; unknown package names remain unclassified.",
         relative_path,
-        findings.len()
+        findings.len(),
+        REGISTRY_VERSION
     );
     Ok(())
 }
@@ -105,7 +107,7 @@ BEHAVIOR:
     Writes no files and does not execute Cargo, build scripts, or project code.
 
 LIMITATIONS:
-    Package classification is intentionally unclassified at this milestone.
+    Exact package-name matches use the bundled, provenance-backed registry.\n    Unknown package names remain unclassified.
     Workspace member resolution, dependency graph edges, source analysis,
     CBOM, SARIF, and runtime observation are not yet implemented."
     );
