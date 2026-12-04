@@ -2,9 +2,11 @@
 //! These types describe observations; they do not infer runtime use, reachability,
 //! vulnerability, or quantum safety.
 
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum EvidenceType {
     ManifestDeclaration,
     LockfilePackage,
@@ -25,7 +27,8 @@ impl EvidenceType {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum DependencyScope {
     Direct,
     Transitive,
@@ -48,7 +51,7 @@ impl DependencyScope {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClassificationRule {
     pub rule_id: String,
     pub registry_version: String,
@@ -57,7 +60,7 @@ pub struct ClassificationRule {
     pub source_reference: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InventoryFinding {
     pub rule: ClassificationRule,
     pub evidence_type: EvidenceType,
@@ -83,6 +86,19 @@ impl InventoryFinding {
         )
     }
 
+    /// Serialize findings with stable schema metadata and transparent finding identifiers.
+    pub fn report(findings: &[Self]) -> Result<String, String> {
+        for finding in findings {
+            finding.validate().map_err(|error| error.to_string())?;
+        }
+        let records: Vec<ReportFinding> = findings.iter().cloned().map(|finding| ReportFinding {
+            finding_id: finding.finding_id(),
+            finding,
+        }).collect();
+        serde_json::to_string_pretty(&InventoryReport { schema_version: 1, findings: records })
+            .map_err(|error| error.to_string())
+    }
+
     pub fn validate(&self) -> Result<(), FindingValidationError> {
         for (field, value) in [
             ("rule_id", self.rule.rule_id.as_str()),
@@ -106,6 +122,20 @@ impl InventoryFinding {
         }
         Ok(())
     }
+}
+
+/// Versioned JSON envelope for the local Discover evidence model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InventoryReport {
+    pub schema_version: u32,
+    pub findings: Vec<ReportFinding>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportFinding {
+    pub finding_id: String,
+    #[serde(flatten)]
+    pub finding: InventoryFinding,
 }
 
 fn hex(bytes: &[u8]) -> String {
