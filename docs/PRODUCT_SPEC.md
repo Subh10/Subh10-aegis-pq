@@ -38,7 +38,7 @@ Confidence must be tied to evidence type and measured analyzer behavior. Do not 
 
 ### Current implementation checkpoint
 
-The repository now includes an early local `aegis-pq-discover` CLI. It reads the root `Cargo.lock` when present, otherwise the root `Cargo.toml`, and emits the current version-1 evidence JSON to stdout. It does not execute Cargo or project code. Package classifications remain explicitly `unclassified` pending the reviewed registry milestone.
+The repository now includes an early local `aegis-pq-discover` CLI. It reads the root `Cargo.lock` when present, otherwise the root `Cargo.toml`, and emits the current version-1 evidence JSON to stdout. It does not execute Cargo or project code. The CLI applies a bundled registry (`2026.12.0`) with exact package-name rules, stable rule IDs, and source references. Unknown names remain explicitly `unclassified`; a match is dependency-name evidence only, not proof of runtime use or algorithm configuration.
 
 The CLI currently does not resolve `workspace.dependencies` / `workspace = true` declarations or enumerate workspace member manifests when no lockfile is present. Lockfile dependency scope remains `unknown` until graph edges are parsed. The current JSON is an initial internal evidence envelope, not yet a validated CBOM or SARIF export.
 
@@ -98,6 +98,12 @@ The registry must be explicit, reviewed, versioned and provenance-backed. Each r
 - Known false-positive and false-negative limitations.
 
 A package-name match is not an algorithm-use claim. Unknown packages should remain unclassified rather than being silently labelled safe or unsafe.
+
+### Initial registry implementation checkpoint
+
+The first bundled registry is deliberately narrow and includes exact-name rules for `ml-kem`, `ml-dsa`, `slh-dsa`, `fips203`, `libcrux-ml-kem`, `libcrux-ml-dsa`, selected `pqcrypto-` crates, and selected classical public-key crates (`rsa`, `ed25519-dalek`, `x25519-dalek`, `p256`, `p384`, `p521`, `k256`, and `curve25519-dalek`). Each rule carries a stable ID and upstream package/project reference. The registry version is `2026.12.0`.
+
+This is an initial allowlist, not a complete catalogue or a security verdict. Package names can be aliases, wrappers, unused optional dependencies, or feature-gated components. The rule does not claim that an algorithm is invoked, enabled, correctly configured, or quantum-safe. Unknown packages and substring-only lookalikes remain unclassified. Registry expansion requires review and provenance before adding rules.
 
 ## 7. User workflows
 
