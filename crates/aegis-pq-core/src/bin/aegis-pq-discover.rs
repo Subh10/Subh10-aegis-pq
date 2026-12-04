@@ -55,7 +55,9 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<(), String> {
         .canonicalize()
         .map_err(|error| format!("cannot resolve {}: {error}", input_path.display()))?;
     if !canonical_input.starts_with(&root) {
-        return Err("Cargo input resolves outside the scan directory; refusing symlink escape".into());
+        return Err(
+            "Cargo input resolves outside the scan directory; refusing symlink escape".into(),
+        );
     }
 
     let metadata = fs::metadata(&canonical_input)
