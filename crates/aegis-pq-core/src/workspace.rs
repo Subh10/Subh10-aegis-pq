@@ -102,7 +102,10 @@ fn expand_member_pattern(root: &Path, pattern: &str) -> Result<Vec<PathBuf>, Str
             return Ok(paths);
         }
     }
-    Ok(vec![root.join(relative)])
+    if pattern.contains('*') { return Err("only one trailing workspace wildcard segment is supported".into()); }
+    let candidate = root.join(relative);
+    if !candidate.is_dir() { return Err(format!("workspace member directory does not exist: {pattern}")); }
+    Ok(vec![candidate])
 }
 
 fn is_excluded(relative: &Path, excludes: &[toml::Value]) -> bool {
