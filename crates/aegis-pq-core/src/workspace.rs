@@ -145,9 +145,17 @@ fn resolve_table(
     for (alias, declaration) in table.iter_mut() {
         let Some(details) = declaration.as_table_mut() else { continue; };
         if details.get("workspace").and_then(toml::Value::as_bool) != Some(true) { continue; }
-        let base = inherited.get(alias).and_then(toml::Value::as_table)
+        let base = inherited.get(alias)
             .ok_or_else(|| format!("workspace dependency '{alias}' is not declared in [workspace.dependencies]"))?;
-        let mut merged = base.clone();
+        let mut merged = match base {
+            toml::Value::Table(table) => table.clone(),
+            toml::Value::String(version) => {
+                let mut table = toml::map::Map::new();
+                table.insert("version".to_owned(), toml::Value::String(version.clone()));
+                table
+            }
+            _ => return Err(format!("workspace dependency '{alias}' has an unsupported declaration")),
+        };
         for (key, value) in details.iter() {
             if key != "workspace" { merged.insert(key.clone(), value.clone()); }
         }
