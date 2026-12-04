@@ -33,6 +33,19 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run tests
         run: cargo test --workspace
+      - name: Smoke test local Discover CLI
+        run: |
+          cargo run -p aegis-pq-core --bin aegis-pq-discover -- scan . > /tmp/aegis-pq-discover-report.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("/tmp/aegis-pq-discover-report.json").read_text())
+          assert report["schema_version"] == 1
+          assert isinstance(report["findings"], list)
+          assert all(item["rule"]["classification"] == "unclassified" for item in report["findings"])
+          print(f"Validated {len(report['findings'])} unclassified evidence finding(s)")
+          PY
       - name: Test ML-KEM evaluation feature
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
       - name: Test NIST ML-KEM vector suite
