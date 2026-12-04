@@ -287,7 +287,8 @@ version = "1.0.200"
 
     #[test]
     fn parsed_manifest_becomes_unclassified_inventory_findings() {
-        let findings = manifest_findings("[dependencies]\nml-kem = \"0.3\"\n", "Cargo.toml").unwrap();
+        let findings =
+            manifest_findings("[dependencies]\nml-kem = \"0.3\"\n", "Cargo.toml").unwrap();
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].rule.classification, "unclassified");
         assert_eq!(findings[0].evidence_type, EvidenceType::ManifestDeclaration);
