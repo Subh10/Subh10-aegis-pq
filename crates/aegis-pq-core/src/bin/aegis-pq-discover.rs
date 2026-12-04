@@ -107,7 +107,8 @@ BEHAVIOR:
     Writes no files and does not execute Cargo, build scripts, or project code.
 
 LIMITATIONS:
-    Exact package-name matches use the bundled, provenance-backed registry.\n    Unknown package names remain unclassified.
+    Exact package-name matches use the bundled, provenance-backed registry.
+    Unknown package names remain unclassified.
     Workspace member resolution, dependency graph edges, source analysis,
     CBOM, SARIF, and runtime observation are not yet implemented."
     );
