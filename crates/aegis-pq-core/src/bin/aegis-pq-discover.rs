@@ -94,7 +94,8 @@ BEHAVIOR:
 LIMITATIONS:
     Exact package-name matches use the bundled, provenance-backed registry.
     Unknown package names remain unclassified.
-    Workspace member resolution, dependency graph edges, source analysis,
-    CBOM, SARIF, and runtime observation are not yet implemented."
+    Workspace discovery supports explicit members and one-level trailing * patterns.
+    Dependency graph edges, source analysis, CBOM, SARIF, and runtime observation
+    are not yet implemented."
     );
 }
