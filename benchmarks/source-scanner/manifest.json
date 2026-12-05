@@ -26,6 +26,10 @@
           "expected_packages": [
             "rsa"
           ]
+        },
+        {
+          "path": "src/lib.rs",
+          "expected_packages": []
         }
       ]
     },
@@ -53,6 +57,30 @@
             "ml-kem",
             "x25519-dalek"
           ]
+        },
+        {
+          "path": "src/sign.rs",
+          "expected_packages": [
+            "ed25519-dalek",
+            "ml-dsa",
+            "p256",
+            "p384",
+            "rsa"
+          ]
+        },
+        {
+          "path": "src/verify.rs",
+          "expected_packages": [
+            "ed25519-dalek",
+            "ml-dsa",
+            "p256",
+            "p384",
+            "rsa"
+          ]
+        },
+        {
+          "path": "src/hybrid.rs",
+          "expected_packages": []
         }
       ]
     },
@@ -64,6 +92,13 @@
         {
           "path": "ml-kem/src/lib.rs",
           "expected_packages": []
+        },
+        {
+          "path": "x-wing/src/lib.rs",
+          "expected_packages": [
+            "ml-kem",
+            "x25519-dalek"
+          ]
         }
       ]
     },
@@ -78,6 +113,44 @@
             "p256",
             "p384",
             "x25519-dalek"
+          ]
+        },
+        {
+          "path": "src/sign/rsa.rs",
+          "expected_packages": [
+            "rsa"
+          ]
+        },
+        {
+          "path": "src/sign/eddsa.rs",
+          "expected_packages": [
+            "ed25519-dalek"
+          ]
+        },
+        {
+          "path": "src/sign/ecdsa.rs",
+          "expected_packages": [
+            "p256",
+            "p384"
+          ]
+        },
+        {
+          "path": "src/verify/rsa.rs",
+          "expected_packages": [
+            "rsa"
+          ]
+        },
+        {
+          "path": "src/verify/eddsa.rs",
+          "expected_packages": [
+            "ed25519-dalek"
+          ]
+        },
+        {
+          "path": "src/verify/ecdsa.rs",
+          "expected_packages": [
+            "p256",
+            "p384"
           ]
         }
       ]
