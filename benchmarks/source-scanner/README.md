@@ -89,6 +89,14 @@ The expanded benchmark scanned six complete audited source files across six pinn
 The expanded result supersedes the four-file result only as the latest regression measurement; neither result estimates ecosystem-wide accuracy.
 
 
-## Expanded 17-file corpus — pending measurement
+## Expanded 17-file corpus — measured 2026-12-05
 
-The manifest now contains 17 complete, manually reviewed source files across the same six pinned upstream repositories. New positive cases cover RSA, Ed25519, ECDSA P-256/P-384, ML-DSA, ML-KEM, and X25519 references in Rustls provider and hybrid KEM implementations. New negative cases include `RustCrypto/RSA/src/lib.rs` (documentation examples only) and `ctf16/rustls-provider-rustcrypto-pq/src/hybrid.rs` (no supported package paths expected). Metrics from the six-file run are not carried forward: this expanded corpus must pass independently before new figures are published.
+The manifest now contains 17 complete, manually reviewed source files across six pinned upstream repositories. New positive cases cover RSA, Ed25519, ECDSA P-256/P-384, ML-DSA, ML-KEM, and X25519 references in Rustls provider and hybrid KEM implementations. Negative cases include documentation-only examples and files with no supported package paths expected.
+
+Result: **28 true positives, 0 false positives, 0 false negatives; precision 1.00 and recall 1.00 within this 17-file audited benchmark**. Specificity remains unmeasured because no true-negative universe is defined.
+
+- Workflow: [run 47537936568](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47537936568)
+- Machine-readable result: [2026-12-05-17-file.json](results/2026-12-05-17-file.json)
+- CI artifact: [benchmark result artifact](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47537936568/artifacts/15939349803)
+
+This remains a narrow manually labelled regression benchmark, not an estimate of ecosystem-wide scanner accuracy.
