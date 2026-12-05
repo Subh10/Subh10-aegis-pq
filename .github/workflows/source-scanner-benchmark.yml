@@ -1,0 +1,47 @@
+name: Source scanner audited-file benchmark
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: Pinned upstream source benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Clone pinned upstream repositories
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-repos
+          git clone --filter=blob:none https://github.com/RustCrypto/signatures benchmark-repos/signatures
+          git -C benchmark-repos/signatures checkout 69d25bc5ba2f1512104e0341e1155801af28d053
+          git clone --filter=blob:none https://github.com/RustCrypto/RSA benchmark-repos/rsa
+          git -C benchmark-repos/rsa checkout 90fb18719b3bf1bcf3ed008e7cdc73d4d68bec5b
+          git clone --filter=blob:none https://github.com/dalek-cryptography/x25519-dalek benchmark-repos/x25519-dalek
+          git -C benchmark-repos/x25519-dalek checkout 2ddda07333e5028698d8618428c783264ae38b40
+          git clone --filter=blob:none https://github.com/ctf16/rustls-provider-rustcrypto-pq benchmark-repos/rustls-provider-rustcrypto-pq
+          git -C benchmark-repos/rustls-provider-rustcrypto-pq checkout ca7acfa4d980ef70a2f3ed3eac52ae198e656609
+      - name: Build Discover CLI
+        run: cargo build --release -p aegis-pq-core --bin aegis-pq-discover
+      - name: Run audited-file benchmark
+        run: |
+          mkdir -p benchmark-results
+          python3 benchmarks/source-scanner/run.py \
+            --discover-bin "$GITHUB_WORKSPACE/target/release/aegis-pq-discover" \
+            --repos-dir "$GITHUB_WORKSPACE/benchmark-repos" \
+            | tee benchmark-results/source-scanner-results.json
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aegis-pq-source-scanner-benchmark
+          path: benchmark-results/
+          if-no-files-found: warn
