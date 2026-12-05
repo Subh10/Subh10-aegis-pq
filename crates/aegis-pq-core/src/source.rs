@@ -77,11 +77,6 @@ fn package_for_crate_identifier(identifier: &str) -> Option<&'static str> {
     ];
     PACKAGES.iter().copied().find(|package| {
         package.replace('-', "_") == identifier && classify_package(package).is_some()
-    }).or_else(|| {
-        // pqcrypto crates use a shared package prefix; crate identifiers normalize hyphens.
-        identifier.strip_prefix("pqcrypto_")
-            .filter(|suffix| !suffix.is_empty())
-            .map(|_| "pqcrypto-source-family")
     })
 }
 
