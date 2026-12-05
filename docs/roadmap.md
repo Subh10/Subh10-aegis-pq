@@ -58,7 +58,7 @@ The enterprise platform vision is being delivered incrementally. The first comme
 - [ ] Define versioned evidence and finding contracts.
 - [ ] Implement a Rust local CLI and normalized Cargo inventory.
 - [x] Add bounded Cargo.lock dependency graph traversal and direct/transitive reachability evidence.
-- [ ] Add source-level Rust API-reference analysis with explicit syntax-only limitations.
+- [x] Add bounded lexical Rust crate-path reference detection with file/line evidence and explicit syntax-only limitations.
 - [ ] Add reproducible JSON v2, CBOM-compatible export and validated SARIF.
 - [ ] Add deterministic before/after inventory comparison.
 
