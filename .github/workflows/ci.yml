@@ -109,7 +109,10 @@ jobs:
                   text=True,
               )
               graph_report = json.loads(graph_result.stdout)
-              graph_findings = {item["package"]: item for item in graph_report["findings"]}
+              graph_findings = {
+                  item["package"]: item for item in graph_report["findings"]
+                  if item["evidence_type"] == "lockfile-package"
+              }
               assert graph_findings["ml-kem"]["dependency_scope"] == "direct"
               assert graph_findings["ml-kem"]["rule"]["classification"] == "post-quantum-kem"
               assert graph_findings["kem-backend"]["dependency_scope"] == "transitive"
