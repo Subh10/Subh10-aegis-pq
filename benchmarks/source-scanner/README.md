@@ -115,6 +115,14 @@ The expanded run passed with **34 true positives, 0 false positives, and 0 false
 These metrics apply only to the 35 explicitly reviewed complete source files across ten pinned repositories. They are not an estimate of ecosystem-wide accuracy.
 
 
-## Expanded 51-file, 15-repository corpus — pending measurement
+## Expanded 51-file, 15-repository corpus — measured 2026-12-05
 
-The benchmark now contains 51 complete source files across 15 repositories, all checked out at immutable commit pins. The 11-file expansion adds additional negative/control cases from RustCrypto hashes, block-ciphers, password-hashes, signatures, and elliptic-curves, plus three positive Curve25519 package-reference cases in the Dalek repositories. The positive additions are `curve25519-dalek` imports in `ed25519-dalek/src/signing.rs`, `ed25519-dalek/src/hazmat.rs`, and `x25519-dalek/src/x25519.rs`. The new control files include source files whose algorithm or crate names occur only in documentation or whose code imports do not match the scanner's supported package registry. Labels were checked against the complete source files at their pinned commits. The 51-file run must pass before publishing updated metrics; the 35-file result above remains the latest measured benchmark until then.
+The benchmark contains 51 complete source files across 15 repositories, all checked out at immutable commit pins. The 11-file expansion adds additional negative/control cases from RustCrypto hashes, block-ciphers, password-hashes, signatures, and elliptic-curves, plus three positive Curve25519 package-reference cases in the Dalek repositories. The positive additions are `curve25519-dalek` imports in `ed25519-dalek/src/signing.rs`, `ed25519-dalek/src/hazmat.rs`, and `x25519-dalek/src/x25519.rs`. The new control files include source files whose algorithm or crate names occur only in documentation or whose code imports do not match the scanner's supported package registry. Labels were checked against the complete source files at their pinned commits.
+
+The 51-file run passed with **38 true positives, 0 false positives, and 0 false negatives**. Precision and recall are both **1.00 within this manually audited corpus**. Specificity remains unmeasured because no true-negative universe is defined.
+
+- Workflow: [run 47539870032](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47539870032)
+- Machine-readable result summary: [2026-12-05-51-file-summary.json](results/2026-12-05-51-file-summary.json)
+- Full per-file CI artifact: [benchmark artifact 15941077234](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47539870032/artifacts/15941077234)
+
+These metrics apply only to the 51 explicitly reviewed complete source files across 15 pinned repositories. They are not an estimate of ecosystem-wide accuracy, runtime use, cryptographic correctness, or security.
