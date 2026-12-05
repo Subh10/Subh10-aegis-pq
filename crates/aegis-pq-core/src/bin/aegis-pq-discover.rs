@@ -3,10 +3,10 @@
 //! This CLI does not execute Cargo or repository code. It emits evidence, not
 //! runtime-use, vulnerability, compliance, or quantum-safety conclusions.
 
-use aegis_pq_core::cargo::lockfile_findings;
+use aegis_pq_core::cargo::{lockfile_findings, parse_lockfile_graph};
 use aegis_pq_core::classification_registry::{REGISTRY_VERSION, apply_registry};
 use aegis_pq_core::inventory::InventoryFinding;
-use aegis_pq_core::workspace::parse_workspace;
+use aegis_pq_core::workspace::{parse_workspace, workspace_package_names};
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -69,7 +69,17 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<(), String> {
             .map_err(|_| "Cargo.lock is outside scan directory".to_owned())?
             .to_string_lossy()
             .replace(std::path::MAIN_SEPARATOR, "/");
-        lockfile_findings(&input, &relative).map_err(|error| error.to_string())?
+        let roots = workspace_package_names(&root)?;
+        if roots.is_empty() {
+            lockfile_findings(&input, &relative).map_err(|error| error.to_string())?
+        } else {
+            let root_names: Vec<&str> = roots.iter().map(String::as_str).collect();
+            parse_lockfile_graph(&input, &relative, &root_names)
+                .map_err(|error| error.to_string())?
+                .into_iter()
+                .map(Into::into)
+                .collect()
+        }
     } else {
         parse_workspace(&root)?
             .into_iter()
