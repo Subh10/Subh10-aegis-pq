@@ -157,6 +157,24 @@
         {
           "path": "frodo-kem/src/lib.rs",
           "expected_packages": []
+        },
+        {
+          "path": "ml-kem/benches/mlkem.rs",
+          "expected_packages": [
+            "ml-kem"
+          ]
+        },
+        {
+          "path": "ml-kem/tests/debug.rs",
+          "expected_packages": [
+            "ml-kem"
+          ]
+        },
+        {
+          "path": "ml-kem/tests/encap-decap.rs",
+          "expected_packages": [
+            "ml-kem"
+          ]
         }
       ]
     },
@@ -181,6 +199,12 @@
         },
         {
           "path": "src/oaep.rs",
+          "expected_packages": [
+            "rsa"
+          ]
+        },
+        {
+          "path": "benches/key.rs",
           "expected_packages": [
             "rsa"
           ]
@@ -266,6 +290,24 @@
         {
           "path": "ml-dsa/src/lib.rs",
           "expected_packages": []
+        },
+        {
+          "path": "ml-dsa/checkct/driver/src/driver.rs",
+          "expected_packages": [
+            "ml-dsa"
+          ]
+        },
+        {
+          "path": "ml-dsa/checkct/driver/src/signing.rs",
+          "expected_packages": [
+            "ml-dsa"
+          ]
+        },
+        {
+          "path": "ml-dsa/tests/sig-ver.rs",
+          "expected_packages": [
+            "ml-dsa"
+          ]
         }
       ]
     },
@@ -367,6 +409,18 @@
         },
         {
           "path": "ed25519-dalek/src/hazmat.rs",
+          "expected_packages": [
+            "curve25519-dalek"
+          ]
+        },
+        {
+          "path": "ed25519-dalek/src/verifying/stream.rs",
+          "expected_packages": [
+            "curve25519-dalek"
+          ]
+        },
+        {
+          "path": "ed25519-dalek/src/signature.rs",
           "expected_packages": [
             "curve25519-dalek"
           ]
