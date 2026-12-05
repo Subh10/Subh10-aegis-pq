@@ -317,11 +317,11 @@ mod tests {
 
     #[test]
     fn ignores_byte_and_raw_byte_string_contents() {
-        let source = r##"
+        let source = r####"
             const BYTE: &[u8] = b"ml_kem::Fake";
             const RAW_BYTE: &[u8] = br###"rsa::Fake"###;
             fn real() { ml_kem::MlKem768; }
-        "##;
+        "####;
         let findings = parse_rust_source(source, "src/bytes.rs").unwrap();
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].package, "ml-kem");
@@ -329,14 +329,16 @@ mod tests {
 
     #[test]
     fn handles_lifetimes_character_literals_and_raw_identifiers() {
-        let source = "struct Item<'a> { value: &'a str }\\nconst QUOTE: char = '\\\'';\\nuse r#ml_kem::MlKem768;";
+        let source = r#"struct Item<'a> { value: &'a str }
+const QUOTE: char = '\\'';
+use r#ml_kem::MlKem768;"#;
         let findings = parse_rust_source(source, "src/identifiers.rs").unwrap();
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].package, "ml-kem");
         assert_eq!(findings[0].evidence_path, "src/identifiers.rs#L3");
     }
 
-    #[test]
+        let source = "// café\r\nlet label = \"naïve\";\r\nuse rsa::RsaPrivateKey;";
     fn records_correct_lines_with_crlf_and_unicode() {
         let source = "// café\\r\\nlet label = \"naïve\";\\r\\nuse rsa::RsaPrivateKey;";
         let findings = parse_rust_source(source, "src/unicode.rs").unwrap();
