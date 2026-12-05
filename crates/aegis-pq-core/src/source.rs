@@ -316,6 +316,44 @@ mod tests {
     }
 
     #[test]
+    fn ignores_byte_and_raw_byte_string_contents() {
+        let source = r##"
+            const BYTE: &[u8] = b"ml_kem::Fake";
+            const RAW_BYTE: &[u8] = br###"rsa::Fake"###;
+            fn real() { ml_kem::MlKem768; }
+        "##;
+        let findings = parse_rust_source(source, "src/bytes.rs").unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].package, "ml-kem");
+    }
+
+    #[test]
+    fn handles_lifetimes_character_literals_and_raw_identifiers() {
+        let source = "struct Item<'a> { value: &'a str }\\nconst QUOTE: char = '\\\'';\\nuse r#ml_kem::MlKem768;";
+        let findings = parse_rust_source(source, "src/identifiers.rs").unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].package, "ml-kem");
+        assert_eq!(findings[0].evidence_path, "src/identifiers.rs#L3");
+    }
+
+    #[test]
+    fn records_correct_lines_with_crlf_and_unicode() {
+        let source = "// café\\r\\nlet label = \"naïve\";\\r\\nuse rsa::RsaPrivateKey;";
+        let findings = parse_rust_source(source, "src/unicode.rs").unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].package, "rsa");
+        assert_eq!(findings[0].evidence_path, "src/unicode.rs#L3");
+    }
+
+    #[test]
+    fn detects_paths_inside_macro_token_streams_as_syntax_evidence() {
+        let source = "macro_rules! use_crypto { () => { ml_kem::MlKem768 }; }";
+        let findings = parse_rust_source(source, "src/macros.rs").unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].package, "ml-kem");
+    }
+
+    #[test]
     fn rejects_unsafe_paths_and_oversized_input() {
         assert!(parse_rust_source("rsa::Key", "../src/lib.rs").is_err());
         assert!(parse_rust_source(&"x".repeat(MAX_SOURCE_BYTES + 1), "src/lib.rs").is_err());
