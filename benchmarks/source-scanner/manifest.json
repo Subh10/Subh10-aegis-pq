@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "benchmark": "AEGIS-PQ Rust source scanner audited-file benchmark",
+  "scope": "Only the explicitly listed complete upstream source files are labelled. Findings outside these files are ignored. Unlabelled files and projects are not treated as negatives.",
+  "repositories": [
+    {
+      "name": "RustCrypto/signatures",
+      "commit": "69d25bc5ba2f1512104e0341e1155801af28d053",
+      "local_dir": "signatures",
+      "audited_files": [
+        {
+          "path": "ml-dsa/benches/ml_dsa.rs",
+          "expected_packages": [
+            "ml-dsa"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "RustCrypto/RSA",
+      "commit": "90fb18719b3bf1bcf3ed008e7cdc73d4d68bec5b",
+      "local_dir": "rsa",
+      "audited_files": [
+        {
+          "path": "marvin-toolkit/src/main.rs",
+          "expected_packages": [
+            "rsa"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dalek-cryptography/x25519-dalek",
+      "commit": "2ddda07333e5028698d8618428c783264ae38b40",
+      "local_dir": "x25519-dalek",
+      "audited_files": [
+        {
+          "path": "benches/x25519.rs",
+          "expected_packages": [
+            "x25519-dalek"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ctf16/rustls-provider-rustcrypto-pq",
+      "commit": "ca7acfa4d980ef70a2f3ed3eac52ae198e656609",
+      "local_dir": "rustls-provider-rustcrypto-pq",
+      "audited_files": [
+        {
+          "path": "src/kx.rs",
+          "expected_packages": [
+            "ml-kem",
+            "x25519-dalek"
+          ]
+        }
+      ]
+    }
+  ]
+}
