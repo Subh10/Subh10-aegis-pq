@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn handles_lifetimes_character_literals_and_raw_identifiers() {
         let source = r#"struct Item<'a> { value: &'a str }
-const QUOTE: char = '\\'';
+const QUOTE: char = '\''; 
 use r#ml_kem::MlKem768;"#;
         let findings = parse_rust_source(source, "src/identifiers.rs").unwrap();
         assert_eq!(findings.len(), 1);
@@ -338,9 +338,9 @@ use r#ml_kem::MlKem768;"#;
         assert_eq!(findings[0].evidence_path, "src/identifiers.rs#L3");
     }
 
-        let source = "// café\r\nlet label = \"naïve\";\r\nuse rsa::RsaPrivateKey;";
+    #[test]
     fn records_correct_lines_with_crlf_and_unicode() {
-        let source = "// café\\r\\nlet label = \"naïve\";\\r\\nuse rsa::RsaPrivateKey;";
+        let source = "// café\r\nlet label = \"naïve\";\r\nuse rsa::RsaPrivateKey;";
         let findings = parse_rust_source(source, "src/unicode.rs").unwrap();
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].package, "rsa");
