@@ -34,6 +34,10 @@ jobs:
           git -C benchmark-repos/x25519-dalek checkout 2ddda07333e5028698d8618428c783264ae38b40
           git clone --filter=blob:none https://github.com/ctf16/rustls-provider-rustcrypto-pq benchmark-repos/rustls-provider-rustcrypto-pq
           git -C benchmark-repos/rustls-provider-rustcrypto-pq checkout ca7acfa4d980ef70a2f3ed3eac52ae198e656609
+          git clone --filter=blob:none https://github.com/RustCrypto/KEMs benchmark-repos/kems
+          git -C benchmark-repos/kems checkout b26db85a9b44e532a0167333ce34743b6886e22c
+          git clone --filter=blob:none https://github.com/RustCrypto/rustls-rustcrypto benchmark-repos/rustls-rustcrypto
+          git -C benchmark-repos/rustls-rustcrypto checkout 69e771683955d7b32c96b11908e9a9b00f0d51fe
       - name: Build Discover CLI
         run: cargo build --release -p aegis-pq-core --bin aegis-pq-discover
       - name: Run audited-file benchmark
