@@ -60,3 +60,12 @@ security, runtime use, cryptographic correctness, or quantum safety. True
 negatives and specificity are intentionally not reported because no defensible
 universe of negative package/file pairs is defined. Review the labels whenever
 the pinned source revision or scanner's supported package set changes.
+
+
+## First measured run — 2026-12-05
+
+The first complete run scanned the four pinned repositories and compared the four complete audited source files against the manifest labels. Result: **5 true positives, 0 false positives, 0 false negatives; precision 1.00 and recall 1.00 within this audited-file benchmark**. Specificity is not measured because there is no defined true-negative universe. This is a small regression result, not an estimate of ecosystem-wide scanner accuracy.
+
+- Workflow: [run 47535972053](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47535972053)
+- Machine-readable result: [2026-12-05.json](results/2026-12-05.json)
+- CI artifact: [benchmark result artifact](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47535972053/artifacts/15939442526)
