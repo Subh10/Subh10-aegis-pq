@@ -121,10 +121,11 @@ jobs:
                   item for item in graph_report["findings"]
                   if item["evidence_type"] == "source-api-reference"
               ]
+              print("SOURCE_FINDINGS_DEBUG", source_findings)
               assert any(item["package"] == "ml-kem"
                   and item["evidence_path"] == "src/lib.rs#L3"
-                  for item in source_findings)
-              assert not any(item["package"] == "rsa" for item in source_findings)
+                  for item in source_findings), source_findings
+              assert not any(item["package"] == "rsa" for item in source_findings), source_findings
               print("Validated lockfile graph and comment/string-aware source-reference evidence")
       - name: Test ML-KEM evaluation feature
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
