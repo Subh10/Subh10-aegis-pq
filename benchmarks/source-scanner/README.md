@@ -126,3 +126,8 @@ The 51-file run passed with **38 true positives, 0 false positives, and 0 false 
 - Full per-file CI artifact: [benchmark artifact 15941077234](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47539870032/artifacts/15941077234)
 
 These metrics apply only to the 51 explicitly reviewed complete source files across 15 pinned repositories. They are not an estimate of ecosystem-wide accuracy, runtime use, cryptographic correctness, or security.
+
+
+## Expanded 60-file, 15-repository corpus — pending measurement
+
+Nine additional complete source files have been manually inspected at the existing immutable repository pins. Positive examples add ML-KEM references in three implementation-adjacent benchmark/test files, ML-DSA references in checkct driver and signature-verification files, an RSA reference in the RSA benchmark, and Curve25519 references in Ed25519 verification/signature modules. These additions broaden coverage across the ML-KEM, ML-DSA, RSA, and Curve25519 source paths. The 60-file benchmark must pass before publishing new metrics; the measured 51-file result above remains the latest measured result until then.
