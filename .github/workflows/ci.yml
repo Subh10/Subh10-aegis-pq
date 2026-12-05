@@ -29,6 +29,22 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Test Marketplace inventory scanner
         run: python3 -m unittest discover -s tests -v
+      - name: Validate source-scanner benchmark harness
+        run: |
+          python3 benchmarks/source-scanner/run.py --help
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("benchmarks/source-scanner/manifest.json").read_text(encoding="utf-8"))
+          assert manifest["schema_version"] == 1
+          assert len(manifest["repositories"]) == 4
+          for repository in manifest["repositories"]:
+              assert len(repository["commit"]) == 40
+              assert repository["audited_files"]
+              for audited in repository["audited_files"]:
+                  assert audited["path"] and audited["expected_packages"]
+          print("Validated pinned source benchmark manifest and runner CLI")
+          PY
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run tests
