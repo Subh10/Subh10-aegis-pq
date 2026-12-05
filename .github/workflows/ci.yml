@@ -80,19 +80,19 @@ jobs:
           with tempfile.TemporaryDirectory(prefix="aegis-pq-lock-") as graph_directory:
               graph_root = Path(graph_directory)
               (graph_root / "Cargo.toml").write_text(
-                  '[package]\\nname = "workspace-app"\\nversion = "0.1.0"\\n'
-                  '[workspace]\\n',
+                  '[package]\nname = "workspace-app"\nversion = "0.1.0"\n'
+                  '[workspace]\n',
                   encoding="utf-8",
               )
               (graph_root / "Cargo.lock").write_text(
-                  'version = 4\\n'
-                  '[[package]]\\nname = "workspace-app"\\nversion = "0.1.0"\\n'
-                  'dependencies = ["ml-kem 0.3.4"]\\n'
-                  '[[package]]\\nname = "ml-kem"\\nversion = "0.3.4"\\n'
-                  'source = "registry+https://github.com/rust-lang/crates.io-index"\\n'
-                  'dependencies = ["kem-backend 0.1.0"]\\n'
-                  '[[package]]\\nname = "kem-backend"\\nversion = "0.1.0"\\n'
-                  'source = "registry+https://github.com/rust-lang/crates.io-index"\\n',
+                  'version = 4\n'
+                  '[[package]]\nname = "workspace-app"\nversion = "0.1.0"\n'
+                  'dependencies = ["ml-kem 0.3.4"]\n'
+                  '[[package]]\nname = "ml-kem"\nversion = "0.3.4"\n'
+                  'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+                  'dependencies = ["kem-backend 0.1.0"]\n'
+                  '[[package]]\nname = "kem-backend"\nversion = "0.1.0"\n'
+                  'source = "registry+https://github.com/rust-lang/crates.io-index"\n',
                   encoding="utf-8",
               )
               graph_result = subprocess.run(
