@@ -38,15 +38,16 @@ These are regression measurements on a deliberately selected sample, not estimat
 ## Known limitations to examine
 
 1. **Lexical rather than syntactic analysis.** The scanner masks comments and string literals, then searches identifiers followed by `::`. It does not use the Rust parser, resolve names, or understand scopes.
-2. **Known nested-module false positive.** The unit-test corpus explicitly records `wrapper::ml_kem::LocalModuleType` as a lexical false positive: the token `ml_kem::` can be detected even when it is not a crate-root import. Please assess how to avoid this without introducing unacceptable false negatives.
+2. **Nested path heuristic.** A regression test now checks that paths such as `wrapper::ml_kem::LocalModuleType`, `outer :: inner :: rsa :: LocalKey`, and `module::curve25519_dalek::Scalar` are not reported as crate-root references. This is a lexical heuristic, not Rust name resolution. Please review its edge cases, especially false negatives and unusual path syntax.
 3. **No alias or import resolution.** Cargo dependency renames, `use` aliases, re-exports, macros, generated code, and indirect references are not semantically resolved by this source scanner.
 4. **No execution evidence.** A source path is evidence of a textual reference, not proof of a call, reachable code, runtime use, or cryptographic operation.
-5. **Bounded scan.** The CLI limits files, filesystem entries, per-file bytes, and aggregate source bytes; it skips symlinks and common build/cache directories. Please assess boundary conditions and error handling.
-6. **Narrow classification registry.** Only explicitly supported package names are classified. Unknown packages remain unclassified; absence of a finding must not be interpreted as absence of cryptography.
+5. **Adversarial lexical fixtures.** Unit tests cover nested modules, absolute crate paths, comments and nested comments, normal/raw strings, byte/raw-byte strings, lifetimes, escaped character literals, raw identifiers, macro token streams, CRLF, and Unicode line references. These fixtures are regression tests, not proof of complete Rust lexical correctness.
+6. **Bounded scan.** The CLI limits files, filesystem entries, per-file bytes, and aggregate source bytes; it skips symlinks and common build/cache directories. Please assess boundary conditions and error handling.
+7. **Narrow classification registry.** Only explicitly supported package names are classified. Unknown packages remain unclassified; absence of a finding must not be interpreted as absence of cryptography.
 
 ## Questions for the reviewer
 
-- Can crafted Rust source cause systematic false positives or false negatives in comment, nested-comment, normal-string, byte-string, raw-string, raw-byte-string, character-literal, lifetime, macro, and nested-module contexts?
+- Can crafted Rust source cause systematic false positives or false negatives in comment, nested-comment, normal-string, byte-string, raw-string, raw-byte-string, character-literal, lifetime, macro, absolute-path, and nested-module contexts?
 - Are line references stable and correct for Unicode and CRLF input?
 - Are there path traversal, symlink, resource-exhaustion, or malformed-UTF-8 concerns in the CLI's traversal and input handling?
 - Does the scanner make any inference that is stronger than the evidence supports?
