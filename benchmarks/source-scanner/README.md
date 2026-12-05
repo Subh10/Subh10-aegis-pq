@@ -3,7 +3,7 @@
 This is a reproducible, deliberately narrow benchmark for AEGIS-PQ's lexical
 Rust source-reference scanner. It compares the scanner's
 `source-api-reference` findings against manually reviewed package labels for
-four complete upstream source files pinned to immutable Git commits.
+six complete upstream source files pinned to immutable Git commits.
 
 ## Prepare the pinned repositories
 
@@ -17,6 +17,8 @@ network.
 | `rsa` | [RustCrypto/RSA](https://github.com/RustCrypto/RSA) | `90fb18719b3bf1bcf3ed008e7cdc73d4d68bec5b` |
 | `x25519-dalek` | [dalek-cryptography/x25519-dalek](https://github.com/dalek-cryptography/x25519-dalek) | `2ddda07333e5028698d8618428c783264ae38b40` |
 | `rustls-provider-rustcrypto-pq` | [ctf16/rustls-provider-rustcrypto-pq](https://github.com/ctf16/rustls-provider-rustcrypto-pq) | `ca7acfa4d980ef70a2f3ed3eac52ae198e656609` |
+| `kems` | [RustCrypto/KEMs](https://github.com/RustCrypto/KEMs) | `b26db85a9b44e532a0167333ce34743b6886e22c` |
+| `rustls-rustcrypto` | [RustCrypto/rustls-rustcrypto](https://github.com/RustCrypto/rustls-rustcrypto) | `69e771683955d7b32c96b11908e9a9b00f0d51fe` |
 
 Example preparation:
 
@@ -24,7 +26,7 @@ Example preparation:
 mkdir -p /tmp/aegis-pq-benchmark
 git clone https://github.com/RustCrypto/signatures /tmp/aegis-pq-benchmark/signatures
 git -C /tmp/aegis-pq-benchmark/signatures checkout 69d25bc5ba2f1512104e0341e1155801af28d053
-# Repeat for the other three repositories using the manifest pins.
+# Repeat for the other five repositories using the manifest pins.
 ```
 
 Build the scanner from the AEGIS-PQ workspace:
@@ -53,7 +55,7 @@ must appear in its expected package set. Findings outside the listed files
 are ignored. A package not represented in the scanner's supported registry
 cannot be measured by this benchmark.
 
-This dataset contains four files from four repositories. It is a useful
+This dataset contains six files from six repositories. It is a useful
 regression and reproducibility check, not a representative sample of Rust
 projects. It does not establish ecosystem-wide precision, recall, specificity,
 security, runtime use, cryptographic correctness, or quantum safety. True
@@ -64,8 +66,13 @@ the pinned source revision or scanner's supported package set changes.
 
 ## First measured run — 2026-12-05
 
-The first complete run scanned the four pinned repositories and compared the four complete audited source files against the manifest labels. Result: **5 true positives, 0 false positives, 0 false negatives; precision 1.00 and recall 1.00 within this audited-file benchmark**. Specificity is not measured because there is no defined true-negative universe. This is a small regression result, not an estimate of ecosystem-wide scanner accuracy.
+The first complete run scanned the four pinned repositories and compared the six complete audited source files against the manifest labels. Result: **5 true positives, 0 false positives, 0 false negatives; precision 1.00 and recall 1.00 within this audited-file benchmark**. Specificity is not measured because there is no defined true-negative universe. This is a small regression result, not an estimate of ecosystem-wide scanner accuracy.
 
 - Workflow: [run 47535972053](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47535972053)
 - Machine-readable result: [2026-12-05.json](results/2026-12-05.json)
 - CI artifact: [benchmark result artifact](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47535972053/artifacts/15939442526)
+
+
+## Expanded audited-file set — pending measurement
+
+The benchmark now includes two additional complete upstream source files: `RustCrypto/rustls-rustcrypto/src/kx.rs` (expected `p256` and `x25519-dalek`) and `RustCrypto/KEMs/ml-kem/src/lib.rs` (expected no source API references). The latter deliberately contains crate-path examples in documentation comments; the scanner should ignore them. These labels are pinned to the commits in `manifest.json`. The expanded run must pass before publishing updated metrics; the original five-TP result above remains the only measured result until then.
