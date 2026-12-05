@@ -227,6 +227,55 @@ mod tests {
     }
 
     #[test]
+    fn labelled_source_corpus_reports_detection_metrics() {
+        // Small, hand-labelled lexical corpus. These metrics describe only this
+        // fixture set; they are not estimates of real-world scanner accuracy.
+        let cases: &[(&str, Option<&str>)] = &[
+            ("use ml_kem::MlKem768;", Some("ml-kem")),
+            ("use ml_dsa::MlDsa44;", Some("ml-dsa")),
+            ("let key = slh_dsa::SigningKey;", Some("slh-dsa")),
+            ("fips203 :: MlKem768", Some("fips203")),
+            ("libcrux_ml_kem::MlKem768", Some("libcrux-ml-kem")),
+            ("libcrux_ml_dsa::SigningKey", Some("libcrux-ml-dsa")),
+            ("rsa::RsaPrivateKey", Some("rsa")),
+            ("ed25519_dalek :: SigningKey", Some("ed25519-dalek")),
+            ("x25519_dalek::PublicKey", Some("x25519-dalek")),
+            ("p256::SecretKey", Some("p256")),
+            ("p384::SecretKey", Some("p384")),
+            ("p521::SecretKey", Some("p521")),
+            ("k256::SecretKey", Some("k256")),
+            ("curve25519_dalek::scalar::Scalar", Some("curve25519-dalek")),
+            ("// ml_kem::CommentOnly", None),
+            ("/* rsa::CommentOnly */", None),
+            ("const S: &str = \"ml_kem::StringOnly\";", None),
+            ("const S: &str = r###\"rsa::RawStringOnly\"###;", None),
+            ("use unknown_crypto::Thing;", None),
+            ("use ml_kem_helpers::Thing;", None),
+            ("let name = \"ed25519_dalek\";", None),
+            ("// p256::CommentOnly\\nlet value = 1;", None),
+        ];
+
+        let (mut true_positive, mut false_positive, mut false_negative, mut true_negative) =
+            (0usize, 0usize, 0usize, 0usize);
+        for (source, expected_package) in cases {
+            let actual = parse_rust_source(source, "corpus.rs").unwrap();
+            let detected = actual.first().map(|finding| finding.package.as_str());
+            match (*expected_package, detected) {
+                (Some(expected), Some(found)) if expected == found => true_positive += 1,
+                (Some(_), _) => false_negative += 1,
+                (None, Some(_)) => false_positive += 1,
+                (None, None) => true_negative += 1,
+            }
+        }
+
+        assert_eq!(
+            (true_positive, false_positive, false_negative, true_negative),
+            (14, 0, 0, 8),
+            "labelled lexical corpus changed; review any detection regression"
+        );
+    }
+
+    #[test]
     fn rejects_unsafe_paths_and_oversized_input() {
         assert!(parse_rust_source("rsa::Key", "../src/lib.rs").is_err());
         assert!(parse_rust_source(&"x".repeat(MAX_SOURCE_BYTES + 1), "src/lib.rs").is_err());
