@@ -57,7 +57,7 @@ The enterprise platform vision is being delivered incrementally. The first comme
 ### Phase 2 — Portable Discover engine
 - [ ] Define versioned evidence and finding contracts.
 - [ ] Implement a Rust local CLI and normalized Cargo inventory.
-- [ ] Add lockfile dependency graph and direct/transitive evidence.
+- [x] Add bounded Cargo.lock dependency graph traversal and direct/transitive reachability evidence.
 - [ ] Add source-level Rust API-reference analysis with explicit syntax-only limitations.
 - [ ] Add reproducible JSON v2, CBOM-compatible export and validated SARIF.
 - [ ] Add deterministic before/after inventory comparison.
