@@ -38,6 +38,14 @@ jobs:
           git -C benchmark-repos/kems checkout b26db85a9b44e532a0167333ce34743b6886e22c
           git clone --filter=blob:none https://github.com/RustCrypto/rustls-rustcrypto benchmark-repos/rustls-rustcrypto
           git -C benchmark-repos/rustls-rustcrypto checkout 69e771683955d7b32c96b11908e9a9b00f0d51fe
+          git clone --filter=blob:none https://github.com/RustCrypto/elliptic-curves benchmark-repos/elliptic-curves
+          git -C benchmark-repos/elliptic-curves checkout fd4844754fcbf2cd47b65dba0dc9de1231fa9239
+          git clone --filter=blob:none https://github.com/RustCrypto/AEADs benchmark-repos/aeads
+          git -C benchmark-repos/aeads checkout 1ad3316086100abe545d3233bf30065fa54d78f7
+          git clone --filter=blob:none https://github.com/RustCrypto/crypto-bigint benchmark-repos/crypto-bigint
+          git -C benchmark-repos/crypto-bigint checkout 08da0ded2bfd0edd55195fb337c37e6312d9aa83
+          git clone --filter=blob:none https://github.com/RustCrypto/traits benchmark-repos/traits
+          git -C benchmark-repos/traits checkout 6c1eab1e083dca513e2feda52a622ee9a3541262
       - name: Build Discover CLI
         run: cargo build --release -p aegis-pq-core --bin aegis-pq-discover
       - name: Run audited-file benchmark
