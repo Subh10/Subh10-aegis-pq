@@ -6,6 +6,7 @@
 use aegis_pq_core::cargo::{lockfile_findings, parse_lockfile_graph};
 use aegis_pq_core::classification_registry::{REGISTRY_VERSION, apply_registry};
 use aegis_pq_core::inventory::InventoryFinding;
+use aegis_pq_core::source::parse_rust_source;
 use aegis_pq_core::workspace::{parse_workspace, workspace_package_names};
 use std::env;
 use std::path::PathBuf;
@@ -86,6 +87,7 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<(), String> {
             .map(Into::into)
             .collect()
     };
+    findings.extend(scan_rust_sources(&root)?);
     apply_registry(&mut findings);
     let json = InventoryFinding::report(&findings)
         .map_err(|error| format!("cannot serialize inventory report: {error}"))?;
@@ -98,6 +100,73 @@ fn run(args: Vec<std::ffi::OsString>) -> Result<(), String> {
         REGISTRY_VERSION
     );
     Ok(())
+}
+
+fn scan_rust_sources(root: &std::path::Path) -> Result<Vec<InventoryFinding>, String> {
+    const MAX_SOURCE_FILES: usize = 5_000;
+    const MAX_VISITED_ENTRIES: usize = 20_000;
+    const MAX_TOTAL_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
+
+    let mut pending = vec![root.to_path_buf()];
+    let mut findings = Vec::new();
+    let mut visited = 0usize;
+    let mut files = 0usize;
+    let mut total_bytes = 0u64;
+
+    while let Some(directory) = pending.pop() {
+        let entries = std::fs::read_dir(&directory)
+            .map_err(|error| format!("cannot read source directory: {error}"))?;
+        for entry in entries {
+            visited += 1;
+            if visited > MAX_VISITED_ENTRIES {
+                return Err("Rust source scan exceeds 20,000 filesystem-entry limit".into());
+            }
+            let entry = entry.map_err(|error| format!("cannot inspect source entry: {error}"))?;
+            let file_type = entry.file_type()
+                .map_err(|error| format!("cannot inspect source entry type: {error}"))?;
+            let path = entry.path();
+            if file_type.is_symlink() {
+                continue;
+            }
+            if file_type.is_dir() {
+                let name = entry.file_name();
+                if name != ".git" && name != "target" && name != ".cargo" {
+                    pending.push(path);
+                }
+                continue;
+            }
+            if !file_type.is_file() || path.extension().is_none_or(|extension| extension != "rs") {
+                continue;
+            }
+            files += 1;
+            if files > MAX_SOURCE_FILES {
+                return Err("Rust source scan exceeds 5,000-file limit".into());
+            }
+            let canonical = path.canonicalize()
+                .map_err(|error| format!("cannot resolve Rust source file: {error}"))?;
+            if !canonical.starts_with(root) {
+                continue;
+            }
+            let metadata = std::fs::metadata(&canonical)
+                .map_err(|error| format!("cannot inspect Rust source file: {error}"))?;
+            total_bytes = total_bytes.saturating_add(metadata.len());
+            if metadata.len() > 16 * 1024 * 1024 || total_bytes > MAX_TOTAL_SOURCE_BYTES {
+                return Err("Rust source scan exceeds per-file or 64 MiB aggregate size limit".into());
+            }
+            let source = std::fs::read_to_string(&canonical)
+                .map_err(|error| format!("cannot read Rust source as UTF-8: {error}"))?;
+            let relative = canonical.strip_prefix(root)
+                .map_err(|_| "Rust source file is outside scan root".to_owned())?
+                .to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+            let parsed = parse_rust_source(&source, &relative)
+                .map_err(|error| format!("cannot scan {relative}: {error}"))?;
+            findings.extend(parsed.into_iter().map(Into::into));
+        }
+    }
+    findings.sort_by(|a, b| {
+        (&a.package, &a.evidence_path).cmp(&(&b.package, &b.evidence_path))
+    });
+    Ok(findings)
 }
 
 fn print_help() {
