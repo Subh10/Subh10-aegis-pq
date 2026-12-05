@@ -128,6 +128,14 @@ The 51-file run passed with **38 true positives, 0 false positives, and 0 false 
 These metrics apply only to the 51 explicitly reviewed complete source files across 15 pinned repositories. They are not an estimate of ecosystem-wide accuracy, runtime use, cryptographic correctness, or security.
 
 
-## Expanded 60-file, 15-repository corpus — pending measurement
+## Expanded 60-file, 15-repository corpus — measured 2026-12-05
 
-Nine additional complete source files have been manually inspected at the existing immutable repository pins. Positive examples add ML-KEM references in three implementation-adjacent benchmark/test files, ML-DSA references in checkct driver and signature-verification files, an RSA reference in the RSA benchmark, and Curve25519 references in Ed25519 verification/signature modules. These additions broaden coverage across the ML-KEM, ML-DSA, RSA, and Curve25519 source paths. The 60-file benchmark must pass before publishing new metrics; the measured 51-file result above remains the latest measured result until then.
+Nine additional complete source files were manually inspected at the existing immutable repository pins. Positive examples add ML-KEM references in three benchmark/test files, ML-DSA references in checkct driver and signature-verification files, an RSA reference in the RSA benchmark, and Curve25519 references in Ed25519 verification/signature modules. These additions broaden coverage across the ML-KEM, ML-DSA, RSA, and Curve25519 source paths.
+
+The 60-file run passed with **47 true positives, 0 false positives, and 0 false negatives**. Precision and recall are both **1.00 within this manually audited corpus**. Specificity remains unmeasured because no true-negative universe is defined.
+
+- Workflow: [run 47540127279](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47540127279)
+- Machine-readable result summary: [2026-12-05-60-file-summary.json](results/2026-12-05-60-file-summary.json)
+- Full per-file CI artifact: [benchmark artifact 15941207196](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47540127279/artifacts/15941207196)
+
+These metrics apply only to the 60 explicitly reviewed complete source files across 15 pinned repositories. They are not an estimate of ecosystem-wide accuracy, runtime use, cryptographic correctness, or security.
