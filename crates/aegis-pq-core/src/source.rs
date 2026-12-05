@@ -71,9 +71,20 @@ pub fn parse_rust_source(
 
 fn package_for_crate_identifier(identifier: &str) -> Option<&'static str> {
     const PACKAGES: &[&str] = &[
-        "ml-kem", "ml-dsa", "slh-dsa", "fips203", "libcrux-ml-kem",
-        "libcrux-ml-dsa", "rsa", "ed25519-dalek", "x25519-dalek",
-        "p256", "p384", "p521", "k256", "curve25519-dalek",
+        "ml-kem",
+        "ml-dsa",
+        "slh-dsa",
+        "fips203",
+        "libcrux-ml-kem",
+        "libcrux-ml-dsa",
+        "rsa",
+        "ed25519-dalek",
+        "x25519-dalek",
+        "p256",
+        "p384",
+        "p521",
+        "k256",
+        "curve25519-dalek",
     ];
     PACKAGES.iter().copied().find(|package| {
         package.replace('-', "_") == identifier && classify_package(package).is_some()
@@ -142,8 +153,7 @@ fn mask_comments_and_strings(input: &str) -> String {
                 index = quote + 1;
                 while index < bytes.len() {
                     if bytes[index] == b'"'
-                        && bytes.get(index + 1..index + 1 + hashes)
-                            == Some(&vec![b'#'; hashes][..])
+                        && bytes.get(index + 1..index + 1 + hashes) == Some(&vec![b'#'; hashes][..])
                     {
                         index += hashes + 1;
                         break;
@@ -179,11 +189,21 @@ mod tests {
         let source = "use ml_kem::MlKem768;\nfn f() { let _ = rsa::RsaPrivateKey; }\n";
         let findings = parse_rust_source(source, "src/lib.rs").unwrap();
         assert_eq!(findings.len(), 2);
-        assert!(findings.iter().any(|item| item.package == "ml-kem"
-            && item.evidence_path == "src/lib.rs#L1"));
-        assert!(findings.iter().any(|item| item.package == "rsa"
-            && item.evidence_path == "src/lib.rs#L2"));
-        assert!(findings.iter().all(|item| item.evidence_type == EvidenceType::SourceApiReference));
+        assert!(
+            findings
+                .iter()
+                .any(|item| item.package == "ml-kem" && item.evidence_path == "src/lib.rs#L1")
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|item| item.package == "rsa" && item.evidence_path == "src/lib.rs#L2")
+        );
+        assert!(
+            findings
+                .iter()
+                .all(|item| item.evidence_type == EvidenceType::SourceApiReference)
+        );
     }
 
     #[test]
