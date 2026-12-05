@@ -122,7 +122,8 @@ fn scan_rust_sources(root: &std::path::Path) -> Result<Vec<InventoryFinding>, St
                 return Err("Rust source scan exceeds 20,000 filesystem-entry limit".into());
             }
             let entry = entry.map_err(|error| format!("cannot inspect source entry: {error}"))?;
-            let file_type = entry.file_type()
+            let file_type = entry
+                .file_type()
                 .map_err(|error| format!("cannot inspect source entry type: {error}"))?;
             let path = entry.path();
             if file_type.is_symlink() {
@@ -142,7 +143,8 @@ fn scan_rust_sources(root: &std::path::Path) -> Result<Vec<InventoryFinding>, St
             if files > MAX_SOURCE_FILES {
                 return Err("Rust source scan exceeds 5,000-file limit".into());
             }
-            let canonical = path.canonicalize()
+            let canonical = path
+                .canonicalize()
                 .map_err(|error| format!("cannot resolve Rust source file: {error}"))?;
             if !canonical.starts_with(root) {
                 continue;
@@ -151,21 +153,23 @@ fn scan_rust_sources(root: &std::path::Path) -> Result<Vec<InventoryFinding>, St
                 .map_err(|error| format!("cannot inspect Rust source file: {error}"))?;
             total_bytes = total_bytes.saturating_add(metadata.len());
             if metadata.len() > 16 * 1024 * 1024 || total_bytes > MAX_TOTAL_SOURCE_BYTES {
-                return Err("Rust source scan exceeds per-file or 64 MiB aggregate size limit".into());
+                return Err(
+                    "Rust source scan exceeds per-file or 64 MiB aggregate size limit".into(),
+                );
             }
             let source = std::fs::read_to_string(&canonical)
                 .map_err(|error| format!("cannot read Rust source as UTF-8: {error}"))?;
-            let relative = canonical.strip_prefix(root)
+            let relative = canonical
+                .strip_prefix(root)
                 .map_err(|_| "Rust source file is outside scan root".to_owned())?
-                .to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
             let parsed = parse_rust_source(&source, &relative)
                 .map_err(|error| format!("cannot scan {relative}: {error}"))?;
             findings.extend(parsed.into_iter().map(Into::into));
         }
     }
-    findings.sort_by(|a, b| {
-        (&a.package, &a.evidence_path).cmp(&(&b.package, &b.evidence_path))
-    });
+    findings.sort_by(|a, b| (&a.package, &a.evidence_path).cmp(&(&b.package, &b.evidence_path)));
     Ok(findings)
 }
 
