@@ -22,3 +22,6 @@ The integration test also includes a documentation-comment-only negative case. T
 ## Full-file benchmark
 
 The excerpt regression fixtures are complemented by a separate reproducible benchmark that checks out four pinned upstream repositories, verifies each checkout SHA, scans the complete audited source files, and compares source-reference findings against reviewed package labels. See [`benchmarks/source-scanner/README.md`](../benchmarks/source-scanner/README.md). The runner is offline after the clones are prepared and deliberately reports metrics only for the audited files.
+
+
+The first full-file benchmark completed on 2026-12-05: 5 TP, 0 FP, 0 FN (precision 1.00; recall 1.00) across the four audited files. This result is deliberately scoped to those labels and is not an ecosystem-wide accuracy claim. See the [machine-readable result](../benchmarks/source-scanner/results/2026-12-05.json) and [workflow run](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47535972053).
