@@ -3,7 +3,7 @@
 This is a reproducible, deliberately narrow benchmark for AEGIS-PQ's lexical
 Rust source-reference scanner. It compares the scanner's
 `source-api-reference` findings against manually reviewed package labels for
-six complete upstream source files pinned to immutable Git commits.
+seventeen complete upstream source files pinned to immutable Git commits.
 
 ## Prepare the pinned repositories
 
@@ -55,7 +55,7 @@ must appear in its expected package set. Findings outside the listed files
 are ignored. A package not represented in the scanner's supported registry
 cannot be measured by this benchmark.
 
-This dataset contains six files from six repositories. It is a useful
+This dataset contains seventeen complete source files across six repositories, with positive and negative examples. It is a useful
 regression and reproducibility check, not a representative sample of Rust
 projects. It does not establish ecosystem-wide precision, recall, specificity,
 security, runtime use, cryptographic correctness, or quantum safety. True
@@ -87,3 +87,8 @@ The expanded benchmark scanned six complete audited source files across six pinn
 - CI artifact: [benchmark result artifact](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47536729182/artifacts/15939154712)
 
 The expanded result supersedes the four-file result only as the latest regression measurement; neither result estimates ecosystem-wide accuracy.
+
+
+## Expanded 17-file corpus — pending measurement
+
+The manifest now contains 17 complete, manually reviewed source files across the same six pinned upstream repositories. New positive cases cover RSA, Ed25519, ECDSA P-256/P-384, ML-DSA, ML-KEM, and X25519 references in Rustls provider and hybrid KEM implementations. New negative cases include `RustCrypto/RSA/src/lib.rs` (documentation examples only) and `ctf16/rustls-provider-rustcrypto-pq/src/hybrid.rs` (no supported package paths expected). Metrics from the six-file run are not carried forward: this expanded corpus must pass independently before new figures are published.
