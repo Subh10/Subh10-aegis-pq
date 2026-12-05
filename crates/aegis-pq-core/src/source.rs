@@ -46,7 +46,9 @@ pub fn parse_rust_source(
             while next < bytes.len() && bytes[next].is_ascii_whitespace() {
                 next += 1;
             }
-            if bytes.get(next..next + 2) == Some(b"::") {
+            if bytes.get(next..next + 2) == Some(b"::")
+                && !is_nested_path_segment(bytes, start)
+            {
                 if let Some(package) = package_for_crate_identifier(identifier) {
                     let line = input[..start].bytes().filter(|byte| *byte == b'\n').count() + 1;
                     if seen.insert((package.to_owned(), line)) {
@@ -67,6 +69,23 @@ pub fn parse_rust_source(
 
     findings.sort_by(|a, b| (&a.package, &a.evidence_path).cmp(&(&b.package, &b.evidence_path)));
     Ok(findings)
+}
+
+fn is_nested_path_segment(bytes: &[u8], identifier_start: usize) -> bool {
+    // A recognized name preceded by another path segment (for example,
+    // wrapper::ml_kem::Type) is not evidence of a crate-root reference.
+    let mut cursor = identifier_start;
+    while cursor > 0 && bytes[cursor - 1].is_ascii_whitespace() {
+        cursor -= 1;
+    }
+    if cursor < 2 || &bytes[cursor - 2..cursor] != b"::" {
+        return false;
+    }
+    cursor -= 2;
+    while cursor > 0 && bytes[cursor - 1].is_ascii_whitespace() {
+        cursor -= 1;
+    }
+    cursor > 0 && is_ident_continue(bytes[cursor - 1])
 }
 
 fn package_for_crate_identifier(identifier: &str) -> Option<&'static str> {
@@ -207,6 +226,27 @@ mod tests {
     }
 
     #[test]
+    fn nested_module_segments_are_not_mistaken_for_crate_roots() {
+        for source in [
+            "wrapper::ml_kem::LocalModuleType",
+            "outer :: inner :: rsa :: LocalKey",
+            "module::curve25519_dalek::Scalar",
+        ] {
+            assert!(
+                parse_rust_source(source, "src/lib.rs").unwrap().is_empty(),
+                "unexpected crate-root finding for {source}"
+            );
+        }
+    }
+
+    #[test]
+    fn absolute_crate_paths_remain_detectable() {
+        let findings = parse_rust_source("::ml_kem::MlKem768", "src/lib.rs").unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].package, "ml-kem");
+    }
+
+    #[test]
     fn ignores_comments_and_string_literals() {
         let source = r####"
             // ml_kem::Fake
@@ -253,8 +293,8 @@ mod tests {
             ("use ml_kem_helpers::Thing;", None),
             ("let name = \"ed25519_dalek\";", None),
             ("// p256::CommentOnly\\nlet value = 1;", None),
-            // Known lexical false positive: a nested module shares a crate-root name.
             ("wrapper::ml_kem::LocalModuleType", None),
+            ("outer::inner::rsa::LocalKey", None),
         ];
 
         let (mut true_positive, mut false_positive, mut false_negative, mut true_negative) =
@@ -272,7 +312,7 @@ mod tests {
 
         assert_eq!(
             (true_positive, false_positive, false_negative, true_negative),
-            (14, 1, 0, 8),
+            (14, 0, 0, 10),
             "labelled lexical corpus changed; review any detection regression"
         );
     }
