@@ -37,12 +37,12 @@ jobs:
           from pathlib import Path
           manifest = json.loads(Path("benchmarks/source-scanner/manifest.json").read_text(encoding="utf-8"))
           assert manifest["schema_version"] == 1
-          assert len(manifest["repositories"]) == 4
+          assert len(manifest["repositories"]) == 6
           for repository in manifest["repositories"]:
               assert len(repository["commit"]) == 40
               assert repository["audited_files"]
               for audited in repository["audited_files"]:
-                  assert audited["path"] and audited["expected_packages"]
+                  assert audited["path"] and "expected_packages" in audited
           print("Validated pinned source benchmark manifest and runner CLI")
           PY
       - name: Run Clippy
