@@ -76,6 +76,7 @@
           "path": "src/kx.rs",
           "expected_packages": [
             "p256",
+            "p384",
             "x25519-dalek"
           ]
         }
