@@ -63,7 +63,8 @@
         {
           "path": "tests/x25519_tests.rs",
           "expected_packages": [
-            "x25519-dalek"
+            "x25519-dalek",
+            "curve25519-dalek"
           ]
         }
       ]
@@ -135,7 +136,9 @@
         },
         {
           "path": "dhkem/src/x25519_kem.rs",
-          "expected_packages": []
+          "expected_packages": [
+            "curve25519-dalek"
+          ]
         },
         {
           "path": "frodo-kem/src/lib.rs",
@@ -164,7 +167,9 @@
         },
         {
           "path": "src/oaep.rs",
-          "expected_packages": []
+          "expected_packages": [
+            "rsa"
+          ]
         }
       ]
     },
