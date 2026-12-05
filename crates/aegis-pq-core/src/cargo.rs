@@ -146,6 +146,117 @@ pub fn parse_lockfile(
     Ok(dependencies)
 }
 
+/// Parse Cargo.lock dependency edges and classify reachable packages by graph distance.
+///
+/// Workspace root package names must come from scanned workspace manifests. Cargo.lock does
+/// not encode dependency kind, so this reports direct/transitive graph distance only; dev,
+/// build, and target-specific distinctions remain unavailable from lockfile evidence.
+pub fn parse_lockfile_graph(
+    input: &str,
+    evidence_path: &str,
+    workspace_package_names: &[&str],
+) -> Result<Vec<CargoDependency>, CargoParseError> {
+    check_input_size(input)?;
+    validate_evidence_path(evidence_path)?;
+    let document: toml::Value = toml::from_str(input)
+        .map_err(|error| CargoParseError::new(format!("invalid Cargo.lock: {error}")))?;
+    let packages = document
+        .get("package")
+        .and_then(toml::Value::as_array)
+        .ok_or_else(|| CargoParseError::new("Cargo.lock must contain a package array"))?;
+
+    #[derive(Clone)]
+    struct Node {
+        name: String,
+        version: String,
+        source: Option<String>,
+        dependencies: Vec<String>,
+    }
+
+    let mut nodes = Vec::with_capacity(packages.len());
+    for package in packages {
+        let table = package.as_table()
+            .ok_or_else(|| CargoParseError::new("Cargo.lock package entry must be a table"))?;
+        let name = table.get("name").and_then(toml::Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| CargoParseError::new("Cargo.lock package has no valid name"))?;
+        let version = table.get("version").and_then(toml::Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| CargoParseError::new("Cargo.lock package has no valid version"))?;
+        let source = table.get("source").and_then(toml::Value::as_str).map(str::to_owned);
+        let dependencies = table.get("dependencies").and_then(toml::Value::as_array)
+            .map(|items| items.iter().map(|item| {
+                item.as_str().map(str::to_owned)
+                    .ok_or_else(|| CargoParseError::new("Cargo.lock dependency entry must be a string"))
+            }).collect::<Result<Vec<_>, _>>())
+            .transpose()?.unwrap_or_default();
+        nodes.push(Node { name: name.to_owned(), version: version.to_owned(), source, dependencies });
+    }
+
+    // Seed only from identified workspace package names; do not treat all path packages as roots.
+    let mut distances = std::collections::BTreeMap::<usize, usize>::new();
+    let mut queue = std::collections::VecDeque::new();
+    for (index, node) in nodes.iter().enumerate() {
+        if node.source.is_none() && workspace_package_names.contains(&node.name.as_str()) {
+            queue.push_back((index, 0usize));
+            distances.insert(index, 0);
+        }
+    }
+
+    while let Some((index, distance)) = queue.pop_front() {
+        for dependency in &nodes[index].dependencies {
+            let Some((name, version, source)) = parse_lock_dependency(dependency) else {
+                continue;
+            };
+            let matches: Vec<usize> = nodes.iter().enumerate().filter_map(|(candidate, node)| {
+                (node.name == name && node.version == version
+                    && source.is_none_or(|expected| node.source.as_deref() == Some(expected)))
+                    .then_some(candidate)
+            }).collect();
+            // If source is omitted and multiple candidates exist, do not guess.
+            if matches.len() != 1 {
+                continue;
+            }
+            let target = matches[0];
+            let next_distance = distance.saturating_add(1);
+            if distances.get(&target).is_none_or(|previous| next_distance < *previous) {
+                distances.insert(target, next_distance);
+                queue.push_back((target, next_distance));
+            }
+        }
+    }
+
+    let mut findings: Vec<CargoDependency> = distances.into_iter()
+        .filter(|(_, distance)| *distance > 0)
+        .map(|(index, distance)| CargoDependency {
+            package: nodes[index].name.clone(),
+            version: Some(nodes[index].version.clone()),
+            scope: if distance == 1 { DependencyScope::Direct } else { DependencyScope::Transitive },
+            evidence_type: EvidenceType::LockfilePackage,
+            evidence_path: evidence_path.to_owned(),
+        }).collect();
+    findings.sort_by(|a, b| (&a.package, &a.version, a.scope.as_str()).cmp(&(&b.package, &b.version, b.scope.as_str())));
+    Ok(findings)
+}
+
+fn parse_lock_dependency(value: &str) -> Option<(&str, &str, Option<&str>)> {
+    let (name, remainder) = value.split_once(' ')?;
+    if name.is_empty() {
+        return None;
+    }
+    if let Some((version, source)) = remainder.split_once(" (") {
+        let source = source.strip_suffix(')')?;
+        if version.is_empty() || source.is_empty() {
+            return None;
+        }
+        Some((name, version, Some(source)))
+    } else if !remainder.is_empty() && !remainder.contains(' ') {
+        Some((name, remainder, None))
+    } else {
+        None
+    }
+}
+
 /// Parse lockfile package records directly into explicitly unclassified evidence findings.
 pub fn lockfile_findings(
     input: &str,
@@ -291,6 +402,65 @@ version = "1.0.200"
         assert_eq!(parsed[0].version.as_deref(), Some("0.3.4"));
         assert_eq!(parsed[0].scope, DependencyScope::Unknown);
         assert_eq!(parsed[0].evidence_type, EvidenceType::LockfilePackage);
+    }
+
+    #[test]
+    fn lockfile_graph_reports_direct_and_transitive_reachability() {
+        let input = r#"
+version = 4
+
+[[package]]
+name = "workspace-app"
+version = "0.1.0"
+dependencies = ["ml-kem 0.3.4"]
+
+[[package]]
+name = "ml-kem"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+dependencies = ["kem-backend 0.1.0"]
+
+[[package]]
+name = "kem-backend"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "unreachable"
+version = "9.9.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+"#;
+        let parsed = parse_lockfile_graph(input, "Cargo.lock", &["workspace-app"]).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert!(parsed.iter().any(|item| item.package == "ml-kem"
+            && item.scope == DependencyScope::Direct));
+        assert!(parsed.iter().any(|item| item.package == "kem-backend"
+            && item.scope == DependencyScope::Transitive));
+        assert!(!parsed.iter().any(|item| item.package == "unreachable"));
+    }
+
+    #[test]
+    fn lockfile_graph_does_not_guess_ambiguous_dependency_sources() {
+        let input = r#"
+version = 4
+
+[[package]]
+name = "workspace-app"
+version = "0.1.0"
+dependencies = ["shared 1.0.0"]
+
+[[package]]
+name = "shared"
+version = "1.0.0"
+source = "registry+https://one.invalid/index"
+
+[[package]]
+name = "shared"
+version = "1.0.0"
+source = "registry+https://two.invalid/index"
+"#;
+        let parsed = parse_lockfile_graph(input, "Cargo.lock", &["workspace-app"]).unwrap();
+        assert!(parsed.is_empty());
     }
 
     #[test]
