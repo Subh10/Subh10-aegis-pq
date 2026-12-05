@@ -100,3 +100,10 @@ Result: **28 true positives, 0 false positives, 0 false negatives; precision 1.0
 - CI artifact: [benchmark result artifact](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47537936568/artifacts/15939349803)
 
 This remains a narrow manually labelled regression benchmark, not an estimate of ecosystem-wide scanner accuracy.
+
+
+## Expanded 35-file, 10-repository corpus — pending measurement
+
+The next corpus revision adds four pinned upstream projects: RustCrypto elliptic-curves, AEADs, crypto-bigint, and traits. It expands coverage to 35 complete, manually labelled files across ten repositories. Positive source-reference cases include P-256, P-384, ML-DSA, ML-KEM, RSA, Ed25519, and X25519 package paths. Negative cases include source files where the relevant package names occur only in documentation or where no supported package path is expected.
+
+The earlier 17-file result above remains the last measured result until this expanded corpus completes. Do not transfer its metrics to the new corpus.
