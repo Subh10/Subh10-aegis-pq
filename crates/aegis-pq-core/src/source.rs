@@ -1,0 +1,219 @@
+//! Conservative lexical detection of cryptographic Rust crate-path references.
+//!
+//! This is syntax evidence only. It does not resolve imports/aliases, type-check code,
+//! establish call reachability, or prove that referenced code executes.
+
+use crate::cargo::{CargoDependency, CargoParseError};
+use crate::classification_registry::classify_package;
+use crate::inventory::{DependencyScope, EvidenceType};
+
+const MAX_SOURCE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Find recognized crate-root paths such as `ml_kem::...` in Rust source text.
+/// Comments and string literals are masked before matching to reduce false positives.
+pub fn parse_rust_source(
+    input: &str,
+    evidence_path: &str,
+) -> Result<Vec<CargoDependency>, CargoParseError> {
+    if input.len() > MAX_SOURCE_BYTES {
+        return Err(CargoParseError::new("Rust source exceeds 16 MiB limit"));
+    }
+    if evidence_path.trim().is_empty()
+        || evidence_path.starts_with('/')
+        || evidence_path.split('/').any(|part| part == "..")
+        || evidence_path.contains('\\')
+    {
+        return Err(CargoParseError::new(
+            "evidence path must be a non-empty repository-relative path",
+        ));
+    }
+
+    let code = mask_comments_and_strings(input);
+    let bytes = code.as_bytes();
+    let mut findings = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut index = 0;
+
+    while index < bytes.len() {
+        if is_ident_start(bytes[index]) {
+            let start = index;
+            index += 1;
+            while index < bytes.len() && is_ident_continue(bytes[index]) {
+                index += 1;
+            }
+            let identifier = &code[start..index];
+            let mut next = index;
+            while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+                next += 1;
+            }
+            if bytes.get(next..next + 2) == Some(b"::") {
+                if let Some(package) = package_for_crate_identifier(identifier) {
+                    let line = input[..start].bytes().filter(|byte| *byte == b'\n').count() + 1;
+                    if seen.insert((package.to_owned(), line)) {
+                        findings.push(CargoDependency {
+                            package: package.to_owned(),
+                            version: None,
+                            scope: DependencyScope::Unknown,
+                            evidence_type: EvidenceType::SourceApiReference,
+                            evidence_path: format!("{evidence_path}#L{line}"),
+                        });
+                    }
+                }
+            }
+        } else {
+            index += 1;
+        }
+    }
+
+    findings.sort_by(|a, b| (&a.package, &a.evidence_path).cmp(&(&b.package, &b.evidence_path)));
+    Ok(findings)
+}
+
+fn package_for_crate_identifier(identifier: &str) -> Option<&'static str> {
+    const PACKAGES: &[&str] = &[
+        "ml-kem", "ml-dsa", "slh-dsa", "fips203", "libcrux-ml-kem",
+        "libcrux-ml-dsa", "rsa", "ed25519-dalek", "x25519-dalek",
+        "p256", "p384", "p521", "k256", "curve25519-dalek",
+    ];
+    PACKAGES.iter().copied().find(|package| {
+        package.replace('-', "_") == identifier && classify_package(package).is_some()
+    }).or_else(|| {
+        // pqcrypto crates use a shared package prefix; crate identifiers normalize hyphens.
+        identifier.strip_prefix("pqcrypto_")
+            .filter(|suffix| !suffix.is_empty())
+            .map(|_| "pqcrypto-source-family")
+    })
+}
+
+fn is_ident_start(byte: u8) -> bool {
+    byte == b'_' || byte.is_ascii_alphabetic()
+}
+
+fn is_ident_continue(byte: u8) -> bool {
+    is_ident_start(byte) || byte.is_ascii_digit()
+}
+
+/// Replace comments and string contents with spaces while preserving byte offsets/newlines.
+fn mask_comments_and_strings(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut output = bytes.to_vec();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index..].starts_with(b"//") {
+            let start = index;
+            index += 2;
+            while index < bytes.len() && bytes[index] != b'\n' {
+                index += 1;
+            }
+            mask_range(&mut output, start, index);
+        } else if bytes[index..].starts_with(b"/*") {
+            let start = index;
+            index += 2;
+            let mut depth = 1usize;
+            while index < bytes.len() && depth > 0 {
+                if bytes[index..].starts_with(b"/*") {
+                    depth += 1;
+                    index += 2;
+                } else if bytes[index..].starts_with(b"*/") {
+                    depth -= 1;
+                    index += 2;
+                } else {
+                    index += 1;
+                }
+            }
+            mask_range(&mut output, start, index);
+        } else if bytes[index] == b'"' {
+            let start = index;
+            index += 1;
+            while index < bytes.len() {
+                if bytes[index] == b'\\' {
+                    index = (index + 2).min(bytes.len());
+                } else if bytes[index] == b'"' {
+                    index += 1;
+                    break;
+                } else {
+                    index += 1;
+                }
+            }
+            mask_range(&mut output, start, index);
+        } else if bytes[index] == b'r' {
+            let start = index;
+            let mut quote = index + 1;
+            while quote < bytes.len() && bytes[quote] == b'#' {
+                quote += 1;
+            }
+            if quote < bytes.len() && bytes[quote] == b'"' {
+                let hashes = quote - index - 1;
+                index = quote + 1;
+                while index < bytes.len() {
+                    if bytes[index] == b'"'
+                        && bytes.get(index + 1..index + 1 + hashes)
+                            == Some(&vec![b'#'; hashes][..])
+                    {
+                        index += hashes + 1;
+                        break;
+                    }
+                    index += 1;
+                }
+                mask_range(&mut output, start, index);
+            } else {
+                index += 1;
+            }
+        } else {
+            index += 1;
+        }
+    }
+    // All replacement bytes are ASCII spaces, preserving UTF-8 validity.
+    String::from_utf8(output).expect("masking preserves UTF-8")
+}
+
+fn mask_range(output: &mut [u8], start: usize, end: usize) {
+    for byte in &mut output[start..end] {
+        if *byte != b'\n' && *byte != b'\r' {
+            *byte = b' ';
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_supported_crate_paths_with_line_evidence() {
+        let source = "use ml_kem::MlKem768;\nfn f() { let _ = rsa::RsaPrivateKey; }\n";
+        let findings = parse_rust_source(source, "src/lib.rs").unwrap();
+        assert_eq!(findings.len(), 2);
+        assert!(findings.iter().any(|item| item.package == "ml-kem"
+            && item.evidence_path == "src/lib.rs#L1"));
+        assert!(findings.iter().any(|item| item.package == "rsa"
+            && item.evidence_path == "src/lib.rs#L2"));
+        assert!(findings.iter().all(|item| item.evidence_type == EvidenceType::SourceApiReference));
+    }
+
+    #[test]
+    fn ignores_comments_and_string_literals() {
+        let source = r#"
+            // ml_kem::Fake
+            /* rsa::Fake /* nested */ still comment */
+            const TEXT: &str = "ed25519_dalek::Fake";
+            const RAW: &str = r###"x25519_dalek::Fake"###;
+            fn real() { p256::SecretKey; }
+        "#;
+        let findings = parse_rust_source(source, "src/main.rs").unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].package, "p256");
+    }
+
+    #[test]
+    fn unknown_crate_paths_are_not_classified() {
+        let findings = parse_rust_source("use unknown_crypto::Thing;", "src/lib.rs").unwrap();
+        assert!(findings.is_empty());
+    }
+
+    #[test]
+    fn rejects_unsafe_paths_and_oversized_input() {
+        assert!(parse_rust_source("rsa::Key", "../src/lib.rs").is_err());
+        assert!(parse_rust_source(&"x".repeat(MAX_SOURCE_BYTES + 1), "src/lib.rs").is_err());
+    }
+}
