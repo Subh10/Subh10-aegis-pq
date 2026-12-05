@@ -79,6 +79,13 @@ jobs:
 
           with tempfile.TemporaryDirectory(prefix="aegis-pq-lock-") as graph_directory:
               graph_root = Path(graph_directory)
+              (graph_root / "src").mkdir()
+              (graph_root / "src" / "lib.rs").write_text(
+                  '// ml_kem::CommentOnly must not count\\n'
+                  'const TEXT: &str = "rsa::StringOnly";\\n'
+                  'use ml_kem::MlKem768;\\n',
+                  encoding="utf-8",
+              )
               (graph_root / "Cargo.toml").write_text(
                   '[package]\nname = "workspace-app"\nversion = "0.1.0"\n'
                   '[workspace]\n',
@@ -107,7 +114,15 @@ jobs:
               assert graph_findings["ml-kem"]["rule"]["classification"] == "post-quantum-kem"
               assert graph_findings["kem-backend"]["dependency_scope"] == "transitive"
               assert "workspace-app" not in graph_findings
-              print("Validated CLI lockfile graph reachability and direct/transitive evidence")
+              source_findings = [
+                  item for item in graph_report["findings"]
+                  if item["evidence_type"] == "source-api-reference"
+              ]
+              assert any(item["package"] == "ml-kem"
+                  and item["evidence_path"] == "src/lib.rs#L3"
+                  for item in source_findings)
+              assert not any(item["package"] == "rsa" for item in source_findings)
+              print("Validated lockfile graph and comment/string-aware source-reference evidence")
       - name: Test ML-KEM evaluation feature
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
       - name: Test NIST ML-KEM vector suite
