@@ -76,3 +76,14 @@ The first complete run scanned the four pinned repositories and compared the six
 ## Expanded audited-file set — pending measurement
 
 The benchmark now includes two additional complete upstream source files: `RustCrypto/rustls-rustcrypto/src/kx.rs` (expected `p256` and `x25519-dalek`) and `RustCrypto/KEMs/ml-kem/src/lib.rs` (expected no source API references). The latter deliberately contains crate-path examples in documentation comments; the scanner should ignore them. These labels are pinned to the commits in `manifest.json`. The expanded run must pass before publishing updated metrics; the original five-TP result above remains the only measured result until then.
+
+
+## Expanded measured run — 2026-12-05
+
+The expanded benchmark scanned six complete audited source files across six pinned upstream repositories, including an intentionally empty-label source file whose documentation examples must not be reported as code references. Result: **8 true positives, 0 false positives, 0 false negatives; precision 1.00 and recall 1.00 within this six-file audited benchmark**. Specificity remains unmeasured because no true-negative universe is defined.
+
+- Workflow: [run 47536729182](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47536729182)
+- Machine-readable result: [2026-12-05-expanded.json](results/2026-12-05-expanded.json)
+- CI artifact: [benchmark result artifact](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47536729182/artifacts/15939154712)
+
+The expanded result supersedes the four-file result only as the latest regression measurement; neither result estimates ecosystem-wide accuracy.
