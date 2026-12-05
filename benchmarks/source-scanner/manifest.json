@@ -55,6 +55,31 @@
           ]
         }
       ]
+    },
+    {
+      "name": "RustCrypto/KEMs",
+      "commit": "b26db85a9b44e532a0167333ce34743b6886e22c",
+      "local_dir": "kems",
+      "audited_files": [
+        {
+          "path": "ml-kem/src/lib.rs",
+          "expected_packages": []
+        }
+      ]
+    },
+    {
+      "name": "RustCrypto/rustls-rustcrypto",
+      "commit": "69e771683955d7b32c96b11908e9a9b00f0d51fe",
+      "local_dir": "rustls-rustcrypto",
+      "audited_files": [
+        {
+          "path": "src/kx.rs",
+          "expected_packages": [
+            "p256",
+            "x25519-dalek"
+          ]
+        }
+      ]
     }
   ]
 }
