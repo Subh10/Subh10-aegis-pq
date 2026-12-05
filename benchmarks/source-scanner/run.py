@@ -81,8 +81,10 @@ def main() -> int:
                 "file": path,
                 "expected": sorted(package for _, package in expected),
                 "detected": sorted(package for _, package in actual),
-                "source_finding_count_in_repository": len(source_records),
-                "source_finding_examples": source_records[:20],
+                "evidence": [
+                    finding for finding in source_records
+                    if finding["evidence_path"].split("#L", 1)[0] == path
+                ],
                 "true_positive": file_tp,
                 "false_positive": file_fp,
                 "false_negative": file_fn,
