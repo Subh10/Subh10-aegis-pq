@@ -37,7 +37,7 @@ jobs:
           from pathlib import Path
           manifest = json.loads(Path("benchmarks/source-scanner/manifest.json").read_text(encoding="utf-8"))
           assert manifest["schema_version"] == 1
-          assert len(manifest["repositories"]) == 10
+          assert len(manifest["repositories"]) == 15
           for repository in manifest["repositories"]:
               assert len(repository["commit"]) == 40
               assert repository["audited_files"]
