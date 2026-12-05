@@ -188,13 +188,13 @@ mod tests {
 
     #[test]
     fn ignores_comments_and_string_literals() {
-        let source = r#"
+        let source = r####"
             // ml_kem::Fake
             /* rsa::Fake /* nested */ still comment */
             const TEXT: &str = "ed25519_dalek::Fake";
             const RAW: &str = r###"x25519_dalek::Fake"###;
             fn real() { p256::SecretKey; }
-        "#;
+        "####;
         let findings = parse_rust_source(source, "src/main.rs").unwrap();
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].package, "p256");
