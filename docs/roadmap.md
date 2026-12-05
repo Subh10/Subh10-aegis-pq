@@ -59,6 +59,7 @@ The enterprise platform vision is being delivered incrementally. The first comme
 - [ ] Implement a Rust local CLI and normalized Cargo inventory.
 - [x] Add bounded Cargo.lock dependency graph traversal and direct/transitive reachability evidence.
 - [x] Add bounded lexical Rust crate-path reference detection with file/line evidence and explicit syntax-only limitations.
+- [x] Add a hand-labelled lexical regression corpus, including an explicit known false-positive case and fixture-only precision/recall reporting.
 - [ ] Add reproducible JSON v2, CBOM-compatible export and validated SARIF.
 - [ ] Add deterministic before/after inventory comparison.
 
