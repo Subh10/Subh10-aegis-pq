@@ -265,6 +265,63 @@
           "expected_packages": []
         }
       ]
+    },
+    {
+      "name": "RustCrypto/hashes",
+      "commit": "5f186a8d61939c22c66ce962835f851f85aad176",
+      "local_dir": "hashes",
+      "audited_files": [
+        {
+          "path": "ascon-hash256/src/lib.rs",
+          "expected_packages": []
+        }
+      ]
+    },
+    {
+      "name": "RustCrypto/block-ciphers",
+      "commit": "9a84f2f8b581f62bcd00e16b5e11a2f6251916ee",
+      "local_dir": "block-ciphers",
+      "audited_files": [
+        {
+          "path": "aes/src/lib.rs",
+          "expected_packages": []
+        }
+      ]
+    },
+    {
+      "name": "RustCrypto/stream-ciphers",
+      "commit": "6ed73d673f46fcc33fde29c861e232e5568e8c7c",
+      "local_dir": "stream-ciphers",
+      "audited_files": [
+        {
+          "path": "chacha20/src/lib.rs",
+          "expected_packages": []
+        }
+      ]
+    },
+    {
+      "name": "RustCrypto/password-hashes",
+      "commit": "b26f94fc39afe15839caef7d5dd1a505f2d10a4a",
+      "local_dir": "password-hashes",
+      "audited_files": [
+        {
+          "path": "argon2/src/lib.rs",
+          "expected_packages": []
+        }
+      ]
+    },
+    {
+      "name": "dalek-cryptography/curve25519-dalek",
+      "commit": "015e476fa92ae2b12e4f4e9879ad9942ad95f2b1",
+      "local_dir": "curve25519-dalek",
+      "audited_files": [
+        {
+          "path": "ed25519-dalek/src/batch.rs",
+          "expected_packages": [
+            "curve25519-dalek"
+          ]
+        }
+      ]
     }
   ]
 }
