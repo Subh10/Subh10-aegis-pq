@@ -4,49 +4,6 @@
   "scope": "Only the explicitly listed complete upstream source files are labelled. Findings outside these files are ignored. Unlabelled files and projects are not treated as negatives.",
   "repositories": [
     {
-      "name": "RustCrypto/signatures",
-      "commit": "69d25bc5ba2f1512104e0341e1155801af28d053",
-      "local_dir": "signatures",
-      "audited_files": [
-        {
-          "path": "ml-dsa/benches/ml_dsa.rs",
-          "expected_packages": [
-            "ml-dsa"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "RustCrypto/RSA",
-      "commit": "90fb18719b3bf1bcf3ed008e7cdc73d4d68bec5b",
-      "local_dir": "rsa",
-      "audited_files": [
-        {
-          "path": "marvin-toolkit/src/main.rs",
-          "expected_packages": [
-            "rsa"
-          ]
-        },
-        {
-          "path": "src/lib.rs",
-          "expected_packages": []
-        }
-      ]
-    },
-    {
-      "name": "dalek-cryptography/x25519-dalek",
-      "commit": "2ddda07333e5028698d8618428c783264ae38b40",
-      "local_dir": "x25519-dalek",
-      "audited_files": [
-        {
-          "path": "benches/x25519.rs",
-          "expected_packages": [
-            "x25519-dalek"
-          ]
-        }
-      ]
-    },
-    {
       "name": "ctf16/rustls-provider-rustcrypto-pq",
       "commit": "ca7acfa4d980ef70a2f3ed3eac52ae198e656609",
       "local_dir": "rustls-provider-rustcrypto-pq",
@@ -81,6 +38,82 @@
         {
           "path": "src/hybrid.rs",
           "expected_packages": []
+        },
+        {
+          "path": "src/tests.rs",
+          "expected_packages": []
+        },
+        {
+          "path": "src/aead.rs",
+          "expected_packages": []
+        }
+      ]
+    },
+    {
+      "name": "dalek-cryptography/x25519-dalek",
+      "commit": "2ddda07333e5028698d8618428c783264ae38b40",
+      "local_dir": "x25519-dalek",
+      "audited_files": [
+        {
+          "path": "benches/x25519.rs",
+          "expected_packages": [
+            "x25519-dalek"
+          ]
+        },
+        {
+          "path": "tests/x25519_tests.rs",
+          "expected_packages": [
+            "x25519-dalek"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "RustCrypto/AEADs",
+      "commit": "1ad3316086100abe545d3233bf30065fa54d78f7",
+      "local_dir": "aeads",
+      "audited_files": [
+        {
+          "path": "chacha20poly1305/tests/lib.rs",
+          "expected_packages": []
+        },
+        {
+          "path": "benches/src/chacha20poly1305.rs",
+          "expected_packages": []
+        }
+      ]
+    },
+    {
+      "name": "RustCrypto/crypto-bigint",
+      "commit": "08da0ded2bfd0edd55195fb337c37e6312d9aa83",
+      "local_dir": "crypto-bigint",
+      "audited_files": [
+        {
+          "path": "tests/uint.rs",
+          "expected_packages": []
+        },
+        {
+          "path": "benches/uint.rs",
+          "expected_packages": []
+        }
+      ]
+    },
+    {
+      "name": "RustCrypto/elliptic-curves",
+      "commit": "fd4844754fcbf2cd47b65dba0dc9de1231fa9239",
+      "local_dir": "elliptic-curves",
+      "audited_files": [
+        {
+          "path": "p256/tests/ecdsa.rs",
+          "expected_packages": [
+            "p256"
+          ]
+        },
+        {
+          "path": "p384/tests/projective.rs",
+          "expected_packages": [
+            "p384"
+          ]
         }
       ]
     },
@@ -99,6 +132,39 @@
             "ml-kem",
             "x25519-dalek"
           ]
+        },
+        {
+          "path": "dhkem/src/x25519_kem.rs",
+          "expected_packages": []
+        },
+        {
+          "path": "frodo-kem/src/lib.rs",
+          "expected_packages": []
+        }
+      ]
+    },
+    {
+      "name": "RustCrypto/RSA",
+      "commit": "90fb18719b3bf1bcf3ed008e7cdc73d4d68bec5b",
+      "local_dir": "rsa",
+      "audited_files": [
+        {
+          "path": "marvin-toolkit/src/main.rs",
+          "expected_packages": [
+            "rsa"
+          ]
+        },
+        {
+          "path": "src/lib.rs",
+          "expected_packages": []
+        },
+        {
+          "path": "src/algorithms/rsa.rs",
+          "expected_packages": []
+        },
+        {
+          "path": "src/oaep.rs",
+          "expected_packages": []
         }
       ]
     },
@@ -152,6 +218,46 @@
             "p256",
             "p384"
           ]
+        },
+        {
+          "path": "src/aead.rs",
+          "expected_packages": []
+        },
+        {
+          "path": "examples-external/client.rs",
+          "expected_packages": []
+        }
+      ]
+    },
+    {
+      "name": "RustCrypto/signatures",
+      "commit": "69d25bc5ba2f1512104e0341e1155801af28d053",
+      "local_dir": "signatures",
+      "audited_files": [
+        {
+          "path": "ml-dsa/benches/ml_dsa.rs",
+          "expected_packages": [
+            "ml-dsa"
+          ]
+        },
+        {
+          "path": "ed25519/src/lib.rs",
+          "expected_packages": []
+        }
+      ]
+    },
+    {
+      "name": "RustCrypto/traits",
+      "commit": "6c1eab1e083dca513e2feda52a622ee9a3541262",
+      "local_dir": "traits",
+      "audited_files": [
+        {
+          "path": "elliptic-curve/tests/secret_key.rs",
+          "expected_packages": []
+        },
+        {
+          "path": "aead/tests/dummy.rs",
+          "expected_packages": []
         }
       ]
     }
