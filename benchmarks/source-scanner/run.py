@@ -54,11 +54,15 @@ def main() -> int:
         )
         report = json.loads(run.stdout)
         observed = set()
+        source_records = []
         for record in report.get("findings", []):
             finding = record.get("finding", record)
-            if finding.get("evidence_type") != "source-api-reference":
-                continue
-            observed.add((finding.get("evidence_path"), finding.get("package")))
+            if finding.get("evidence_type") == "source-api-reference":
+                observed.add((finding.get("evidence_path"), finding.get("package")))
+                source_records.append({
+                    "evidence_path": finding.get("evidence_path"),
+                    "package": finding.get("package"),
+                })
 
         for audited in item["audited_files"]:
             path = audited["path"]
@@ -75,6 +79,8 @@ def main() -> int:
                 "file": path,
                 "expected": sorted(package for _, package in expected),
                 "detected": sorted(package for _, package in actual),
+                "source_finding_count_in_repository": len(source_records),
+                "source_finding_examples": source_records[:20],
                 "true_positive": file_tp,
                 "false_positive": file_fp,
                 "false_negative": file_fn,
