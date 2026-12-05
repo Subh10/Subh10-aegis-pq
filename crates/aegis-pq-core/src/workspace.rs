@@ -10,6 +10,60 @@ use std::path::{Component, Path, PathBuf};
 const MAX_WORKSPACE_MEMBERS: usize = 2_000;
 const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 
+/// Return declared package names for workspace roots, for anchoring lockfile graph traversal.
+pub fn workspace_package_names(root: &Path) -> Result<Vec<String>, String> {
+    let root = root.canonicalize()
+        .map_err(|error| format!("cannot resolve workspace root: {error}"))?;
+    if !root.is_dir() {
+        return Err("workspace scan target must be a directory".into());
+    }
+    let root_manifest = root.join("Cargo.toml");
+    let root_doc = read_manifest(&root_manifest, &root)?;
+    let mut names = BTreeSet::new();
+    if let Some(name) = root_doc.get("package").and_then(toml::Value::as_table)
+        .and_then(|package| package.get("name")).and_then(toml::Value::as_str) {
+        names.insert(name.to_owned());
+    }
+    let Some(workspace) = root_doc.get("workspace").and_then(toml::Value::as_table) else {
+        return Ok(names.into_iter().collect());
+    };
+    let members = workspace.get("members").and_then(toml::Value::as_array)
+        .cloned().unwrap_or_default();
+    let excludes = workspace.get("exclude").and_then(toml::Value::as_array)
+        .cloned().unwrap_or_default();
+    let mut member_dirs = BTreeSet::new();
+    for item in members {
+        let pattern = item.as_str().ok_or("workspace member entry must be a string")?;
+        for candidate in expand_member_pattern(&root, pattern)? {
+            let relative = candidate.strip_prefix(&root)
+                .map_err(|_| "workspace member escapes root")?;
+            if is_excluded(relative, &excludes) {
+                continue;
+            }
+            let manifest = candidate.join("Cargo.toml");
+            if manifest.is_file() {
+                let canonical = manifest.canonicalize()
+                    .map_err(|error| format!("cannot resolve workspace member manifest: {error}"))?;
+                if !canonical.starts_with(&root) {
+                    return Err("workspace member manifest resolves outside scan root".into());
+                }
+                member_dirs.insert(candidate);
+                if member_dirs.len() > MAX_WORKSPACE_MEMBERS {
+                    return Err("workspace exceeds 2,000 member limit".into());
+                }
+            }
+        }
+    }
+    for directory in member_dirs {
+        let document = read_manifest(&directory.join("Cargo.toml"), &root)?;
+        if let Some(name) = document.get("package").and_then(toml::Value::as_table)
+            .and_then(|package| package.get("name")).and_then(toml::Value::as_str) {
+            names.insert(name.to_owned());
+        }
+    }
+    Ok(names.into_iter().collect())
+}
+
 pub fn parse_workspace(root: &Path) -> Result<Vec<CargoDependency>, String> {
     let root = root
         .canonicalize()
