@@ -77,30 +77,37 @@ jobs:
           assert findings["unknown-crypto-widget"]["evidence_path"] == "crates/app/Cargo.toml"
           print("Validated workspace member discovery, inherited dependency resolution, registry provenance, and unknown fallback")
 
-          (root / "Cargo.lock").write_text(
-              'version = 4\\n'
-              '[[package]]\\nname = "workspace-app"\\nversion = "0.1.0"\\n'
-              'dependencies = ["ml-kem 0.3.4"]\\n'
-              '[[package]]\\nname = "ml-kem"\\nversion = "0.3.4"\\n'
-              'source = "registry+https://github.com/rust-lang/crates.io-index"\\n'
-              'dependencies = ["kem-backend 0.1.0"]\\n'
-              '[[package]]\\nname = "kem-backend"\\nversion = "0.1.0"\\n'
-              'source = "registry+https://github.com/rust-lang/crates.io-index"\\n',
-              encoding="utf-8",
-          )
-          graph_result = subprocess.run(
-              ["target/debug/aegis-pq-discover", "scan", directory],
-              check=True,
-              capture_output=True,
-              text=True,
-          )
-          graph_report = json.loads(graph_result.stdout)
-          graph_findings = {item["package"]: item for item in graph_report["findings"]}
-          assert graph_findings["ml-kem"]["dependency_scope"] == "direct"
-          assert graph_findings["ml-kem"]["rule"]["classification"] == "post-quantum-kem"
-          assert graph_findings["kem-backend"]["dependency_scope"] == "transitive"
-          assert "workspace-app" not in graph_findings
-          print("Validated CLI lockfile graph reachability and direct/transitive evidence")
+          with tempfile.TemporaryDirectory(prefix="aegis-pq-lock-") as graph_directory:
+              graph_root = Path(graph_directory)
+              (graph_root / "Cargo.toml").write_text(
+                  '[package]\\nname = "workspace-app"\\nversion = "0.1.0"\\n'
+                  '[workspace]\\n',
+                  encoding="utf-8",
+              )
+              (graph_root / "Cargo.lock").write_text(
+                  'version = 4\\n'
+                  '[[package]]\\nname = "workspace-app"\\nversion = "0.1.0"\\n'
+                  'dependencies = ["ml-kem 0.3.4"]\\n'
+                  '[[package]]\\nname = "ml-kem"\\nversion = "0.3.4"\\n'
+                  'source = "registry+https://github.com/rust-lang/crates.io-index"\\n'
+                  'dependencies = ["kem-backend 0.1.0"]\\n'
+                  '[[package]]\\nname = "kem-backend"\\nversion = "0.1.0"\\n'
+                  'source = "registry+https://github.com/rust-lang/crates.io-index"\\n',
+                  encoding="utf-8",
+              )
+              graph_result = subprocess.run(
+                  ["target/debug/aegis-pq-discover", "scan", graph_directory],
+                  check=True,
+                  capture_output=True,
+                  text=True,
+              )
+              graph_report = json.loads(graph_result.stdout)
+              graph_findings = {item["package"]: item for item in graph_report["findings"]}
+              assert graph_findings["ml-kem"]["dependency_scope"] == "direct"
+              assert graph_findings["ml-kem"]["rule"]["classification"] == "post-quantum-kem"
+              assert graph_findings["kem-backend"]["dependency_scope"] == "transitive"
+              assert "workspace-app" not in graph_findings
+              print("Validated CLI lockfile graph reachability and direct/transitive evidence")
       - name: Test ML-KEM evaluation feature
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
       - name: Test NIST ML-KEM vector suite
