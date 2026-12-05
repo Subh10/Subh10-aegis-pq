@@ -66,6 +66,12 @@
             "x25519-dalek",
             "curve25519-dalek"
           ]
+        },
+        {
+          "path": "src/x25519.rs",
+          "expected_packages": [
+            "curve25519-dalek"
+          ]
         }
       ]
     },
@@ -115,6 +121,14 @@
           "expected_packages": [
             "p384"
           ]
+        },
+        {
+          "path": "p256/src/ecdsa.rs",
+          "expected_packages": []
+        },
+        {
+          "path": "p384/src/ecdsa.rs",
+          "expected_packages": []
         }
       ]
     },
@@ -248,6 +262,10 @@
         {
           "path": "ed25519/src/lib.rs",
           "expected_packages": []
+        },
+        {
+          "path": "ml-dsa/src/lib.rs",
+          "expected_packages": []
         }
       ]
     },
@@ -274,6 +292,14 @@
         {
           "path": "ascon-hash256/src/lib.rs",
           "expected_packages": []
+        },
+        {
+          "path": "sha2/src/lib.rs",
+          "expected_packages": []
+        },
+        {
+          "path": "sha3/src/lib.rs",
+          "expected_packages": []
         }
       ]
     },
@@ -284,6 +310,10 @@
       "audited_files": [
         {
           "path": "aes/src/lib.rs",
+          "expected_packages": []
+        },
+        {
+          "path": "aes/tests/mod.rs",
           "expected_packages": []
         }
       ]
@@ -307,6 +337,14 @@
         {
           "path": "argon2/src/lib.rs",
           "expected_packages": []
+        },
+        {
+          "path": "scrypt/src/lib.rs",
+          "expected_packages": []
+        },
+        {
+          "path": "pbkdf2/src/lib.rs",
+          "expected_packages": []
         }
       ]
     },
@@ -317,6 +355,18 @@
       "audited_files": [
         {
           "path": "ed25519-dalek/src/batch.rs",
+          "expected_packages": [
+            "curve25519-dalek"
+          ]
+        },
+        {
+          "path": "ed25519-dalek/src/signing.rs",
+          "expected_packages": [
+            "curve25519-dalek"
+          ]
+        },
+        {
+          "path": "ed25519-dalek/src/hazmat.rs",
           "expected_packages": [
             "curve25519-dalek"
           ]
