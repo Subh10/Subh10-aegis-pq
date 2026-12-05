@@ -38,6 +38,7 @@ jobs:
         run: cargo build --release -p aegis-pq-core --bin aegis-pq-discover
       - name: Run audited-file benchmark
         run: |
+          set -o pipefail
           mkdir -p benchmark-results
           python3 benchmarks/source-scanner/run.py \
             --discover-bin "$GITHUB_WORKSPACE/target/release/aegis-pq-discover" \
