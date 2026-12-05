@@ -18,3 +18,7 @@ The integration test also includes a documentation-comment-only negative case. T
 - This is not a representative sample of the Rust ecosystem and is too small to support a real-world precision or recall estimate.
 - It does not measure alias resolution, re-exports, macros, dynamic loading, runtime execution, or algorithm use.
 - No upstream repository is being endorsed, audited, or characterized as secure by inclusion in this corpus.
+
+## Full-file benchmark
+
+The excerpt regression fixtures are complemented by a separate reproducible benchmark that checks out four pinned upstream repositories, verifies each checkout SHA, scans the complete audited source files, and compares source-reference findings against reviewed package labels. See [`benchmarks/source-scanner/README.md`](../benchmarks/source-scanner/README.md). The runner is offline after the clones are prepared and deliberately reports metrics only for the audited files.
