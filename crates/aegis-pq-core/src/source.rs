@@ -253,6 +253,8 @@ mod tests {
             ("use ml_kem_helpers::Thing;", None),
             ("let name = \"ed25519_dalek\";", None),
             ("// p256::CommentOnly\\nlet value = 1;", None),
+            // Known lexical false positive: a nested module shares a crate-root name.
+            ("wrapper::ml_kem::LocalModuleType", None),
         ];
 
         let (mut true_positive, mut false_positive, mut false_negative, mut true_negative) =
@@ -270,7 +272,7 @@ mod tests {
 
         assert_eq!(
             (true_positive, false_positive, false_negative, true_negative),
-            (14, 0, 0, 8),
+            (14, 1, 0, 8),
             "labelled lexical corpus changed; review any detection regression"
         );
     }
