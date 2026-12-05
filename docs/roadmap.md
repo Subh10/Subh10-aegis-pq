@@ -61,6 +61,7 @@ The enterprise platform vision is being delivered incrementally. The first comme
 - [x] Add bounded lexical Rust crate-path reference detection with file/line evidence and explicit syntax-only limitations.
 - [x] Add a hand-labelled lexical regression corpus, including an explicit known false-positive case and fixture-only precision/recall reporting.
 - [x] Add pinned, attributed upstream Rust source excerpts for ML-KEM, ML-DSA, RSA, and X25519 plus a documentation-only negative case.
+- [x] Add an offline benchmark runner for four complete, commit-pinned upstream Rust source files with explicit reviewed package labels and audited-file-only precision/recall.
 - [ ] Add reproducible JSON v2, CBOM-compatible export and validated SARIF.
 - [ ] Add deterministic before/after inventory comparison.
 
