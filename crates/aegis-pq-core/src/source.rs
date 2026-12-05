@@ -46,9 +46,7 @@ pub fn parse_rust_source(
             while next < bytes.len() && bytes[next].is_ascii_whitespace() {
                 next += 1;
             }
-            if bytes.get(next..next + 2) == Some(b"::")
-                && !is_nested_path_segment(bytes, start)
-            {
+            if bytes.get(next..next + 2) == Some(b"::") && !is_nested_path_segment(bytes, start) {
                 if let Some(package) = package_for_crate_identifier(identifier) {
                     let line = input[..start].bytes().filter(|byte| *byte == b'\n').count() + 1;
                     if seen.insert((package.to_owned(), line)) {
