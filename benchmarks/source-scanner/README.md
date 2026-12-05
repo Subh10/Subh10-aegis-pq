@@ -113,3 +113,8 @@ The expanded run passed with **34 true positives, 0 false positives, and 0 false
 - CI artifact: [benchmark result artifact](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47538717482/artifacts/15941010227)
 
 These metrics apply only to the 35 explicitly reviewed complete source files across ten pinned repositories. They are not an estimate of ecosystem-wide accuracy.
+
+
+## Expanded 40-file, 15-repository corpus — pending measurement
+
+Five additional pinned upstream repositories and five manually inspected complete source files have been added: four control files from RustCrypto hashes, block-ciphers, stream-ciphers, and password-hashes, plus a positive Curve25519 reference from dalek-cryptography/curve25519-dalek. The new positive label is `curve25519-dalek` in `ed25519-dalek/src/batch.rs`; the four control files have empty expected-package sets. The runner must pass before updated metrics are reported. The existing 35-file measurement above remains the latest measured result until then.
