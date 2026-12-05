@@ -108,7 +108,7 @@ fn scan_rust_sources(root: &std::path::Path) -> Result<Vec<InventoryFinding>, St
     const MAX_TOTAL_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 
     let mut pending = vec![root.to_path_buf()];
-    let mut findings = Vec::new();
+    let mut findings: Vec<InventoryFinding> = Vec::new();
     let mut visited = 0usize;
     let mut files = 0usize;
     let mut total_bytes = 0u64;
