@@ -27,3 +27,6 @@ pub mod ml_kem_eval;
 
 /// Bounded, read-only Cargo workspace member discovery.
 pub mod workspace;
+
+/// Conservative Rust source API-reference scanning.
+pub mod source;
