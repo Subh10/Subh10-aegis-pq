@@ -32,7 +32,7 @@ Every finding must carry exactly one primary evidence type:
 | `runtime-observation` | A separately designed runtime sensor observed an event | All possible runtime paths or complete coverage |
 | `independently-verified` | A documented external verification process corroborated a claim | Any scope beyond the verification record |
 
-The initial MVP supports manifest and lockfile evidence. Source API references are a subsequent scanner milestone. Runtime observation and independent verification are later, separate integrations.
+The initial MVP supports manifest and lockfile evidence plus an early lexical Rust crate-path reference scanner. Runtime observation and independent verification are later, separate integrations.
 
 Confidence must be tied to evidence type and measured analyzer behavior. Do not invent numeric confidence percentages before precision/recall evaluation on a labelled corpus.
 
