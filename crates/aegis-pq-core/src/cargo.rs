@@ -175,22 +175,44 @@ pub fn parse_lockfile_graph(
 
     let mut nodes = Vec::with_capacity(packages.len());
     for package in packages {
-        let table = package.as_table()
+        let table = package
+            .as_table()
             .ok_or_else(|| CargoParseError::new("Cargo.lock package entry must be a table"))?;
-        let name = table.get("name").and_then(toml::Value::as_str)
+        let name = table
+            .get("name")
+            .and_then(toml::Value::as_str)
             .filter(|value| !value.trim().is_empty())
             .ok_or_else(|| CargoParseError::new("Cargo.lock package has no valid name"))?;
-        let version = table.get("version").and_then(toml::Value::as_str)
+        let version = table
+            .get("version")
+            .and_then(toml::Value::as_str)
             .filter(|value| !value.trim().is_empty())
             .ok_or_else(|| CargoParseError::new("Cargo.lock package has no valid version"))?;
-        let source = table.get("source").and_then(toml::Value::as_str).map(str::to_owned);
-        let dependencies = table.get("dependencies").and_then(toml::Value::as_array)
-            .map(|items| items.iter().map(|item| {
-                item.as_str().map(str::to_owned)
-                    .ok_or_else(|| CargoParseError::new("Cargo.lock dependency entry must be a string"))
-            }).collect::<Result<Vec<_>, _>>())
-            .transpose()?.unwrap_or_default();
-        nodes.push(Node { name: name.to_owned(), version: version.to_owned(), source, dependencies });
+        let source = table
+            .get("source")
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned);
+        let dependencies = table
+            .get("dependencies")
+            .and_then(toml::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|item| {
+                        item.as_str().map(str::to_owned).ok_or_else(|| {
+                            CargoParseError::new("Cargo.lock dependency entry must be a string")
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?
+            .unwrap_or_default();
+        nodes.push(Node {
+            name: name.to_owned(),
+            version: version.to_owned(),
+            source,
+            dependencies,
+        });
     }
 
     // Seed only from identified workspace package names; do not treat all path packages as roots.
@@ -208,34 +230,50 @@ pub fn parse_lockfile_graph(
             let Some((name, version, source)) = parse_lock_dependency(dependency) else {
                 continue;
             };
-            let matches: Vec<usize> = nodes.iter().enumerate().filter_map(|(candidate, node)| {
-                (node.name == name && node.version == version
-                    && source.is_none_or(|expected| node.source.as_deref() == Some(expected)))
+            let matches: Vec<usize> = nodes
+                .iter()
+                .enumerate()
+                .filter_map(|(candidate, node)| {
+                    (node.name == name
+                        && node.version == version
+                        && source.is_none_or(|expected| node.source.as_deref() == Some(expected)))
                     .then_some(candidate)
-            }).collect();
+                })
+                .collect();
             // If source is omitted and multiple candidates exist, do not guess.
             if matches.len() != 1 {
                 continue;
             }
             let target = matches[0];
             let next_distance = distance.saturating_add(1);
-            if distances.get(&target).is_none_or(|previous| next_distance < *previous) {
+            if distances
+                .get(&target)
+                .is_none_or(|previous| next_distance < *previous)
+            {
                 distances.insert(target, next_distance);
                 queue.push_back((target, next_distance));
             }
         }
     }
 
-    let mut findings: Vec<CargoDependency> = distances.into_iter()
+    let mut findings: Vec<CargoDependency> = distances
+        .into_iter()
         .filter(|(_, distance)| *distance > 0)
         .map(|(index, distance)| CargoDependency {
             package: nodes[index].name.clone(),
             version: Some(nodes[index].version.clone()),
-            scope: if distance == 1 { DependencyScope::Direct } else { DependencyScope::Transitive },
+            scope: if distance == 1 {
+                DependencyScope::Direct
+            } else {
+                DependencyScope::Transitive
+            },
             evidence_type: EvidenceType::LockfilePackage,
             evidence_path: evidence_path.to_owned(),
-        }).collect();
-    findings.sort_by(|a, b| (&a.package, &a.version, a.scope.as_str()).cmp(&(&b.package, &b.version, b.scope.as_str())));
+        })
+        .collect();
+    findings.sort_by(|a, b| {
+        (&a.package, &a.version, a.scope.as_str()).cmp(&(&b.package, &b.version, b.scope.as_str()))
+    });
     Ok(findings)
 }
 
@@ -432,10 +470,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 "#;
         let parsed = parse_lockfile_graph(input, "Cargo.lock", &["workspace-app"]).unwrap();
         assert_eq!(parsed.len(), 2);
-        assert!(parsed.iter().any(|item| item.package == "ml-kem"
-            && item.scope == DependencyScope::Direct));
-        assert!(parsed.iter().any(|item| item.package == "kem-backend"
-            && item.scope == DependencyScope::Transitive));
+        assert!(
+            parsed
+                .iter()
+                .any(|item| item.package == "ml-kem" && item.scope == DependencyScope::Direct)
+        );
+        assert!(
+            parsed
+                .iter()
+                .any(|item| item.package == "kem-backend"
+                    && item.scope == DependencyScope::Transitive)
+        );
         assert!(!parsed.iter().any(|item| item.package == "unreachable"));
     }
 
