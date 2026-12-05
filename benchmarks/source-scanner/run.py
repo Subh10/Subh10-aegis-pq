@@ -58,7 +58,9 @@ def main() -> int:
         for record in report.get("findings", []):
             finding = record.get("finding", record)
             if finding.get("evidence_type") == "source-api-reference":
-                observed.add((finding.get("evidence_path"), finding.get("package")))
+                evidence_path = finding.get("evidence_path") or ""
+                # The CLI appends #L<line>; benchmark labels are file-level.
+                observed.add((evidence_path.split("#L", 1)[0], finding.get("package")))
                 source_records.append({
                     "evidence_path": finding.get("evidence_path"),
                     "package": finding.get("package"),
