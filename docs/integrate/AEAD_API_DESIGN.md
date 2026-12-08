@@ -2,7 +2,7 @@
 
 Status: design-only; AWS-LC AEAD candidates blocked pending backend key-context zeroization; no AEAD implementation is included in this branch
 Parent: HKDF integration PR #3, head `cc140f494da33aa3a1dfc4bd9212300225a0ac81`
-Candidate backend: pinned `aws-lc-rs = 1.18.1`, already used by the HKDF feature
+Candidate backend: RustCrypto `aes-gcm-siv = 0.12.1` with exact `aes = 0.9.1` and `polyval = 0.7.1` pins
 Candidate construction: AES-256-GCM-SIV (RFC 8452), 256-bit key, 96-bit nonce, 128-bit tag
 
 ## Goal
@@ -22,8 +22,8 @@ The choice is provisional until exact-version source review and RFC 8452 test co
 ## Proposed feature boundary
 
 - Add an opt-in `ml-kem-aead` feature depending on `ml-kem-kdf`; keep default features empty.
-- Reuse the exact pinned `aws-lc-rs 1.18.1` dependency already used by HKDF; do not add another crypto backend without a clear reason.
-- Use only `aws_lc_rs::aead::RandomizedNonceKey` with `AES_256_GCM_SIV` for the first API.
+- Keep the AEAD backend feature-gated and pin `aes-gcm-siv = 0.12.1`, `aes = 0.9.1`, and `polyval = 0.7.1` exactly. The latter two direct optional dependencies are included to activate their own `zeroize` features through Cargo feature unification.
+- Use only RustCrypto `Aes256GcmSiv` for the first API; do not expose algorithm selection in v1.
 - Do not expose a generic caller-selected algorithm parameter in v1.
 - Do not expose raw AES keys, raw key bytes, arbitrary nonce generation, or lower-level `LessSafeKey` APIs.
 - Keep this module separate from ML-KEM, HKDF, inventory/discovery, and Marketplace action code.
@@ -56,7 +56,7 @@ pub fn open(
 - `AeadCiphertext` may expose read-only nonce/ciphertext accessors and a carefully specified serialization format. Ciphertext and nonce are public; do not derive `Debug` if doing so would encourage logging large or protocol-sensitive payloads.
 - `AeadPlaintext` must not implement `Debug`, `Clone`, or `Copy`. Expose plaintext only through a closure-scoped borrow; its backing buffer is zeroizing on drop.
 - The key remains the existing `MlKem768DerivedKey` wrapper. Borrow it through the existing scoped API and construct the AWS-LC key wrapper locally for each operation.
-- The 12-byte nonce is returned by AWS-LC during sealing and serialized with the ciphertext. Opening reconstructs the backend nonce from the envelope bytes using the checked 12-byte nonce constructor.
+- Generate a fresh 96-bit nonce from the operating-system CSPRNG for each seal operation; serialize it with the ciphertext and reconstruct the fixed-size nonce on open.
 - The authentication tag is appended to the ciphertext as required by the backend API; the first version uses the backend's full 128-bit tag.
 - The fixed AEGIS-PQ AEAD domain separator is prepended to caller AAD. Caller AAD must be an unambiguously encoded protocol context; it should bind relevant protocol version, algorithm suite, sender/recipient roles or identities, and message metadata. These are protocol design responsibilities, not inferred by the library.
 
@@ -116,11 +116,11 @@ Exact-version public documentation/source inspected for the initial candidate:
 - `aws-lc-rs 1.18.1` randomized nonce source: https://docs.rs/aws-lc-rs/1.18.1/src/aws_lc_rs/aead/rand_nonce.rs.html
 - The randomized nonce source supports AES-256-GCM-SIV, creates a 12-byte nonce through `crate::rand::fill`, returns it from sealing, and accepts a `Nonce` for opening. It also documents that authentication failure may leave the in-place buffer overwritten in an unspecified way.
 
-The randomized nonce wrapper source alone is not a complete key-lifecycle review. The exact pinned GCM-SIV cleanup callback has now been inspected and is empty, so this candidate is blocked. Before choosing any AEAD, inspect the exact pinned source for the underlying AEAD key/context destruction and AWS-LC C cleanup paths. Verify the 16 MiB/64 KiB API limits against backend and protocol constraints. Record the exact `aws-lc-sys` and AWS-LC source pins from the lockfile. Do not infer FIPS status from the dependency name or available feature flags.
+Generate a fresh random 96-bit nonce for every message. RFC 8452's misuse-resistance reduces the impact of accidental nonce reuse but does not remove usage bounds, replay protection, or the need to use a CSPRNG. Verify the 16 MiB/64 KiB API limits against backend and protocol constraints. Keep the AES-GCM-SIV construction distinct from AES-GCM and make no FIPS-validation claim.
 
 ## Review gate
 
-Do not start implementation with AWS-LC AES-256-GCM-SIV or AES-256-GCM under the current secret-handling requirement: both exact pinned cleanup callbacks are empty, and the common context free path does not call the available context-zeroing function before freeing. Select another established backend with a demonstrable key lifecycle, or obtain an explicit security decision to narrow the key-zeroization guarantee before coding. Then verify backend size constraints and envelope ownership/serialization. Keep the AEAD feature opt-in and experimental through independent review.
+RustCrypto AES-256-GCM-SIV is the current implementation candidate, subject to a minimal feature-gated build/test experiment that confirms the exact resolved versions and feature-unified zeroization behavior. Do not begin production API implementation until RFC 8452 vectors, key-lifecycle checks, backend size constraints, nonce generation, and envelope ownership/serialization are covered. Keep the AEAD feature opt-in and experimental through independent review.
 
 
 ## Exact pinned AWS-LC AES-GCM-SIV cleanup review (blocking)
@@ -146,3 +146,40 @@ The same AWS-LC source commit `02561621ffa4cf17c0c4f70bc11a82df36b42ae9` was ins
 - Therefore the inspected source does not establish that the retained AES-GCM key schedule/GCM key state is cleansed before the context allocation is freed. This is a concrete limitation, not an inference from the Rust wrapper's behavior.
 
 **Decision:** do not use AWS-LC's current AES-GCM or AES-GCM-SIV wrapper under an API contract that requires demonstrable backend key-context zeroization. Randomized nonce handling does not address this key-lifecycle gap. Evaluate another established backend and inspect its exact release source, or explicitly revisit the threat model with an independent cryptographic reviewer. Do not add custom cleanup code or claim zeroization that the backend does not provide.
+
+
+## Rejected AWS-LC AEAD candidate (exact pinned source review)
+
+The existing HKDF dependency pins AWS-LC source commit `02561621ffa4cf17c0c4f70bc11a82df36b42ae9`. Both AWS-LC AEAD alternatives were inspected and rejected for this API's intended key-lifecycle boundary:
+
+- `crypto/cipher_extra/e_aesgcmsiv.c` defines both `aead_aes_gcm_siv_cleanup` and `aead_aes_gcm_siv_asm_cleanup` as empty functions. Their contexts hold expanded AES key schedules.
+- `crypto/fipsmodule/cipher/e_aes.c` defines `aead_aes_gcm_cleanup` as an empty function. Its AES-GCM context holds an expanded AES key schedule and GCM key state. The AES-256-GCM internal-random-nonce method uses the same cleanup callback.
+- `crypto/fipsmodule/cipher/aead.c` shows `EVP_AEAD_CTX_free` calling `EVP_AEAD_CTX_cleanup` and then `OPENSSL_free`; the cleanup routine calls the algorithm callback but does not call the available `EVP_AEAD_CTX_zero` routine.
+
+Decision: do not use these AWS-LC AEAD paths while the API requires a demonstrable cleanup path for retained backend key state. The fact that the separate AWS-LC HKDF implementation explicitly cleans its PRK/HMAC intermediates does not imply that its AEAD key contexts have equivalent cleanup.
+
+## RustCrypto AES-GCM-SIV exact-tag source review
+
+Exact release tags inspected:
+
+- `RustCrypto/AEADs`, tag `aes-gcm-siv-v0.12.1`: the crate declares Rust 1.85. Its `Cipher::new` derives per-record MAC/encryption keys and, with the crate's `zeroize` feature, explicitly zeroizes the temporary `mac_key`, `enc_key`, and AES block buffers after constructing the per-record cipher.
+- `RustCrypto/block-ciphers`, tag `aes-v0.9.1`: the crate declares Rust 1.85. Its software, autodetected, x86, and ARM backends implement drop-time zeroization of the AES expanded-key state when the `zeroize` feature is enabled.
+- `RustCrypto/universal-hashes`, tag `polyval-v0.7.1`: the crate declares Rust 1.85. `Polyval` implements `Drop` and clears its state when `zeroize` is enabled; both software and intrinsics state backends implement `Zeroize`.
+- `aes-gcm-siv 0.12.1` has an implicit optional-dependency feature named `zeroize` that clears its own per-record intermediates. Its manifest does not forward that feature to `aes/zeroize` or `polyval/zeroize`; the AEGIS-PQ feature must therefore enable those exact direct dependencies with their zeroize features as well.
+- The outer `AesGcmSiv` type derives `Clone`; the AEGIS-PQ wrapper must not expose `Clone` or otherwise permit key duplication. Its retained key-generating AES object is dropped as a member, and each per-record cipher owns AES and POLYVAL members whose drops clear their internal state under the enabled features.
+
+This establishes explicit cleanup paths for the reviewed Rust-owned key schedules and POLYVAL state in the pinned dependency versions. It does not establish that every compiler register, stack copy, crash dump, or caller-created copy is erased. The AEGIS-PQ API must not claim absolute zeroization or production security.
+
+## Proposed exact dependency experiment
+
+Feature-gated dependency experiment (not yet committed to Cargo.toml):
+
+```toml
+ml-kem-aead = ["ml-kem-kdf", "dep:aes-gcm-siv", "dep:aes", "dep:polyval"]
+
+aes-gcm-siv = { version = "=0.12.1", default-features = false, features = ["aes", "alloc", "getrandom", "zeroize"], optional = true }
+aes = { version = "=0.9.1", default-features = false, features = ["zeroize"], optional = true }
+polyval = { version = "=0.7.1", default-features = false, features = ["zeroize"], optional = true }
+```
+
+The exact resolved graph must be checked with Cargo metadata/lockfile and tested on Rust 1.87 before proceeding. The direct `aes` and `polyval` entries intentionally unify the transitive feature flags and prevent a later semver-compatible release from silently changing the reviewed versions.
