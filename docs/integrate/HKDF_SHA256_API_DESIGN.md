@@ -77,6 +77,17 @@ This is not a reason to reject HKDF or substitute a custom implementation. It is
 
 **Decision:** dependency MSRV compatibility is feasible with exact pins, but the tagged HKDF/HMAC implementation does not yet provide a sufficiently clear end-to-end zeroization story. Do not implement the integration by simply wrapping the final output. First determine whether a narrowly scoped adapter can explicitly zeroize the PRK and every caller-owned intermediate while honestly documenting backend-internal limits; otherwise seek an established implementation with demonstrable lifecycle guarantees or keep the API blocked. No custom HKDF implementation.
 
+## Further HMAC implementation review (exact published 0.13.0 source)
+
+The published `hmac 0.13.0` source was inspected in addition to its feature metadata:
+
+- `SimpleHmac<D>` derives `Clone` and stores both a digest state and an `opad_key` block. Its implementation has no explicit `Drop` or `ZeroizeOnDrop` implementation. The `zeroize` feature forwards to `digest/zeroize`; it does not, by itself, demonstrate erasure of the HMAC-owned `opad_key` field.
+- The block-level `HmacCore<D>` stores two digest core states and is explicitly `Clone`; the published source likewise contains no explicit `Drop`/`ZeroizeOnDrop` implementation for the HMAC core. The optional digest zeroization feature may clear the underlying SHA-256 core state on drop, but this does not establish clearing of all HMAC wrapper/buffer state or cloned instances.
+- `hkdf 0.13.0` exposes `SimpleHkdf` as an alternative alias, but it is only an alternate HMAC implementation, not a zeroization solution. Its HKDF expansion still clones HMAC state and holds intermediate digest outputs in `prev`; the source does not explicitly zeroize those outputs.
+- Therefore neither `Hkdf<Sha256>` nor `SimpleHkdf<Sha256>` currently meets a strict claim that all PRK/HMAC/HKDF intermediates are erased. A zeroizing wrapper around only the final derived output cannot close this gap.
+
+**Updated decision:** do not implement the proposed HKDF API on the assumption that enabling `hmac/zeroize` or switching to `SimpleHkdf` solves intermediate-secret lifecycle. Keep this increment blocked while evaluating an established alternative whose exact released source demonstrates the required cleanup semantics. If no suitable implementation is found, explicitly narrow the AEGIS-PQ guarantee and obtain a security review before exposing the API; do not write a custom HKDF.
+
 ## Review gates
 
 Before writing the implementation, confirm the exact dependency versions/MSRV and inspect the HKDF crate's zeroization behavior for PRK and HMAC internals. If that behavior is insufficiently documented or cannot be bounded honestly, keep the API explicitly experimental and document the limitation rather than implying complete secret erasure.
