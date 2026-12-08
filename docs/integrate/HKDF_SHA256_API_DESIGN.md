@@ -67,6 +67,16 @@ The current RustCrypto HKDF source inspected during planning exposes an `Hkdf` s
 
 This is not a reason to reject HKDF or substitute a custom implementation. It is a concrete implementation gate: pin the intended HKDF/HMAC/SHA-256 versions, verify which transitive zeroization features can be enabled, inspect the exact tagged source, and document residual limitations. Do not claim complete zeroization of HKDF internals. The implementation may proceed only with a clearly bounded and reviewed secret-handling story.
 
+## Dependency compatibility findings (source tags inspected)
+
+- `hkdf 0.13.0` and `hmac 0.13.0` declare Rust 1.85, so their declared MSRV is compatible with this workspace's Rust 1.87 baseline.
+- `sha2 0.11.0` declares Rust 1.85 and exposes a `zeroize` feature. Later `sha2 0.11.1` and `0.11.2` tags inspected declare Rust 1.88, so a Rust 1.87-compatible integration would need an exact `=0.11.0` pin (and a lockfile-resolved dependency graph), not a floating `0.11` requirement.
+- The released `hmac 0.13.0` tag has a `zeroize` feature forwarding to `digest/zeroize`, but its tagged `src/lib.rs` does not contain the `ZeroizeOnDrop` implementation visible on the repository's current default branch. Do not infer released-crate behavior from default-branch source.
+- The `hkdf 0.13.0` tagged implementation derives `Clone` and `Debug` for its internal HKDF state, clones HMAC state during expansion, and materializes intermediate digest outputs. The public API wrapper can hide these traits, but that does not itself erase internal copies or temporary outputs.
+- SHA-256's tagged `sha2 0.11.0` core has a conditional `Drop` implementation that zeroizes its internal state when the `zeroize` feature is enabled. That is useful but insufficient evidence for complete HMAC/HKDF intermediate erasure.
+
+**Decision:** dependency MSRV compatibility is feasible with exact pins, but the tagged HKDF/HMAC implementation does not yet provide a sufficiently clear end-to-end zeroization story. Do not implement the integration by simply wrapping the final output. First determine whether a narrowly scoped adapter can explicitly zeroize the PRK and every caller-owned intermediate while honestly documenting backend-internal limits; otherwise seek an established implementation with demonstrable lifecycle guarantees or keep the API blocked. No custom HKDF implementation.
+
 ## Review gates
 
 Before writing the implementation, confirm the exact dependency versions/MSRV and inspect the HKDF crate's zeroization behavior for PRK and HMAC internals. If that behavior is insufficiently documented or cannot be bounded honestly, keep the API explicitly experimental and document the limitation rather than implying complete secret erasure.
