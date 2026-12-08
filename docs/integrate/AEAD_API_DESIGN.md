@@ -1,6 +1,6 @@
 # AEGIS-PQ Integrate: AEAD API design
 
-Status: design-only; no AEAD implementation is included in this branch
+Status: design-only; candidate blocked pending key-context cleanup review; no AEAD implementation is included in this branch
 Parent: HKDF integration PR #3, head `cc140f494da33aa3a1dfc4bd9212300225a0ac81`
 Candidate backend: pinned `aws-lc-rs = 1.18.1`, already used by the HKDF feature
 Candidate construction: AES-256-GCM-SIV (RFC 8452), 256-bit key, 96-bit nonce, 128-bit tag
@@ -116,8 +116,21 @@ Exact-version public documentation/source inspected for the initial candidate:
 - `aws-lc-rs 1.18.1` randomized nonce source: https://docs.rs/aws-lc-rs/1.18.1/src/aws_lc_rs/aead/rand_nonce.rs.html
 - The randomized nonce source supports AES-256-GCM-SIV, creates a 12-byte nonce through `crate::rand::fill`, returns it from sealing, and accepts a `Nonce` for opening. It also documents that authentication failure may leave the in-place buffer overwritten in an unspecified way.
 
-The randomized nonce wrapper source alone is not a complete key-lifecycle review. Before implementation, inspect the exact pinned source for the underlying AEAD key/context destruction and AWS-LC C cleanup paths. Verify the 16 MiB/64 KiB API limits against backend and protocol constraints. Record the exact `aws-lc-sys` and AWS-LC source pins from the lockfile. Do not infer FIPS status from the dependency name or available feature flags.
+The randomized nonce wrapper source alone is not a complete key-lifecycle review. The exact pinned GCM-SIV cleanup callback has now been inspected and is empty, so this candidate is blocked. Before choosing any AEAD, inspect the exact pinned source for the underlying AEAD key/context destruction and AWS-LC C cleanup paths. Verify the 16 MiB/64 KiB API limits against backend and protocol constraints. Record the exact `aws-lc-sys` and AWS-LC source pins from the lockfile. Do not infer FIPS status from the dependency name or available feature flags.
 
 ## Review gate
 
-Do not start implementation until the exact-version key cleanup path, backend size constraints, and envelope ownership/serialization design are reviewed. If the review cannot support the stated secret-handling boundary, revise the design before coding. Keep the AEAD feature opt-in and experimental through independent review.
+Do not start implementation with AES-256-GCM-SIV: the exact pinned backend cleanup callback is empty and the backend key schedule is not explicitly cleansed on context destruction. First inspect the AES-256-GCM cleanup path and internal nonce API, or select another established backend with a demonstrable key lifecycle. Then verify backend size constraints and envelope ownership/serialization. If the review cannot support the stated secret-handling boundary, revise the design before coding. Keep the AEAD feature opt-in and experimental through independent review.
+
+
+## Exact pinned AWS-LC AES-GCM-SIV cleanup review (blocking)
+
+The existing HKDF integration lockfile resolves `aws-lc-sys 0.45.0`, whose manifest pins AWS-LC source commit `02561621ffa4cf17c0c4f70bc11a82df36b42ae9`. The exact `crypto/cipher_extra/e_aesgcmsiv.c` file at that commit was fetched and inspected:
+
+- Both `aead_aes_gcm_siv_cleanup(EVP_AEAD_CTX *ctx)` and `aead_aes_gcm_siv_asm_cleanup(EVP_AEAD_CTX *ctx)` have empty function bodies.
+- The non-assembly context stores an expanded AES key schedule and key-generation block function in `aead_aes_gcm_siv_ctx`; the assembly context stores an expanded AES key schedule in `aead_aes_gcm_siv_asm_ctx`.
+- The GCM-SIV record path also uses temporary record keys, key material, counters, tags, and scratch arrays. Some are stack temporaries; the reviewed cleanup callback does not explicitly cleanse the long-lived context state.
+
+This is a concrete lifecycle gap for the current candidate. Do not describe the backend key context as zeroized on drop, and do not proceed on the assumption that zeroizing the input key buffer clears the expanded backend key schedule. The API may still be usable under a narrower, explicitly reviewed threat model, but that requires a deliberate security decision rather than an implicit promise.
+
+**Next source-review task:** inspect `crypto/cipher_extra/e_aesgcmsiv.c` alternatives and the exact `EVP_aead_aes_256_gcm_randnonce` implementation at the same pinned AWS-LC commit. Determine whether its cleanup callback clears key-bearing state and whether its internal nonce-generation API satisfies the AEGIS-PQ lifecycle constraints. No algorithm selection or implementation is approved until that review is complete.
