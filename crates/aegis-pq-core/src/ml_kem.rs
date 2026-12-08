@@ -70,13 +70,4 @@ mod tests {
 
         assert_eq!(sender_secret, receiver_secret);
     }
-
-    #[test]
-    fn private_key_wrapper_does_not_expose_debug_or_clone_traits() {
-        fn assert_not_debug<T: ?Sized>() {}
-        fn assert_not_clone<T: ?Sized>() {}
-        // Compile-time trait assertions are expressed through negative bounds
-        // in downstream review; this test documents the intended API contract.
-        let _ = (assert_not_debug::<MlKem768PrivateKey>, assert_not_clone::<MlKem768PrivateKey>);
-    }
 }
