@@ -1,7 +1,7 @@
 //! AEGIS-PQ Core: stable, developer-facing foundations.
 //!
-//! Cryptographic functionality is currently limited to the explicitly gated ML-KEM evaluation module.
-//! The evaluation module is not a production-ready API. Do not use this scaffold to protect data or authenticate messages.
+//! Cryptographic functionality is feature-gated and remains under evaluation.
+//! Do not treat this scaffold as a production-approved cryptographic service.
 
 /// Evidence-oriented inventory model shared by discovery tools.
 pub mod inventory;
@@ -17,19 +17,16 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Describes the implementation status of the core crate.
 pub const IMPLEMENTATION_STATUS: &str =
-    "inventory-first; opt-in ML-KEM integration under evaluation";
+    "inventory-first; opt-in cryptographic integration under evaluation";
 
 /// Feature-gated ML-KEM-768 API backed by RustCrypto.
 ///
-/// Enable with the `ml-kem-api` Cargo feature. This remains under evaluation
+/// Enable with the ml-kem-api Cargo feature. This remains under evaluation
 /// and must not be treated as a production-approved cryptographic service.
 #[cfg(feature = "ml-kem-api")]
 pub mod ml_kem;
 
 /// Isolated ML-KEM-768 evaluation support.
-///
-/// Enable with the `ml-kem-eval` Cargo feature. This module is a controlled
-/// integration spike, not a stable or production-approved cryptographic API.
 #[cfg(feature = "ml-kem-eval")]
 pub mod ml_kem_eval;
 
@@ -40,15 +37,17 @@ pub mod workspace;
 pub mod source;
 
 /// Feature-gated HKDF-SHA-256 derivation from ML-KEM shared secrets.
-///
-/// Enable with the ml-kem-kdf Cargo feature. This derives key material only;
-/// it does not provide application-data encryption or protocol authentication.
 #[cfg(feature = "ml-kem-kdf")]
 pub mod ml_kem_kdf;
 
-/// Minimal feature-gated AES-256-GCM-SIV backend compatibility probe.
+/// Feature-gated AES-256-GCM-SIV authenticated-encryption API.
 ///
-/// This private module exists only to verify the pinned dependency graph and
-/// zeroization feature unification before the public AEAD API is designed.
+/// Enable with ml-kem-aead. This primitive does not provide peer
+/// authentication, replay protection, protocol framing, or a complete
+/// secure-messaging protocol.
+#[cfg(feature = "ml-kem-aead")]
+pub mod ml_kem_aead;
+
+/// Private backend compatibility tests for AES-256-GCM-SIV.
 #[cfg(feature = "ml-kem-aead")]
 mod aead_backend_probe;
