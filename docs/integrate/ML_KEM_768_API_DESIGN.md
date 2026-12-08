@@ -13,7 +13,7 @@ Provide a deliberately scoped ML-KEM-768 library boundary without implying produ
 - Key generation, encapsulation, and decapsulation are exposed through a thin API.
 - The private decapsulation key is held in an AEGIS-PQ newtype with a private field. The wrapper intentionally provides no `Debug`, `Clone`, or public byte-conversion implementation.
 - The public key and ciphertext remain backend types.
-- The shared-secret result remains the backend `SharedKey` type in this increment. It is not yet an AEGIS-PQ secret wrapper and must not be logged or exposed.
+- The shared secret is held in `zeroize::Zeroizing<SharedKey>` behind a non-`Copy`, non-`Clone` AEGIS-PQ wrapper. Its `with_bytes` closure lends a byte slice for scoped use; callers can still deliberately copy it, so this is a guardrail rather than a guarantee against every copy.
 - The wrapper narrows accidental API exposure; it does **not** prove complete zeroization, prevent memory disclosure, or secure application storage and lifecycle.
 
 ## Security boundaries and non-goals
@@ -28,7 +28,7 @@ Provide a deliberately scoped ML-KEM-768 library boundary without implying produ
 ## Secret handling review requirements
 
 1. The pinned crate's 0.3.4 source has a feature-gated `Drop` implementation for `DecapsulationKey` that zeroizes the PKE decryption key, seed material when present, and implicit-rejection value. The backend type also derives `Clone`; the AEGIS-PQ private-key wrapper intentionally does not expose that trait. Copies made inside the backend or before wrapping remain outside this wrapper guarantee.
-2. `SharedKey` is a 32-byte `hybrid_array::Array` that implements both `Zeroize` and `Copy`. A copied value can outlive zeroization of another instance. AEGIS-PQ should wrap it in a zeroizing, non-`Copy`/non-`Clone` type and offer only scoped borrowing; callers could still deliberately copy borrowed bytes.
+2. `SharedKey` is a 32-byte `hybrid_array::Array` that implements both `Zeroize` and `Copy`. AEGIS-PQ wraps it in `zeroize::Zeroizing` and exposes only scoped borrowing through `with_bytes`. This reduces accidental copies but cannot prevent a caller from deliberately copying borrowed bytes.
 3. Any future KDF integration must be reviewed for its own input handling and intermediate copies. Prefer an API that consumes the shared-secret wrapper and minimizes copies.
 4. Document application responsibilities for key storage, rotation, process memory, crash dumps, and logging.
 5. Do not claim that wrappers or zeroization eliminate all memory-remanence risks or make the API production-safe.
@@ -44,7 +44,7 @@ The repository includes a local ML-KEM-768 round trip, pinned NIST ACVP sample-v
 ## Acceptance criteria
 
 - Feature-gated API and explicit backend-type exposure documented.
-- Private key wrapper has no public formatting, cloning, or byte-conversion surface.
+- Private-key and shared-secret wrappers have no public formatting, cloning, or byte-conversion surface; shared-secret access is closure-scoped.
 - No project-added logging or formatting of secret material.
 - Round-trip, NIST sample-vector, OpenSSL interoperability, default-feature isolation, formatting, Clippy, and workspace tests pass.
 - Independent cryptographic review before any production-readiness claim.
