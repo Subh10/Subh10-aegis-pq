@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 
 use crate::ml_kem::MlKem768SharedSecret;
 
-const DOMAIN_SEPARATOR: &[u8] = b"AEGIS-PQ/ML-KEM-768/HKDF-SHA-256/v1\\0";
+const DOMAIN_SEPARATOR: &[u8] = b"AEGIS-PQ/ML-KEM-768/HKDF-SHA-256/v1\0";
 
 /// Maximum caller-supplied protocol context accepted by this API.
 pub const MAX_CONTEXT_LENGTH: usize = 1024;
