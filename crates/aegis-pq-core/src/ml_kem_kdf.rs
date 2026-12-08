@@ -99,10 +99,10 @@ mod tests {
         let (_private_key, public_key) = generate_keypair();
         let (_ciphertext, shared_secret) = encapsulate(&public_key);
 
-        let first = derive_key(&shared_secret, b"protocol salt", b"application/v1")
-            .expect("valid context");
-        let second = derive_key(&shared_secret, b"protocol salt", b"application/v1")
-            .expect("valid context");
+        let first =
+            derive_key(&shared_secret, b"protocol salt", b"application/v1").expect("valid context");
+        let second =
+            derive_key(&shared_secret, b"protocol salt", b"application/v1").expect("valid context");
 
         assert!(first.with_bytes(|a| second.with_bytes(|b| a == b)));
     }
@@ -112,12 +112,11 @@ mod tests {
         let (_private_key, public_key) = generate_keypair();
         let (_ciphertext, shared_secret) = encapsulate(&public_key);
 
-        let baseline = derive_key(&shared_secret, b"salt-a", b"protocol-a")
-            .expect("valid context");
-        let other_context = derive_key(&shared_secret, b"salt-a", b"protocol-b")
-            .expect("valid context");
-        let other_salt = derive_key(&shared_secret, b"salt-b", b"protocol-a")
-            .expect("valid context");
+        let baseline = derive_key(&shared_secret, b"salt-a", b"protocol-a").expect("valid context");
+        let other_context =
+            derive_key(&shared_secret, b"salt-a", b"protocol-b").expect("valid context");
+        let other_salt =
+            derive_key(&shared_secret, b"salt-b", b"protocol-a").expect("valid context");
 
         assert!(!baseline.with_bytes(|a| other_context.with_bytes(|b| a == b)));
         assert!(!baseline.with_bytes(|a| other_salt.with_bytes(|b| a == b)));
@@ -148,9 +147,11 @@ mod tests {
         let info: Vec<u8> = (0xf0..=0xf9).collect();
         let hkdf = Hkdf::<Sha256>::new(Some(&salt), &ikm);
         let mut okm = [0_u8; 42];
-        hkdf.expand(&info, &mut okm).expect("RFC 5869 output length");
+        hkdf.expand(&info, &mut okm)
+            .expect("RFC 5869 output length");
 
-        let expected = "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865";
+        let expected =
+            "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865";
         let actual: String = okm.iter().map(|byte| format!("{byte:02x}")).collect();
         assert_eq!(actual, expected);
     }
