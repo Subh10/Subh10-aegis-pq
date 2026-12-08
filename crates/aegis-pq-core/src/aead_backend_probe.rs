@@ -42,6 +42,43 @@ mod tests {
     }
 
     #[test]
+    fn matches_rfc8452_aes256_gcm_siv_empty_message_vector() {
+        let mut key_bytes = [0_u8; 32];
+        key_bytes[0] = 0x01;
+        let cipher =
+            Aes256GcmSiv::new_from_slice(&key_bytes).expect("AES-256-GCM-SIV key length");
+        let nonce: Nonce = [
+            0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ]
+        .into();
+
+        let actual = cipher
+            .encrypt(
+                &nonce,
+                aes_gcm_siv::aead::Payload {
+                    msg: b"",
+                    aad: b"",
+                },
+            )
+            .expect("RFC 8452 vector encryption");
+        let expected = [
+            0x07, 0xf5, 0xf4, 0x16, 0x9b, 0xbf, 0x55, 0xa8, 0x40, 0x0c, 0xd4, 0x7e, 0xa6, 0xfd,
+            0x40, 0x0f,
+        ];
+
+        assert_eq!(actual, expected);
+        let opened = cipher
+            .decrypt(
+                &nonce,
+                aes_gcm_siv::aead::Payload {
+                    msg: &expected,
+                    aad: b"",
+                },
+            )
+            .expect("RFC 8452 vector decryption");
+        assert!(opened.is_empty());
+    }
+    #[test]
     fn authentication_failure_does_not_return_plaintext() {
         let key_bytes = [0x24_u8; 32];
         let cipher = Aes256GcmSiv::new_from_slice(&key_bytes).expect("AES-256-GCM-SIV key length");
