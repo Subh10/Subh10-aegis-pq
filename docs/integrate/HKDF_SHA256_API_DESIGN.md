@@ -12,13 +12,12 @@ Derive purpose-specific key material from an ML-KEM-768 shared secret using a re
 
 - Add an opt-in `hkdf-api` feature; default workspace builds remain unchanged.
 - Gate the feature on `ml-kem-api` and reviewed HKDF/SHA-256 dependencies.
-- Provide a const-generic derivation operation conceptually shaped as:
-  `derive_key<const N: usize>(secret: &MlKem768SharedSecret, salt: &[u8], info: &[u8]) -> Result<DerivedKey<N>, KdfError>`.
-- `DerivedKey<N>` owns a zeroizing fixed-size byte array. It must not implement `Debug`, `Clone`, `Copy`, or public byte serialization.
+- Provide a fixed 32-byte derivation operation: `derive_key(secret, salt, context) -> Result<MlKem768DerivedKey, MlKemKdfError>`.
+- `MlKem768DerivedKey` owns a zeroizing 32-byte array. It must not implement `Debug`, `Clone`, `Copy`, or public byte serialization.
 - Expose derived bytes only through a closure-scoped borrow, matching the existing shared-secret wrapper.
-- Require non-empty, caller-defined `info` for protocol/context domain separation. Treat `salt` as public input; document that applications may transmit it with the encapsulation ciphertext.
-- Reject `N = 0` and lengths above HKDF-SHA-256's RFC 5869 limit of 255 * 32 = 8160 bytes.
-- Do not silently invent a default `info`, protocol label, salt, or application context.
+- Require non-empty, caller-defined `context` for protocol/context domain separation. Treat `salt` as public input; applications may transmit it with the encapsulation ciphertext.
+- Bound both caller-supplied salt and context to 1024 bytes. The fixed 32-byte output is below HKDF-SHA-256's RFC 5869 limit of 8160 bytes.
+- Require the calling protocol to encode structured context unambiguously; do not silently invent a default salt or application context.
 
 ## Cryptographic composition
 
@@ -48,7 +47,7 @@ Derive purpose-specific key material from an ML-KEM-768 shared secret using a re
 - RFC 5869 SHA-256 test vectors, including extract-and-expand behavior.
 - Deterministic test proving different `info` values derive different outputs.
 - Deterministic test proving different salts derive different outputs.
-- Output-length boundary tests: zero, 1, 8160, and 8161 bytes.
+- Context and salt boundary tests, including empty context and values exceeding the 1024-byte API limits.
 - End-to-end ML-KEM round trip followed by matching HKDF derivation on both sides.
 - Compile-time/API-surface checks that `DerivedKey` is not `Clone`, `Copy`, or `Debug`.
 - Feature-isolation checks proving default builds do not enable ML-KEM/HKDF.
