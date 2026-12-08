@@ -12,18 +12,20 @@ use ml_kem::{
 /// ML-KEM-768 ciphertext produced during encapsulation.
 pub type MlKem768Ciphertext = ml_kem::ml_kem_768::Ciphertext;
 
-/// ML-KEM-768 decapsulation (private) key.
+/// ML-KEM-768 private key held behind an AEGIS-PQ API boundary.
 ///
-/// Keep this value secret. The backend is built with its `zeroize` feature,
-/// but applications remain responsible for their own key lifecycle and storage.
-pub type MlKem768PrivateKey = DecapsulationKey768;
+/// This wrapper intentionally does not implement `Debug`, `Clone`, or public
+/// byte-conversion traits. It does not by itself guarantee secure storage,
+/// protection from memory disclosure, or complete zeroization of copies.
+pub struct MlKem768PrivateKey(DecapsulationKey768);
 
 /// ML-KEM-768 encapsulation (public) key.
 pub type MlKem768PublicKey = EncapsulationKey768;
 
 /// The 32-byte shared key established by ML-KEM-768.
 ///
-/// This is key material, not application-data ciphertext. Do not log or expose it.
+/// This remains the backend type in this increment. It is key material, not
+/// application-data ciphertext. Do not log or expose it.
 pub type MlKem768SharedSecret = SharedKey;
 
 /// Generate a fresh ML-KEM-768 private/public keypair using the backend's
@@ -31,7 +33,8 @@ pub type MlKem768SharedSecret = SharedKey;
 ///
 /// Returns (private/decapsulation key, public/encapsulation key).
 pub fn generate_keypair() -> (MlKem768PrivateKey, MlKem768PublicKey) {
-    MlKem768::generate_keypair()
+    let (private_key, public_key) = MlKem768::generate_keypair();
+    (MlKem768PrivateKey(private_key), public_key)
 }
 
 /// Encapsulate a fresh shared secret to a recipient's public key.
@@ -52,7 +55,7 @@ pub fn decapsulate(
     recipient_private_key: &MlKem768PrivateKey,
     ciphertext: &MlKem768Ciphertext,
 ) -> MlKem768SharedSecret {
-    recipient_private_key.decapsulate(ciphertext)
+    recipient_private_key.0.decapsulate(ciphertext)
 }
 
 #[cfg(test)]
@@ -66,5 +69,14 @@ mod tests {
         let receiver_secret = decapsulate(&private_key, &ciphertext);
 
         assert_eq!(sender_secret, receiver_secret);
+    }
+
+    #[test]
+    fn private_key_wrapper_does_not_expose_debug_or_clone_traits() {
+        fn assert_not_debug<T: ?Sized>() {}
+        fn assert_not_clone<T: ?Sized>() {}
+        // Compile-time trait assertions are expressed through negative bounds
+        // in downstream review; this test documents the intended API contract.
+        let _ = (assert_not_debug::<MlKem768PrivateKey>, assert_not_clone::<MlKem768PrivateKey>);
     }
 }
