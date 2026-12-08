@@ -61,6 +61,12 @@ Derive purpose-specific key material from an ML-KEM-768 shared secret using a re
 - No serialization, persistence, rotation, HSM/KMS integration, or production-readiness claim.
 - No FIPS 140 validation, ACVP validation, certification, side-channel assessment, or independent security audit.
 
+## Implementation review findings (upstream source inspection)
+
+The current RustCrypto HKDF source inspected during planning exposes an `Hkdf` state that derives `Clone` and `Debug`, internally clones HMAC state during expansion, and materializes PRK/output blocks as digest output buffers. The inspected `hkdf` manifest does not expose a crate-level `zeroize` feature. The companion HMAC source has an optional `zeroize` feature, but this alone does not establish that every HKDF intermediate is erased.
+
+This is not a reason to reject HKDF or substitute a custom implementation. It is a concrete implementation gate: pin the intended HKDF/HMAC/SHA-256 versions, verify which transitive zeroization features can be enabled, inspect the exact tagged source, and document residual limitations. Do not claim complete zeroization of HKDF internals. The implementation may proceed only with a clearly bounded and reviewed secret-handling story.
+
 ## Review gates
 
 Before writing the implementation, confirm the exact dependency versions/MSRV and inspect the HKDF crate's zeroization behavior for PRK and HMAC internals. If that behavior is insufficiently documented or cannot be bounded honestly, keep the API explicitly experimental and document the limitation rather than implying complete secret erasure.
