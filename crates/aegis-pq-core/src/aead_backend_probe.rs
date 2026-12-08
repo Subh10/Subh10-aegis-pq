@@ -14,17 +14,28 @@ mod tests {
     #[test]
     fn pinned_backend_seals_and_opens() {
         let key_bytes = [0x42_u8; 32];
-        let cipher =
-            Aes256GcmSiv::new_from_slice(&key_bytes).expect("AES-256-GCM-SIV key length");
+        let cipher = Aes256GcmSiv::new_from_slice(&key_bytes).expect("AES-256-GCM-SIV key length");
         let nonce = Nonce::generate();
         let plaintext = b"AEGIS-PQ backend probe";
         let aad = b"AEGIS-PQ/backend-probe/v1";
 
         let ciphertext = cipher
-            .encrypt(&nonce, aes_gcm_siv::aead::Payload { msg: plaintext, aad })
+            .encrypt(
+                &nonce,
+                aes_gcm_siv::aead::Payload {
+                    msg: plaintext,
+                    aad,
+                },
+            )
             .expect("seal");
         let opened = cipher
-            .decrypt(&nonce, aes_gcm_siv::aead::Payload { msg: &ciphertext, aad })
+            .decrypt(
+                &nonce,
+                aes_gcm_siv::aead::Payload {
+                    msg: &ciphertext,
+                    aad,
+                },
+            )
             .expect("open");
 
         assert_eq!(opened, plaintext);
