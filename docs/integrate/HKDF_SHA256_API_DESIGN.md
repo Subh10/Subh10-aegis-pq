@@ -88,6 +88,18 @@ The published `hmac 0.13.0` source was inspected in addition to its feature meta
 
 **Updated decision:** do not implement the proposed HKDF API on the assumption that enabling `hmac/zeroize` or switching to `SimpleHkdf` solves intermediate-secret lifecycle. Keep this increment blocked while evaluating an established alternative whose exact released source demonstrates the required cleanup semantics. If no suitable implementation is found, explicitly narrow the AEGIS-PQ guarantee and obtain a security review before exposing the API; do not write a custom HKDF.
 
+## Alternative candidate review: AWS-LC via `aws-lc-rs`
+
+`aws-lc-rs` is a credible alternative to evaluate, not yet an approved dependency:
+
+- Published `aws-lc-rs 1.18.1` declares Rust 1.71.0, so its own declared MSRV is compatible with this workspace's Rust 1.87 baseline.
+- Its HKDF API is RFC 5869 based and offers HKDF-SHA-256. The crate uses AWS-LC through FFI rather than RustCrypto's generic HMAC implementation.
+- In the inspected published `aws-lc-rs 1.6.2` HKDF source, `Salt` zeroizes its stored salt buffer on drop; extracted input key material is owned through `ZeroizeBoxSlice`, which zeroizes its boxed bytes on drop; the `Okm` object zeroizes its stored info buffer on drop. The ordinary `Salt::extract` path stores the input secret and salt and invokes AWS-LC HKDF during expansion rather than storing a Rust-side PRK byte array.
+- Important caveats: the inspected source is version 1.6.2, not the latest 1.18.1 release; `Prk` is `Clone`; the less-safe PRK construction stores a Rust-side PRK array without an explicit zeroizing drop in that source; and the C backend's internal temporary cleanup still needs exact-version source review. We must use only the `Salt::extract` path if this candidate proceeds.
+- The crate requires a C/C++ compiler; build and target support, supply-chain footprint, and project CI/MSRV impact must be measured before adoption. AWS-LC / aws-lc-rs must not be described as FIPS validated merely because a FIPS feature or module exists; validation is module/version/platform specific.
+
+**Current assessment:** `aws-lc-rs 1.18.1` is the strongest candidate found so far because the crate's declared MSRV fits and its API has explicit zeroization for Rust-owned input/info buffers. It is not yet cleared for implementation. Inspect the exact 1.18.1 HKDF source and matching AWS-LC C implementation, verify cleanup semantics and supported targets, then run a minimal feature-gated MSRV/build experiment. Do not rely on the older 1.6.2 source as proof of 1.18.1 behavior.
+
 ## Review gates
 
 Before writing the implementation, confirm the exact dependency versions/MSRV and inspect the HKDF crate's zeroization behavior for PRK and HMAC internals. If that behavior is insufficiently documented or cannot be bounded honestly, keep the API explicitly experimental and document the limitation rather than implying complete secret erasure.
