@@ -1,6 +1,6 @@
 # AEGIS-PQ Integrate: AEAD API design
 
-Status: design-only; candidate blocked pending key-context cleanup review; no AEAD implementation is included in this branch
+Status: design-only; AWS-LC AEAD candidates blocked pending backend key-context zeroization; no AEAD implementation is included in this branch
 Parent: HKDF integration PR #3, head `cc140f494da33aa3a1dfc4bd9212300225a0ac81`
 Candidate backend: pinned `aws-lc-rs = 1.18.1`, already used by the HKDF feature
 Candidate construction: AES-256-GCM-SIV (RFC 8452), 256-bit key, 96-bit nonce, 128-bit tag
@@ -120,7 +120,7 @@ The randomized nonce wrapper source alone is not a complete key-lifecycle review
 
 ## Review gate
 
-Do not start implementation with AES-256-GCM-SIV: the exact pinned backend cleanup callback is empty and the backend key schedule is not explicitly cleansed on context destruction. First inspect the AES-256-GCM cleanup path and internal nonce API, or select another established backend with a demonstrable key lifecycle. Then verify backend size constraints and envelope ownership/serialization. If the review cannot support the stated secret-handling boundary, revise the design before coding. Keep the AEAD feature opt-in and experimental through independent review.
+Do not start implementation with AWS-LC AES-256-GCM-SIV or AES-256-GCM under the current secret-handling requirement: both exact pinned cleanup callbacks are empty, and the common context free path does not call the available context-zeroing function before freeing. Select another established backend with a demonstrable key lifecycle, or obtain an explicit security decision to narrow the key-zeroization guarantee before coding. Then verify backend size constraints and envelope ownership/serialization. Keep the AEAD feature opt-in and experimental through independent review.
 
 
 ## Exact pinned AWS-LC AES-GCM-SIV cleanup review (blocking)
@@ -134,3 +134,15 @@ The existing HKDF integration lockfile resolves `aws-lc-sys 0.45.0`, whose manif
 This is a concrete lifecycle gap for the current candidate. Do not describe the backend key context as zeroized on drop, and do not proceed on the assumption that zeroizing the input key buffer clears the expanded backend key schedule. The API may still be usable under a narrower, explicitly reviewed threat model, but that requires a deliberate security decision rather than an implicit promise.
 
 **Next source-review task:** inspect `crypto/cipher_extra/e_aesgcmsiv.c` alternatives and the exact `EVP_aead_aes_256_gcm_randnonce` implementation at the same pinned AWS-LC commit. Determine whether its cleanup callback clears key-bearing state and whether its internal nonce-generation API satisfies the AEGIS-PQ lifecycle constraints. No algorithm selection or implementation is approved until that review is complete.
+
+
+## Exact pinned AWS-LC AES-GCM cleanup review (blocking)
+
+The same AWS-LC source commit `02561621ffa4cf17c0c4f70bc11a82df36b42ae9` was inspected for the ordinary AES-GCM internal-random-nonce implementation:
+
+- `crypto/fipsmodule/cipher/e_aes.c` defines `aead_aes_gcm_cleanup(EVP_AEAD_CTX *ctx) {}` with an empty body. The AES-GCM context stores an expanded AES key schedule and GCM key state.
+- The `EVP_aead_aes_256_gcm_randnonce` method uses that same init and cleanup callback. It generates a 96-bit nonce through AWS-LC's `RAND_bytes`, appends the nonce to the output, and recovers it from the envelope on open.
+- `crypto/fipsmodule/cipher/aead.c` defines `EVP_AEAD_CTX_free` as calling `EVP_AEAD_CTX_cleanup(ctx)` and then `OPENSSL_free(ctx)`. `EVP_AEAD_CTX_cleanup` calls the algorithm cleanup callback and clears the algorithm pointer. The same file has an `EVP_AEAD_CTX_zero` function that overwrites the complete context, but the inspected `EVP_AEAD_CTX_free` implementation does not call it.
+- Therefore the inspected source does not establish that the retained AES-GCM key schedule/GCM key state is cleansed before the context allocation is freed. This is a concrete limitation, not an inference from the Rust wrapper's behavior.
+
+**Decision:** do not use AWS-LC's current AES-GCM or AES-GCM-SIV wrapper under an API contract that requires demonstrable backend key-context zeroization. Randomized nonce handling does not address this key-lifecycle gap. Evaluate another established backend and inspect its exact release source, or explicitly revisit the threat model with an independent cryptographic reviewer. Do not add custom cleanup code or claim zeroization that the backend does not provide.
