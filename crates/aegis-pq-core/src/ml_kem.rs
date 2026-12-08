@@ -6,8 +6,7 @@
 //! KDF before using them with an authenticated-encryption scheme.
 
 use ml_kem::{
-    Decapsulate, DecapsulationKey768, Encapsulate, EncapsulationKey768, Kem, MlKem768,
-    SharedKey,
+    Decapsulate, DecapsulationKey768, Encapsulate, EncapsulationKey768, Kem, MlKem768, SharedKey,
 };
 
 /// ML-KEM-768 ciphertext produced during encapsulation.
