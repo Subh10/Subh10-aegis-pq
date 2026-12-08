@@ -56,7 +56,10 @@ pub fn encapsulate(
     recipient_public_key: &MlKem768PublicKey,
 ) -> (MlKem768Ciphertext, MlKem768SharedSecret) {
     let (ciphertext, shared_secret) = recipient_public_key.encapsulate();
-    (ciphertext, MlKem768SharedSecret(Zeroizing::new(shared_secret)))
+    (
+        ciphertext,
+        MlKem768SharedSecret(Zeroizing::new(shared_secret)),
+    )
 }
 
 /// Decapsulate a ciphertext with the matching private key.
@@ -82,9 +85,8 @@ mod tests {
         let (ciphertext, sender_secret) = encapsulate(&public_key);
         let receiver_secret = decapsulate(&private_key, &ciphertext);
 
-        let secrets_match = sender_secret.with_bytes(|sender| {
-            receiver_secret.with_bytes(|receiver| sender == receiver)
-        });
+        let secrets_match = sender_secret
+            .with_bytes(|sender| receiver_secret.with_bytes(|receiver| sender == receiver));
         assert!(secrets_match);
     }
 }
