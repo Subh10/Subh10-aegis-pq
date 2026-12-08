@@ -100,6 +100,29 @@ The published `hmac 0.13.0` source was inspected in addition to its feature meta
 
 **Current assessment:** `aws-lc-rs 1.18.1` is the strongest candidate found so far because the crate's declared MSRV fits and its API has explicit zeroization for Rust-owned input/info buffers. It is not yet cleared for implementation. Inspect the exact 1.18.1 HKDF source and matching AWS-LC C implementation, verify cleanup semantics and supported targets, then run a minimal feature-gated MSRV/build experiment. Do not rely on the older 1.6.2 source as proof of 1.18.1 behavior.
 
+## Exact pinned AWS-LC source review (aws-lc-rs v1.18.1)
+
+The prior candidate assessment is now backed by the exact AWS-LC source revision bundled by the `aws-lc-sys 0.45.0` dependency declared by `aws-lc-rs 1.18.1`:
+
+- `aws-lc-rs v1.18.1` declares Rust 1.71.0; `aws-lc-sys v0.45.0` also declares Rust 1.71.0.
+- The `aws-lc-sys 0.45.0` manifest pins its AWS-LC source submodule to commit `02561621ffa4cf17c0c4f70bc11a82df36b42ae9`.
+- At that exact AWS-LC commit, `crypto/fipsmodule/hkdf/hkdf.c` cleanses the stack PRK buffer on the one-shot `HKDF` path, including the shared error exit; `HKDF_expand` cleanses its `previous` block, cleans up the HMAC context, and zeroizes the output buffer on failure.
+- At the same commit, `crypto/fipsmodule/hmac/hmac.c` implements `HMAC_CTX_cleanup` with `OPENSSL_cleanse` over the complete flat context; it also cleanses HMAC key/pad working arrays and the intermediate inner digest buffer.
+- The published Rust wrapper's normal `Salt::extract` mode owns a copy of input keying material in `ZeroizeBoxSlice`, whose `Drop` calls `zeroize`. `Prk` clones share that owner through `Arc`, so the stored input is zeroized when the last shared owner is dropped. This mode calls the one-shot AWS-LC `HKDF` path during `Okm::fill`; it does not store a raw PRK in the Rust wrapper.
+- `Prk` is `Clone`, but in the normal extract mode the clone shares the zeroizing IKM owner; avoid cloning it in AEGIS-PQ regardless. Do not use `Prk::new_less_safe`, which stores caller-supplied PRK bytes in an internal array and is outside the proposed API path.
+- Salt and `info` are public context inputs. The Rust wrapper stores the salt in an `Arc<[u8]>` and borrows/concatenates `info`; these do not require secret zeroization under the intended API contract. The derived output is written into the caller's buffer, so AEGIS-PQ must own that buffer in a `Zeroizing` wrapper and expose only a scoped borrow.
+
+**Updated assessment:** this exact-source review resolves the previously identified HKDF/HMAC intermediate concerns for the normal one-shot `Salt::extract` + `Prk::expand` path at the pinned AWS-LC revision. This is evidence of explicit cleanup in the reviewed Rust and C paths, not a guarantee against compiler-created copies, registers, crash dumps, memory remanence, or all platform/runtime behavior. It is also not a security audit or FIPS validation. `aws-lc-rs 1.18.1` is now approved for a minimal opt-in compatibility/behavior experiment, not yet for production integration.
+
+## Required implementation constraints for the AWS-LC experiment
+
+- Pin `aws-lc-rs = 1.18.1` exactly and record the resolved `aws-lc-sys 0.45.0` / AWS-LC commit in the lockfile and review notes.
+- Use only `Salt::new(HKDF_SHA256, salt).extract(shared_secret)` followed by `Prk::expand(info, output_length).fill(output)`; never use `Prk::new_less_safe` or a separate exported PRK.
+- Do not clone the `Prk`; keep it local to one derivation.
+- Fill an output buffer owned by `zeroize::Zeroizing`, and expose its bytes only through the existing closure-scoped API pattern.
+- Enforce the RFC 5869 SHA-256 output bound of 8160 bytes and a non-empty, unambiguously encoded `info` context at the AEGIS-PQ API boundary.
+- Run RFC 5869 vectors, ML-KEM-to-HKDF integration tests, feature-isolation checks, and the full Rust 1.87 CI matrix before considering merge.
+
 ## Review gates
 
 Before writing the implementation, confirm the exact dependency versions/MSRV and inspect the HKDF crate's zeroization behavior for PRK and HMAC internals. If that behavior is insufficiently documented or cannot be bounded honestly, keep the API explicitly experimental and document the limitation rather than implying complete secret erasure.
