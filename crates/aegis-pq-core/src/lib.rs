@@ -16,7 +16,7 @@ pub mod classification_registry;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Describes the implementation status of the core crate.
-pub const IMPLEMENTATION_STATUS: &str = "scaffold-only; no cryptographic operations available";
+pub const IMPLEMENTATION_STATUS: &str = "inventory-first; opt-in ML-KEM integration under evaluation";
 
 /// Feature-gated ML-KEM-768 API backed by RustCrypto.
 ///
@@ -37,3 +37,10 @@ pub mod workspace;
 
 /// Conservative Rust source API-reference scanning.
 pub mod source;
+
+/// Feature-gated HKDF-SHA-256 derivation from ML-KEM shared secrets.
+///
+/// Enable with the ml-kem-kdf Cargo feature. This derives key material only;
+/// it does not provide application-data encryption or protocol authentication.
+#[cfg(feature = "ml-kem-kdf")]
+pub mod ml_kem_kdf;
