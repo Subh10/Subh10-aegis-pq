@@ -6,8 +6,8 @@
 #[cfg(test)]
 mod tests {
     use aes_gcm_siv::{
-        aead::{Aead, Generate, KeyInit},
         Aes256GcmSiv, Nonce,
+        aead::{Aead, Generate, KeyInit},
     };
     use zeroize::ZeroizeOnDrop;
 
@@ -44,8 +44,7 @@ mod tests {
     #[test]
     fn authentication_failure_does_not_return_plaintext() {
         let key_bytes = [0x24_u8; 32];
-        let cipher =
-            Aes256GcmSiv::new_from_slice(&key_bytes).expect("AES-256-GCM-SIV key length");
+        let cipher = Aes256GcmSiv::new_from_slice(&key_bytes).expect("AES-256-GCM-SIV key length");
         let nonce = Nonce::generate();
         let mut ciphertext = cipher
             .encrypt(&nonce, b"authenticated message".as_ref())
