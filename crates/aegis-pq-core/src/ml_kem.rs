@@ -5,6 +5,8 @@
 //! Treat returned shared secrets as key material and feed them into a reviewed
 //! KDF before using them with an authenticated-encryption scheme.
 
+use zeroize::Zeroizing;
+
 use ml_kem::{
     Decapsulate, DecapsulationKey768, Encapsulate, EncapsulationKey768, Kem, MlKem768, SharedKey,
 };
@@ -24,9 +26,18 @@ pub type MlKem768PublicKey = EncapsulationKey768;
 
 /// The 32-byte shared key established by ML-KEM-768.
 ///
-/// This remains the backend type in this increment. It is key material, not
-/// application-data ciphertext. Do not log or expose it.
-pub type MlKem768SharedSecret = SharedKey;
+/// This value is held in a zeroizing container and is not `Copy` or `Clone`.
+/// Access is scoped to a closure; callers must not copy or log the bytes.
+pub struct MlKem768SharedSecret(Zeroizing<SharedKey>);
+
+impl MlKem768SharedSecret {
+    /// Borrow the shared-secret bytes for a narrowly scoped operation such as
+    /// a reviewed KDF. The closure must not retain or copy the secret bytes.
+    pub fn with_bytes<R>(&self, operation: impl FnOnce(&[u8]) -> R) -> R {
+        let bytes: &[u8] = self.0.as_ref();
+        operation(bytes)
+    }
+}
 
 /// Generate a fresh ML-KEM-768 private/public keypair using the backend's
 /// configured cryptographically secure randomness source.
@@ -44,7 +55,8 @@ pub fn generate_keypair() -> (MlKem768PrivateKey, MlKem768PublicKey) {
 pub fn encapsulate(
     recipient_public_key: &MlKem768PublicKey,
 ) -> (MlKem768Ciphertext, MlKem768SharedSecret) {
-    recipient_public_key.encapsulate()
+    let (ciphertext, shared_secret) = recipient_public_key.encapsulate();
+    (ciphertext, MlKem768SharedSecret(Zeroizing::new(shared_secret)))
 }
 
 /// Decapsulate a ciphertext with the matching private key.
@@ -55,7 +67,9 @@ pub fn decapsulate(
     recipient_private_key: &MlKem768PrivateKey,
     ciphertext: &MlKem768Ciphertext,
 ) -> MlKem768SharedSecret {
-    recipient_private_key.0.decapsulate(ciphertext)
+    MlKem768SharedSecret(Zeroizing::new(
+        recipient_private_key.0.decapsulate(ciphertext),
+    ))
 }
 
 #[cfg(test)]
@@ -68,6 +82,9 @@ mod tests {
         let (ciphertext, sender_secret) = encapsulate(&public_key);
         let receiver_secret = decapsulate(&private_key, &ciphertext);
 
-        assert_eq!(sender_secret, receiver_secret);
+        let secrets_match = sender_secret.with_bytes(|sender| {
+            receiver_secret.with_bytes(|receiver| sender == receiver)
+        });
+        assert!(secrets_match);
     }
 }
