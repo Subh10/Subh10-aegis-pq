@@ -79,7 +79,7 @@ pub fn derive_key(
     if context.len() > MAX_CONTEXT_LENGTH {
         return Err(MlKemKdfError::ContextTooLong);
     }
-    if salt_bytes.len() > MAX_SALT_LENGTH {
+    if salt.len() > MAX_SALT_LENGTH {
         return Err(MlKemKdfError::SaltTooLong);
     }
 
@@ -171,8 +171,9 @@ mod tests {
         }
         let salt = Salt::new(HKDF_SHA256, &salt);
         let prk = salt.extract(&ikm);
+        let info_slices = [&info[..]];
         let okm = prk
-            .expand(&[&info], Output42)
+            .expand(&info_slices, Output42)
             .expect("RFC 5869 output length");
         let mut output = [0_u8; 42];
         okm.fill(&mut output).expect("RFC 5869 output length");
