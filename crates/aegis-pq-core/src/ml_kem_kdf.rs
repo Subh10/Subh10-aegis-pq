@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use aws_lc_rs::hkdf::{Salt, HKDF_SHA256};
+use aws_lc_rs::hkdf::{HKDF_SHA256, Salt};
 use zeroize::Zeroizing;
 
 use crate::ml_kem::MlKem768SharedSecret;
@@ -152,11 +152,15 @@ mod tests {
         let info: Vec<u8> = (0xf0..=0xf9).collect();
         struct Output42;
         impl aws_lc_rs::hkdf::KeyType for Output42 {
-            fn len(&self) -> usize { 42 }
+            fn len(&self) -> usize {
+                42
+            }
         }
         let salt = Salt::new(HKDF_SHA256, &salt);
         let prk = salt.extract(&ikm);
-        let okm = prk.expand(&[&info], Output42).expect("RFC 5869 output length");
+        let okm = prk
+            .expand(&[&info], Output42)
+            .expect("RFC 5869 output length");
         let mut output = [0_u8; 42];
         okm.fill(&mut output).expect("RFC 5869 output length");
 
