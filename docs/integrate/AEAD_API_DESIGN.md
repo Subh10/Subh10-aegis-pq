@@ -1,6 +1,6 @@
 # AEGIS-PQ Integrate: AEAD API design
 
-Status: design-only; AWS-LC AEAD candidates blocked pending backend key-context zeroization; no AEAD implementation is included in this branch
+Status: design-only; RustCrypto AES-GCM-SIV candidate under review; no AEAD implementation is included in this branch
 Parent: HKDF integration PR #3, head `cc140f494da33aa3a1dfc4bd9212300225a0ac81`
 Candidate backend: RustCrypto `aes-gcm-siv = 0.12.1` with exact `aes = 0.9.1` and `polyval = 0.7.1` pins
 Candidate construction: AES-256-GCM-SIV (RFC 8452), 256-bit key, 96-bit nonce, 128-bit tag
@@ -55,7 +55,7 @@ pub fn open(
 
 - `AeadCiphertext` may expose read-only nonce/ciphertext accessors and a carefully specified serialization format. Ciphertext and nonce are public; do not derive `Debug` if doing so would encourage logging large or protocol-sensitive payloads.
 - `AeadPlaintext` must not implement `Debug`, `Clone`, or `Copy`. Expose plaintext only through a closure-scoped borrow; its backing buffer is zeroizing on drop.
-- The key remains the existing `MlKem768DerivedKey` wrapper. Borrow it through the existing scoped API and construct the AWS-LC key wrapper locally for each operation.
+- The key remains the existing `MlKem768DerivedKey` wrapper. Borrow it through the existing scoped API and construct the RustCrypto `Aes256GcmSiv` key wrapper locally for each operation.
 - Generate a fresh 96-bit nonce from the operating-system CSPRNG for each seal operation; serialize it with the ciphertext and reconstruct the fixed-size nonce on open.
 - The authentication tag is appended to the ciphertext as required by the backend API; the first version uses the backend's full 128-bit tag.
 - The fixed AEGIS-PQ AEAD domain separator is prepended to caller AAD. Caller AAD must be an unambiguously encoded protocol context; it should bind relevant protocol version, algorithm suite, sender/recipient roles or identities, and message metadata. These are protocol design responsibilities, not inferred by the library.
@@ -121,31 +121,6 @@ Generate a fresh random 96-bit nonce for every message. RFC 8452's misuse-resist
 ## Review gate
 
 RustCrypto AES-256-GCM-SIV is the current implementation candidate, subject to a minimal feature-gated build/test experiment that confirms the exact resolved versions and feature-unified zeroization behavior. Do not begin production API implementation until RFC 8452 vectors, key-lifecycle checks, backend size constraints, nonce generation, and envelope ownership/serialization are covered. Keep the AEAD feature opt-in and experimental through independent review.
-
-
-## Exact pinned AWS-LC AES-GCM-SIV cleanup review (blocking)
-
-The existing HKDF integration lockfile resolves `aws-lc-sys 0.45.0`, whose manifest pins AWS-LC source commit `02561621ffa4cf17c0c4f70bc11a82df36b42ae9`. The exact `crypto/cipher_extra/e_aesgcmsiv.c` file at that commit was fetched and inspected:
-
-- Both `aead_aes_gcm_siv_cleanup(EVP_AEAD_CTX *ctx)` and `aead_aes_gcm_siv_asm_cleanup(EVP_AEAD_CTX *ctx)` have empty function bodies.
-- The non-assembly context stores an expanded AES key schedule and key-generation block function in `aead_aes_gcm_siv_ctx`; the assembly context stores an expanded AES key schedule in `aead_aes_gcm_siv_asm_ctx`.
-- The GCM-SIV record path also uses temporary record keys, key material, counters, tags, and scratch arrays. Some are stack temporaries; the reviewed cleanup callback does not explicitly cleanse the long-lived context state.
-
-This is a concrete lifecycle gap for the current candidate. Do not describe the backend key context as zeroized on drop, and do not proceed on the assumption that zeroizing the input key buffer clears the expanded backend key schedule. The API may still be usable under a narrower, explicitly reviewed threat model, but that requires a deliberate security decision rather than an implicit promise.
-
-**Next source-review task:** inspect `crypto/cipher_extra/e_aesgcmsiv.c` alternatives and the exact `EVP_aead_aes_256_gcm_randnonce` implementation at the same pinned AWS-LC commit. Determine whether its cleanup callback clears key-bearing state and whether its internal nonce-generation API satisfies the AEGIS-PQ lifecycle constraints. No algorithm selection or implementation is approved until that review is complete.
-
-
-## Exact pinned AWS-LC AES-GCM cleanup review (blocking)
-
-The same AWS-LC source commit `02561621ffa4cf17c0c4f70bc11a82df36b42ae9` was inspected for the ordinary AES-GCM internal-random-nonce implementation:
-
-- `crypto/fipsmodule/cipher/e_aes.c` defines `aead_aes_gcm_cleanup(EVP_AEAD_CTX *ctx) {}` with an empty body. The AES-GCM context stores an expanded AES key schedule and GCM key state.
-- The `EVP_aead_aes_256_gcm_randnonce` method uses that same init and cleanup callback. It generates a 96-bit nonce through AWS-LC's `RAND_bytes`, appends the nonce to the output, and recovers it from the envelope on open.
-- `crypto/fipsmodule/cipher/aead.c` defines `EVP_AEAD_CTX_free` as calling `EVP_AEAD_CTX_cleanup(ctx)` and then `OPENSSL_free(ctx)`. `EVP_AEAD_CTX_cleanup` calls the algorithm cleanup callback and clears the algorithm pointer. The same file has an `EVP_AEAD_CTX_zero` function that overwrites the complete context, but the inspected `EVP_AEAD_CTX_free` implementation does not call it.
-- Therefore the inspected source does not establish that the retained AES-GCM key schedule/GCM key state is cleansed before the context allocation is freed. This is a concrete limitation, not an inference from the Rust wrapper's behavior.
-
-**Decision:** do not use AWS-LC's current AES-GCM or AES-GCM-SIV wrapper under an API contract that requires demonstrable backend key-context zeroization. Randomized nonce handling does not address this key-lifecycle gap. Evaluate another established backend and inspect its exact release source, or explicitly revisit the threat model with an independent cryptographic reviewer. Do not add custom cleanup code or claim zeroization that the backend does not provide.
 
 
 ## Rejected AWS-LC AEAD candidate (exact pinned source review)
