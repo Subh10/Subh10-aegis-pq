@@ -144,6 +144,8 @@ jobs:
               print("Validated lockfile graph and comment/string-aware source-reference evidence")
       - name: Test ML-KEM evaluation feature
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
+      - name: Test AWS-LC HKDF integration feature
+        run: cargo test --workspace --features aegis-pq-core/ml-kem-kdf
       - name: Test NIST ML-KEM vector suite
         run: cargo test --workspace --features aegis-pq-core/ml-kem-nist-vectors
 
@@ -160,5 +162,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Test ML-KEM evaluation feature on MSRV
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
+      - name: Test AWS-LC HKDF integration feature on MSRV
+        run: cargo test --workspace --features aegis-pq-core/ml-kem-kdf
       - name: Test NIST ML-KEM vector suite on MSRV
         run: cargo test --workspace --features aegis-pq-core/ml-kem-nist-vectors
