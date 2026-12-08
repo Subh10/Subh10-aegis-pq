@@ -82,10 +82,10 @@ pub fn derive_key(
 
     shared_secret.with_bytes(|ikm| {
         let hkdf = Hkdf::<Sha256>::new(Some(salt), ikm);
-        let mut output = [0_u8; 32];
-        hkdf.expand(&info, &mut output)
+        let mut output = Zeroizing::new([0_u8; 32]);
+        hkdf.expand(&info, &mut output[..])
             .map_err(|_| MlKemKdfError::ExpandFailed)?;
-        Ok(MlKem768DerivedKey(Zeroizing::new(output)))
+        Ok(MlKem768DerivedKey(output))
     })
 }
 
