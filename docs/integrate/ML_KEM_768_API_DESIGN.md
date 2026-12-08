@@ -33,6 +33,19 @@ Provide a deliberately scoped ML-KEM-768 library boundary without implying produ
 4. Document application responsibilities for key storage, rotation, process memory, crash dumps, and logging.
 5. Do not claim that wrappers or zeroization eliminate all memory-remanence risks or make the API production-safe.
 
+## HKDF-SHA-256 integration increment
+
+The opt-in ml-kem-kdf feature adds HKDF-SHA-256 through the RustCrypto hkdf 0.12.4 and sha2 0.10.8 crates. It derives exactly 32 bytes of generic key material from the shared-secret wrapper.
+
+- The caller supplies the protocol salt and a non-empty protocol context.
+- A fixed AEGIS-PQ / ML-KEM-768 / HKDF-SHA-256 versioned domain separator is prepended to the context.
+- Caller context is bounded to 1,024 bytes.
+- The derived key is held in a zeroizing, non-Copy, non-Clone wrapper and exposed only through scoped borrowing.
+- CI tests the opt-in feature on stable and Rust 1.87, including Clippy on stable.
+- Tests cover deterministic derivation for identical inputs, salt/context separation, invalid context bounds, and RFC 5869 SHA-256 test case 1.
+
+This is a KDF primitive integration, not a complete protocol design. The salt and context semantics must be specified by each consuming protocol. The API does not provide AEAD, nonce management, message authentication, replay protection, or key rotation. The scoped-borrowing API is a guardrail, not a guarantee that callers cannot copy key bytes.
+
 ## Serialization and errors
 
 Serialization remains deferred until encoding sizes, canonical encoding, validation, zeroization, and interoperability requirements are reviewed. Decapsulation follows FIPS 203 implicit rejection; a returned shared secret is not an authenticity signal. Do not invent malformed-ciphertext errors for the implicit-rejection operation. Any future parsing and policy errors must be separately designed and must not leak secret material.
@@ -46,11 +59,11 @@ The repository includes a local ML-KEM-768 round trip, pinned NIST ACVP sample-v
 - Feature-gated API and explicit backend-type exposure documented.
 - Private-key and shared-secret wrappers have no public formatting, cloning, or byte-conversion surface; shared-secret access is closure-scoped.
 - No project-added logging or formatting of secret material.
-- Round-trip, NIST sample-vector, OpenSSL interoperability, default-feature isolation, formatting, Clippy, and workspace tests pass.
+- Round-trip, HKDF known-answer and context-separation tests, NIST sample-vector, OpenSSL interoperability, default-feature isolation, formatting, Clippy, and workspace tests pass.
 - Independent cryptographic review before any production-readiness claim.
 
 ## References
 
-- FIPS 203: https://csrc.nist.gov/pubs/fips/203/final
+- RFC 5869: https://www.rfc-editor.org/rfc/rfc5869\n- FIPS 203: https://csrc.nist.gov/pubs/fips/203/final
 - RustCrypto ML-KEM: https://github.com/RustCrypto/KEMs/tree/master/ml-kem
 - Existing evaluation implementation: `crates/aegis-pq-core/src/ml_kem_eval.rs`
