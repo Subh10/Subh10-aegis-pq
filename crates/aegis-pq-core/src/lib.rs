@@ -18,6 +18,13 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Describes the implementation status of the core crate.
 pub const IMPLEMENTATION_STATUS: &str = "scaffold-only; no cryptographic operations available";
 
+/// Feature-gated ML-KEM-768 API backed by RustCrypto.
+///
+/// Enable with the `ml-kem-api` Cargo feature. This remains under evaluation
+/// and must not be treated as a production-approved cryptographic service.
+#[cfg(feature = "ml-kem-api")]
+pub mod ml_kem;
+
 /// Isolated ML-KEM-768 evaluation support.
 ///
 /// Enable with the `ml-kem-eval` Cargo feature. This module is a controlled
