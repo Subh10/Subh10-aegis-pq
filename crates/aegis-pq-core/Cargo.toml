@@ -14,7 +14,8 @@ workspace = true
 
 [features]
 default = []
-ml-kem-eval = ["dep:ml-kem"]
+ml-kem-api = ["dep:ml-kem"]
+ml-kem-eval = ["ml-kem-api"]
 # Deterministic encapsulation exists only for official vector tests.
 # Never enable this feature in production builds.
 ml-kem-nist-vectors = ["ml-kem-eval", "ml-kem/hazmat"]
