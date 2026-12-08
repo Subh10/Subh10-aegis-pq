@@ -32,6 +32,13 @@ pub mod ml_kem;
 #[cfg(feature = "ml-kem-eval")]
 pub mod ml_kem_eval;
 
+/// Feature-gated HKDF-SHA-256 derivation backed by AWS-LC.
+///
+/// Enable with `ml-kem-kdf`. This derives key material only; it does not
+/// provide application-data encryption, authentication, or a wire protocol.
+#[cfg(feature = "ml-kem-kdf")]
+pub mod ml_kem_kdf;
+
 /// Bounded, read-only Cargo workspace member discovery.
 pub mod workspace;
 
