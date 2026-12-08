@@ -27,10 +27,11 @@ Provide a deliberately scoped ML-KEM-768 library boundary without implying produ
 
 ## Secret handling review requirements
 
-1. Verify the pinned backend's zeroization behavior from source and feature configuration, including private-key internals, shared-secret values, temporary values, and copies.
-2. Determine whether the shared-secret API needs a dedicated wrapper and a narrowly scoped way to feed a reviewed KDF without exposing casual byte conversions.
-3. Document application responsibilities for key storage, rotation, process memory, crash dumps, and logging.
-4. Do not claim that a newtype alone makes the API production-safe.
+1. The pinned crate documents a `zeroize` feature for cryptographic secrets. The `SharedKey` alias resolves to a 32-byte `hybrid_array::Array`; its documented `Zeroize` implementation is feature-gated, but it also implements `Copy`. Therefore, zeroization of one value does not establish erasure of all copies or temporaries.
+2. Inspect the exact 0.3.4 source for decapsulation-key internals and drop behavior before making a stronger private-key erasure claim. The feature flag alone is not sufficient evidence for all copies, compiler temporaries, or application-held representations.
+3. Determine whether the shared-secret API needs a dedicated non-`Copy` wrapper with an explicit zeroization-on-drop policy and a narrowly scoped KDF handoff. Review whether the KDF itself creates copies and how its input is handled.
+4. Document application responsibilities for key storage, rotation, process memory, crash dumps, and logging.
+5. Do not claim that a newtype alone makes the API production-safe.
 
 ## Serialization and errors
 
