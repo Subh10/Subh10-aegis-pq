@@ -18,22 +18,47 @@ The CLI is intended to produce evidence about recognized Cargo package declarati
 
 ## Current benchmark evidence
 
-The committed manifest contains 60 complete source files across 15 upstream repositories, each pinned to an immutable commit. The latest measured run is:
+### Pinned upstream source corpus
 
-- 47 true positives
+The committed manifest contains 60 complete source files across 15 upstream repositories, each pinned to an immutable commit. The latest PR validation run is:
+
+- 46 true positives
 - 0 false positives
 - 0 false negatives
 - Precision and recall: 1.00 within this manually labelled corpus
 - Specificity: not measured; no true-negative universe is defined
 
+The count changed from the earlier 47-positive report after review found that one expected `rsa` reference was present only in a documentation comment, which the scanner intentionally excludes. The ground-truth label was corrected; scanner behavior was not changed to satisfy the benchmark.
+
 Reproduction and full per-file output:
 
-- [60-file benchmark workflow run](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47540127279)
-- [Machine-readable result summary](../benchmarks/source-scanner/results/2026-12-05-60-file-summary.json)
-- [Full benchmark artifact](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47540127279/artifacts/15941207196)
+- [PR #14 source benchmark workflow run](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48069322371)
+- [Current benchmark artifact](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48069322371/artifacts/16171382038)
 - [Pinned corpus manifest](../benchmarks/source-scanner/manifest.json)
 
 These are regression measurements on a deliberately selected sample, not estimates of ecosystem-wide accuracy. Labels were manually reviewed for this project and have not been independently audited.
+
+### Synthetic positive and negative controls
+
+The same PR workflow runs 14 positive and 16 negative synthetic Rust snippets through the built Discover CLI. The observed result was:
+
+| Metric | Result |
+|---|---:|
+| True positives | 14 |
+| False positives | 0 |
+| False negatives | 0 |
+| True negatives | 16 |
+| Precision | 1.00 |
+| Recall | 1.00 |
+| Specificity | 1.00 |
+
+The specificity denominator is only the 16 explicitly listed synthetic negative snippets. These controls exercise the supported crate-root identifiers and selected lexical traps such as comments, nested block comments, ordinary/raw/byte strings, lookalike identifiers, nested module paths, doc attributes, and unrelated Rust code. They are deterministic regression fixtures, not a representative sample of Rust projects and not an estimate of real-world specificity.
+
+The two JSON results are uploaded together in the [PR #14 benchmark artifact](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48069322371/artifacts/16171382038). The [PR #14 validation run](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48069322371) completed successfully, including the synthetic controls and upstream corpus.
+
+### Interpretation limits
+
+Neither benchmark establishes semantic name resolution, call reachability, runtime cryptographic use, cryptographic correctness, quantum safety, or project security. The source scanner remains a lexical evidence collector. Absence of a finding is not proof that a project contains no cryptography.
 
 ## Known limitations to examine
 
