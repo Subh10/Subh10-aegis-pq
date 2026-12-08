@@ -5,8 +5,7 @@
 
 use std::fmt;
 
-use hkdf::Hkdf;
-use sha2::Sha256;
+use aws_lc_rs::hkdf::{Salt, HKDF_SHA256};
 use zeroize::Zeroizing;
 
 use crate::ml_kem::MlKem768SharedSecret;
@@ -81,9 +80,15 @@ pub fn derive_key(
     info.extend_from_slice(context);
 
     shared_secret.with_bytes(|ikm| {
-        let hkdf = Hkdf::<Sha256>::new(Some(salt), ikm);
+        // Use only the normal extract-and-expand path. Do not construct a PRK
+        // from caller-supplied bytes or clone the PRK.
+        let salt = Salt::new(HKDF_SHA256, salt);
+        let prk = salt.extract(ikm);
+        let okm = prk
+            .expand(&[info.as_slice()], HKDF_SHA256)
+            .map_err(|_| MlKemKdfError::ExpandFailed)?;
         let mut output = Zeroizing::new([0_u8; 32]);
-        hkdf.expand(&info, &mut output[..])
+        okm.fill(&mut output[..])
             .map_err(|_| MlKemKdfError::ExpandFailed)?;
         Ok(MlKem768DerivedKey(output))
     })
@@ -145,14 +150,19 @@ mod tests {
         let ikm = [0x0b; 22];
         let salt: Vec<u8> = (0x00..=0x0c).collect();
         let info: Vec<u8> = (0xf0..=0xf9).collect();
-        let hkdf = Hkdf::<Sha256>::new(Some(&salt), &ikm);
-        let mut okm = [0_u8; 42];
-        hkdf.expand(&info, &mut okm)
-            .expect("RFC 5869 output length");
+        struct Output42;
+        impl aws_lc_rs::hkdf::KeyType for Output42 {
+            fn len(&self) -> usize { 42 }
+        }
+        let salt = Salt::new(HKDF_SHA256, &salt);
+        let prk = salt.extract(&ikm);
+        let okm = prk.expand(&[&info], Output42).expect("RFC 5869 output length");
+        let mut output = [0_u8; 42];
+        okm.fill(&mut output).expect("RFC 5869 output length");
 
         let expected =
             "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865";
-        let actual: String = okm.iter().map(|byte| format!("{byte:02x}")).collect();
+        let actual: String = output.iter().map(|byte| format!("{byte:02x}")).collect();
         assert_eq!(actual, expected);
     }
 }
