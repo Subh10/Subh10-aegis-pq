@@ -21,9 +21,13 @@ The default transport security layer for network API traffic remains a maintaine
 
 The current AEGIS-PQ ML-KEM → HKDF → AES-256-GCM-SIV primitives are not a replacement for TLS. They do not currently provide an authenticated handshake, certificate validation, peer identity, downgrade protection, forward secrecy guarantees, or a complete key schedule.
 
-Before any application-layer envelope is implemented, the project must establish a concrete requirement that TLS does not satisfy—for example, confidentiality across an untrusted intermediary that terminates transport TLS. If no such requirement exists, prefer TLS 1.3 and do not add a custom cryptographic envelope.
+**Selected design objective:** protect request and response plaintext end to end between the API client and the destination application service, including when gateways, reverse proxies, load balancers, service meshes, or infrastructure providers terminate or inspect their own TLS connections. Those intermediaries may route traffic and see explicitly permitted metadata, but must not be trusted with the protected application payload.
+
+TLS 1.3 remains mandatory as the transport-security baseline; application-layer protection supplements it rather than replacing it. This objective is specifically intended to protect payload confidentiality and integrity across TLS-terminating intermediaries. It does not hide traffic metadata, eliminate endpoint compromise, or replace application authorization. Before implementation, the project must validate that the deployment really requires this boundary and determine which gateway functions (such as WAF inspection) are incompatible with opaque payloads.
 
 ## 3. Security goals and trust boundaries
+
+For the initial profile, the API client and the destination application service are the plaintext endpoints. Intermediaries between them are untrusted for payload confidentiality, even if they are operationally trusted to route requests. The client and service must authenticate the intended destination and bind the protected message to that service identity; ML-KEM public-key possession alone is not authentication.
 
 The application threat model must identify which components can read or modify plaintext:
 
@@ -114,8 +118,9 @@ Do not implement an API-specific protocol until the project has:
 
 The following remain unresolved and must not be guessed in code:
 
-- Is application-layer encryption required, or is hybrid post-quantum TLS sufficient?
-- Which intermediaries are outside the trust boundary?
+- Which exact gateways and infrastructure components are outside the plaintext trust boundary?
+- Which routing, rate-limiting, WAF, observability, and policy functions must operate on visible metadata versus protected payload?
+- Does the selected key-authentication and transport deployment provide the intended post-quantum security properties?
 - Is client authentication required, and which established identity system provides it?
 - Is the API synchronous request/response only, or does it require streaming?
 - How are KEM public keys authenticated and rotated?
@@ -127,4 +132,4 @@ The following remain unresolved and must not be guessed in code:
 
 The existing feature-gated ML-KEM-768, HKDF-SHA-256, and AES-256-GCM-SIV code remains a set of experimental primitives. It is not a secure API protocol and should not be exposed as one. CI, selected test vectors, and interoperability checks do not establish FIPS validation, certification, side-channel resistance, independent audit, or production readiness.
 
-**Recommended next step:** obtain answers to the deployment-boundary and TLS-sufficiency questions before designing a handshake or wire format. If TLS already meets the requirement, stop at the primitive/library level rather than creating a new protocol.
+**Recommended next step:** validate this endpoint-to-endpoint trust boundary against a concrete API deployment diagram, then specify authenticated key distribution, peer identity, transcript binding, directional key derivation, request/response framing, and replay/idempotency semantics. Do not implement a handshake or wire format until those decisions receive independent protocol review.
