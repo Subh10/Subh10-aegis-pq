@@ -16,7 +16,8 @@ pub mod classification_registry;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Describes the implementation status of the core crate.
-pub const IMPLEMENTATION_STATUS: &str = "inventory-first; opt-in ML-KEM integration under evaluation";
+pub const IMPLEMENTATION_STATUS: &str =
+    "inventory-first; opt-in ML-KEM integration under evaluation";
 
 /// Feature-gated ML-KEM-768 API backed by RustCrypto.
 ///
