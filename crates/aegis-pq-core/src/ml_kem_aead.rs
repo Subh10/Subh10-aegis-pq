@@ -9,7 +9,7 @@ use std::fmt;
 
 use aes_gcm_siv::{
     Aes256GcmSiv, Nonce,
-    aead::{Aead, KeyInit, Payload, rand_core::OsRng, rand_core::RngCore},
+    aead::{Aead, Generate, KeyInit, Payload},
 };
 use zeroize::Zeroizing;
 
@@ -99,9 +99,8 @@ pub fn seal(
     associated_data: &[u8],
     plaintext: &[u8],
 ) -> Result<MlKemAeadCiphertext, MlKemAeadError> {
-    let mut nonce_bytes = [0_u8; NONCE_LENGTH];
-    OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce: Nonce = nonce_bytes.into();
+    let nonce = Nonce::generate();
+    let nonce_bytes: [u8; NONCE_LENGTH] = nonce.into();
 
     let mut aad = Vec::with_capacity(DOMAIN_SEPARATOR.len() + associated_data.len());
     aad.extend_from_slice(DOMAIN_SEPARATOR);
