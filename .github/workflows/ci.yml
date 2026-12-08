@@ -142,6 +142,10 @@ jobs:
                   for item in source_findings)
               assert not any(item["package"] == "rsa" for item in source_findings)
               print("Validated lockfile graph and comment/string-aware source-reference evidence")
+      - name: Lint ML-KEM HKDF integration feature
+        run: cargo clippy --workspace --all-targets --features aegis-pq-core/ml-kem-kdf -- -D warnings
+      - name: Test ML-KEM HKDF integration feature
+        run: cargo test --workspace --features aegis-pq-core/ml-kem-kdf
       - name: Test ML-KEM evaluation feature
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
       - name: Test NIST ML-KEM vector suite
@@ -158,6 +162,8 @@ jobs:
           toolchain: 1.87.0
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+      - name: Test ML-KEM HKDF integration feature on MSRV
+        run: cargo test --workspace --features aegis-pq-core/ml-kem-kdf
       - name: Test ML-KEM evaluation feature on MSRV
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
       - name: Test NIST ML-KEM vector suite on MSRV
