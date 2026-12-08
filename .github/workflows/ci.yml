@@ -146,6 +146,10 @@ jobs:
         run: cargo clippy --workspace --all-targets --features aegis-pq-core/ml-kem-kdf -- -D warnings
       - name: Test ML-KEM HKDF integration feature
         run: cargo test --workspace --features aegis-pq-core/ml-kem-kdf
+      - name: Lint AES-GCM-SIV backend probe
+        run: cargo clippy --workspace --all-targets --features aegis-pq-core/ml-kem-aead -- -D warnings
+      - name: Test AES-GCM-SIV backend probe
+        run: cargo test --workspace --features aegis-pq-core/ml-kem-aead
       - name: Test ML-KEM evaluation feature
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
       - name: Test NIST ML-KEM vector suite
@@ -164,6 +168,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Test ML-KEM HKDF integration feature on MSRV
         run: cargo test --workspace --features aegis-pq-core/ml-kem-kdf
+      - name: Test AES-GCM-SIV backend probe on MSRV
+        run: cargo test --workspace --features aegis-pq-core/ml-kem-aead
       - name: Test ML-KEM evaluation feature on MSRV
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
       - name: Test NIST ML-KEM vector suite on MSRV
