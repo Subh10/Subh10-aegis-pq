@@ -45,3 +45,10 @@ pub mod source;
 /// it does not provide application-data encryption or protocol authentication.
 #[cfg(feature = "ml-kem-kdf")]
 pub mod ml_kem_kdf;
+
+/// Minimal feature-gated AES-256-GCM-SIV backend compatibility probe.
+///
+/// This private module exists only to verify the pinned dependency graph and
+/// zeroization feature unification before the public AEAD API is designed.
+#[cfg(feature = "ml-kem-aead")]
+mod aead_backend_probe;
