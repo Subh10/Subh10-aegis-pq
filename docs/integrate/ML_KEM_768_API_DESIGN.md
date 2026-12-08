@@ -27,11 +27,11 @@ Provide a deliberately scoped ML-KEM-768 library boundary without implying produ
 
 ## Secret handling review requirements
 
-1. The pinned crate documents a `zeroize` feature for cryptographic secrets. The `SharedKey` alias resolves to a 32-byte `hybrid_array::Array`; its documented `Zeroize` implementation is feature-gated, but it also implements `Copy`. Therefore, zeroization of one value does not establish erasure of all copies or temporaries.
-2. Inspect the exact 0.3.4 source for decapsulation-key internals and drop behavior before making a stronger private-key erasure claim. The feature flag alone is not sufficient evidence for all copies, compiler temporaries, or application-held representations.
-3. Determine whether the shared-secret API needs a dedicated non-`Copy` wrapper with an explicit zeroization-on-drop policy and a narrowly scoped KDF handoff. Review whether the KDF itself creates copies and how its input is handled.
+1. The pinned crate's 0.3.4 source has a feature-gated `Drop` implementation for `DecapsulationKey` that zeroizes the PKE decryption key, seed material when present, and implicit-rejection value. The backend type also derives `Clone`; the AEGIS-PQ private-key wrapper intentionally does not expose that trait. Copies made inside the backend or before wrapping remain outside this wrapper guarantee.
+2. `SharedKey` is a 32-byte `hybrid_array::Array` that implements both `Zeroize` and `Copy`. A copied value can outlive zeroization of another instance. AEGIS-PQ should wrap it in a zeroizing, non-`Copy`/non-`Clone` type and offer only scoped borrowing; callers could still deliberately copy borrowed bytes.
+3. Any future KDF integration must be reviewed for its own input handling and intermediate copies. Prefer an API that consumes the shared-secret wrapper and minimizes copies.
 4. Document application responsibilities for key storage, rotation, process memory, crash dumps, and logging.
-5. Do not claim that a newtype alone makes the API production-safe.
+5. Do not claim that wrappers or zeroization eliminate all memory-remanence risks or make the API production-safe.
 
 ## Serialization and errors
 
