@@ -139,3 +139,21 @@ The 60-file run passed with **47 true positives, 0 false positives, and 0 false 
 - Full per-file CI artifact: [benchmark artifact 15941207196](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/47540127279/artifacts/15941207196)
 
 These metrics apply only to the 60 explicitly reviewed complete source files across 15 pinned repositories. They are not an estimate of ecosystem-wide accuracy, runtime use, cryptographic correctness, or security.
+
+## Synthetic negative-control benchmark
+
+The CI workflow also runs `negative_controls.py` against a separately labelled set of
+synthetic Rust source snippets. Positive controls exercise each currently supported
+crate-root identifier. Negative controls place lookalike names in line/block/doc
+comments, ordinary/raw/byte strings, identifiers, unknown crate names, and nested
+module paths, plus unrelated Rust code.
+
+The runner reports a binary per-fixture confusion matrix (TP/FP/FN/TN), precision,
+recall, and specificity, and separately fails on package-label mismatches. The
+specificity denominator is the explicit synthetic negative-control set only. These
+results are regression evidence for the listed lexical cases—not an estimate of
+real-world or ecosystem-wide specificity, and not evidence of semantic or runtime
+cryptographic use.
+
+The synthetic result is uploaded alongside the existing audited-upstream-file
+benchmark artifact as `source-scanner-negative-controls.json`.
