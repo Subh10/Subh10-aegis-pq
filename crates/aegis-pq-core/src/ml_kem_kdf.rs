@@ -92,8 +92,9 @@ pub fn derive_key(
         // from caller-supplied bytes or clone the PRK.
         let salt = Salt::new(HKDF_SHA256, salt);
         let prk = salt.extract(ikm);
+        let info_slices = [info.as_slice()];
         let okm = prk
-            .expand(&[info.as_slice()], HKDF_SHA256)
+            .expand(&info_slices, HKDF_SHA256)
             .map_err(|_| MlKemKdfError::ExpandFailed)?;
         let mut output = Zeroizing::new([0_u8; 32]);
         okm.fill(&mut output[..])
