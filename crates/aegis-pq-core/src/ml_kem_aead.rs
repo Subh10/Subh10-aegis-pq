@@ -166,6 +166,12 @@ mod tests {
         ml_kem_kdf::derive_key,
     };
 
+    fn test_key() -> MlKem768DerivedKey {
+        let (_private_key, public_key) = generate_keypair();
+        let (_kem_ciphertext, shared_secret) = encapsulate(&public_key);
+        derive_key(&shared_secret, b"test salt", b"test/aead/v1").expect("derive test key")
+    }
+
     #[test]
     fn ml_kem_hkdf_aead_round_trip() {
         let (private_key, public_key) = generate_keypair();
@@ -191,10 +197,7 @@ mod tests {
 
     #[test]
     fn tampered_ciphertext_and_associated_data_are_rejected() {
-        let (_private_key, public_key) = generate_keypair();
-        let (_kem_ciphertext, shared_secret) = encapsulate(&public_key);
-        let key = derive_key(&shared_secret, b"salt", b"test/application/v1").expect("derive key");
-
+        let key = test_key();
         let sealed = seal(&key, b"header/v1", b"secret payload").expect("seal");
         assert!(matches!(
             open(&key, b"header/v2", &sealed),
@@ -211,11 +214,30 @@ mod tests {
     }
 
     #[test]
-    fn ciphertext_round_trip_through_public_parts() {
-        let (_private_key, public_key) = generate_keypair();
-        let (_kem_ciphertext, shared_secret) = encapsulate(&public_key);
-        let key = derive_key(&shared_secret, b"salt", b"test/transport/v1").expect("derive key");
+    fn tampered_nonce_is_rejected() {
+        let key = test_key();
+        let sealed = seal(&key, b"header", b"payload").expect("seal");
+        let (mut nonce, bytes) = sealed.into_parts();
+        nonce[0] ^= 1;
+        let tampered = MlKemAeadCiphertext::from_parts(nonce, bytes);
 
+        assert!(matches!(
+            open(&key, b"header", &tampered),
+            Err(MlKemAeadError::AuthenticationFailed)
+        ));
+    }
+
+    #[test]
+    fn empty_plaintext_round_trips() {
+        let key = test_key();
+        let sealed = seal(&key, b"empty-message", b"").expect("seal empty message");
+        let opened = open(&key, b"empty-message", &sealed).expect("open empty message");
+        assert!(opened.with_bytes(|bytes| bytes.is_empty()));
+    }
+
+    #[test]
+    fn ciphertext_round_trip_through_public_parts() {
+        let key = test_key();
         let sealed = seal(&key, b"metadata", b"payload").expect("seal");
         let (nonce, bytes) = sealed.into_parts();
         let received = MlKemAeadCiphertext::from_parts(nonce, bytes);
