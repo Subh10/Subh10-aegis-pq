@@ -111,10 +111,19 @@ pub fn seal(
         let cipher = Aes256GcmSiv::new_from_slice(key_bytes)
             .expect("AES-256-GCM-SIV accepts exactly 32 key bytes");
         let ciphertext = cipher
-            .encrypt(&nonce, Payload { msg: plaintext, aad: &aad })
+            .encrypt(
+                &nonce,
+                Payload {
+                    msg: plaintext,
+                    aad: &aad,
+                },
+            )
             .map_err(|_| MlKemAeadError::EncryptionFailed)?;
 
-        Ok(MlKemAeadCiphertext { nonce: nonce_bytes, ciphertext })
+        Ok(MlKemAeadCiphertext {
+            nonce: nonce_bytes,
+            ciphertext,
+        })
     })
 }
 
@@ -137,7 +146,13 @@ pub fn open(
         let cipher = Aes256GcmSiv::new_from_slice(key_bytes)
             .expect("AES-256-GCM-SIV accepts exactly 32 key bytes");
         let plaintext = cipher
-            .decrypt(&nonce, Payload { msg: &ciphertext.ciphertext, aad: &aad })
+            .decrypt(
+                &nonce,
+                Payload {
+                    msg: &ciphertext.ciphertext,
+                    aad: &aad,
+                },
+            )
             .map_err(|_| MlKemAeadError::AuthenticationFailed)?;
 
         Ok(MlKemAeadPlaintext(Zeroizing::new(plaintext)))
@@ -157,10 +172,18 @@ mod tests {
         let (private_key, public_key) = generate_keypair();
         let (kem_ciphertext, sender_secret) = encapsulate(&public_key);
         let receiver_secret = decapsulate(&private_key, &kem_ciphertext);
-        let sender_key = derive_key(&sender_secret, b"AEGIS-PQ test salt", b"test/application/v1")
-            .expect("derive sender key");
-        let receiver_key = derive_key(&receiver_secret, b"AEGIS-PQ test salt", b"test/application/v1")
-            .expect("derive receiver key");
+        let sender_key = derive_key(
+            &sender_secret,
+            b"AEGIS-PQ test salt",
+            b"test/application/v1",
+        )
+        .expect("derive sender key");
+        let receiver_key = derive_key(
+            &receiver_secret,
+            b"AEGIS-PQ test salt",
+            b"test/application/v1",
+        )
+        .expect("derive receiver key");
 
         let sealed = seal(&sender_key, b"header/v1", b"authenticated payload").expect("seal");
         let opened = open(&receiver_key, b"header/v1", &sealed).expect("open");
@@ -174,12 +197,18 @@ mod tests {
         let key = derive_key(&shared_secret, b"salt", b"test/application/v1").expect("derive key");
 
         let sealed = seal(&key, b"header/v1", b"secret payload").expect("seal");
-        assert!(matches!(open(&key, b"header/v2", &sealed), Err(MlKemAeadError::AuthenticationFailed)));
+        assert!(matches!(
+            open(&key, b"header/v2", &sealed),
+            Err(MlKemAeadError::AuthenticationFailed)
+        ));
 
         let (nonce, mut bytes) = sealed.into_parts();
         bytes[0] ^= 1;
         let tampered = MlKemAeadCiphertext::from_parts(nonce, bytes);
-        assert!(matches!(open(&key, b"header/v1", &tampered), Err(MlKemAeadError::AuthenticationFailed)));
+        assert!(matches!(
+            open(&key, b"header/v1", &tampered),
+            Err(MlKemAeadError::AuthenticationFailed)
+        ));
     }
 
     #[test]
