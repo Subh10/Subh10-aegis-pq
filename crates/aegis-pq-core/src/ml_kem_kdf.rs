@@ -13,6 +13,8 @@ use crate::ml_kem::MlKem768SharedSecret;
 const DOMAIN_SEPARATOR: &[u8] = b"AEGIS-PQ/ML-KEM-768/HKDF-SHA-256/v1\0";
 /// Maximum caller-supplied protocol context accepted by this API.
 pub const MAX_CONTEXT_LENGTH: usize = 1024;
+/// Maximum caller-supplied HKDF salt accepted by this API.
+pub const MAX_SALT_LENGTH: usize = 1024;
 
 /// Errors returned by the bounded ML-KEM-768 HKDF interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +23,8 @@ pub enum MlKemKdfError {
     EmptyContext,
     /// The caller-supplied context exceeds the documented bound.
     ContextTooLong,
+    /// The caller-supplied salt exceeds the documented bound.
+    SaltTooLong,
     /// HKDF rejected the output length (not expected for a 32-byte output).
     ExpandFailed,
 }
@@ -30,6 +34,7 @@ impl fmt::Display for MlKemKdfError {
         match self {
             Self::EmptyContext => f.write_str("protocol context must not be empty"),
             Self::ContextTooLong => f.write_str("protocol context exceeds 1024 bytes"),
+            Self::SaltTooLong => f.write_str("HKDF salt exceeds 1024 bytes"),
             Self::ExpandFailed => f.write_str("HKDF-SHA-256 expansion failed"),
         }
     }
@@ -73,6 +78,9 @@ pub fn derive_key(
     }
     if context.len() > MAX_CONTEXT_LENGTH {
         return Err(MlKemKdfError::ContextTooLong);
+    }
+    if salt_bytes.len() > MAX_SALT_LENGTH {
+        return Err(MlKemKdfError::SaltTooLong);
     }
 
     let mut info = Vec::with_capacity(DOMAIN_SEPARATOR.len() + context.len());
@@ -140,6 +148,11 @@ mod tests {
         assert!(matches!(
             derive_key(&shared_secret, b"salt", &oversized),
             Err(MlKemKdfError::ContextTooLong)
+        ));
+        let oversized_salt = vec![b's'; MAX_SALT_LENGTH + 1];
+        assert!(matches!(
+            derive_key(&shared_secret, &oversized_salt, b"protocol/v1"),
+            Err(MlKemKdfError::SaltTooLong)
         ));
     }
 
