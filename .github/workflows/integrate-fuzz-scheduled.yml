@@ -16,7 +16,7 @@ jobs:
   scheduled-fuzz:
     name: Extended fuzz campaigns (5 minutes per target)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-12-08
     steps:
@@ -40,6 +40,9 @@ jobs:
       - name: Extended AEAD open campaign
         working-directory: fuzz
         run: cargo fuzz run aead_open -- -max_total_time=300 -max_len=4096
+      - name: Extended authenticated AEAD round-trip campaign
+        working-directory: fuzz
+        run: cargo fuzz run aead_roundtrip -- -max_total_time=300 -max_len=4096
       - name: Extended HKDF bounds campaign
         working-directory: fuzz
         run: cargo fuzz run hkdf_inputs -- -max_total_time=300 -max_len=4096

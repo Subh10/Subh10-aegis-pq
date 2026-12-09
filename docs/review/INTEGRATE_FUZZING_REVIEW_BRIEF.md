@@ -18,6 +18,7 @@ The review set is stacked on the Integrate work:
 Relevant implementation files:
 
 - `fuzz/fuzz_targets/aead_open.rs`
+- `fuzz/fuzz_targets/aead_roundtrip.rs`
 - `fuzz/fuzz_targets/hkdf_inputs.rs`
 - `fuzz/fuzz_targets/ml_kem_decapsulate.rs`
 - `fuzz/src/lib.rs`
@@ -32,10 +33,11 @@ Relevant implementation files:
 
 1. Do the harnesses actually reach the intended public API paths, and are their input transformations appropriate?
 2. Does `aead_open` exercise useful nonce, AAD, ciphertext, truncation, and authentication-failure cases? Are there blind spots in how the input is partitioned?
-3. Does `hkdf_inputs` meaningfully exercise empty, boundary, and over-limit salt/context cases, and are its assertions sound?
-4. Does `ml_kem_decapsulate` correctly exercise fixed-length ML-KEM-768 ciphertext contents and implicit rejection? What additional tests would be valuable?
-5. Are per-iteration key generation and encapsulation appropriate for these campaigns, or do they materially limit useful mutation throughput?
-6. Are there missing parser, serialization, framing, stateful, concurrency, or cross-session targets that should be added later? These are not claimed to be covered today.
+3. Does `aead_roundtrip` correctly reach the authenticated-success path and assert exact plaintext recovery, and are there worthwhile edge cases it misses?
+4. Does `hkdf_inputs` meaningfully exercise empty, boundary, and over-limit salt/context cases, and are its assertions sound?
+5. Does `ml_kem_decapsulate` correctly exercise fixed-length ML-KEM-768 ciphertext contents and implicit rejection? What additional tests would be valuable?
+6. Are per-iteration key generation and encapsulation appropriate for these campaigns, or do they materially limit useful mutation throughput?
+7. Are there missing parser, serialization, framing, stateful, concurrency, or cross-session targets that should be added later? These are not claimed to be covered today.
 
 ### Workflow and operational safety
 
@@ -60,11 +62,12 @@ cargo test --manifest-path fuzz/Cargo.toml --lib
 cd fuzz
 cargo fuzz build
 cargo fuzz run aead_open -- -max_total_time=60 -max_len=4096
+cargo fuzz run aead_roundtrip -- -max_total_time=60 -max_len=4096
 cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096
 cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088
 ```
 
-The scheduled workflow runs for up to five minutes per target. AEAD and HKDF campaigns use a 4 KiB maximum input; the fixed-size ML-KEM decapsulation campaign uses a 1,088-byte maximum input. The workflow has a 25-minute job timeout, weekly schedule, and manual dispatch once the workflow exists on the repository's default branch. It pins Rust to `nightly-2026-12-08` and cargo-fuzz to `0.13.2`, and records tool versions in the run log. The fuzz package has no committed Cargo.lock yet, so transitive dependency resolution is not fully locked.
+The scheduled workflow runs for up to five minutes per target across four targets. AEAD and HKDF campaigns use a 4 KiB maximum input; the fixed-size ML-KEM decapsulation campaign uses a 1,088-byte maximum input. The workflow has a 25-minute job timeout, weekly schedule, and manual dispatch once the workflow exists on the repository's default branch. It pins Rust to `nightly-2026-12-08` and cargo-fuzz to `0.13.2`, and records tool versions in the run log. The fuzz package has no committed Cargo.lock yet, so transitive dependency resolution is not fully locked.
 
 ## Current limitations — please preserve these distinctions
 
