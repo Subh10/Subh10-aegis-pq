@@ -1,23 +1,15 @@
 #![no_main]
 
 use aegis_pq_core::ml_kem::{decapsulate, generate_keypair, MlKem768Ciphertext};
+use aegis_pq_core_fuzz::normalize_ml_kem_ciphertext;
 use libfuzzer_sys::fuzz_target;
 
-// FIPS 203 ML-KEM-768 encapsulation ciphertext size.
-const CIPHERTEXT_LEN: usize = 1088;
-
 fuzz_target!(|data: &[u8]| {
-    // The public typed API accepts exactly CIPHERTEXT_LEN bytes. Reject
-    // oversized fuzzer inputs instead of silently discarding their suffix.
-    if data.len() > CIPHERTEXT_LEN {
+    // The public typed API accepts exactly 1,088 bytes. Short inputs are
+    // zero-padded; oversized inputs are rejected rather than truncated.
+    let Some(encoded) = normalize_ml_kem_ciphertext(data) else {
         return;
-    }
-
-    // Short inputs are zero-padded to construct the exact-size ciphertext.
-    // This exercises ciphertext contents and implicit rejection, not a
-    // variable-length wire parser or framing layer.
-    let mut encoded = [0_u8; CIPHERTEXT_LEN];
-    encoded[..data.len()].copy_from_slice(data);
+    };
     let ciphertext: MlKem768Ciphertext = encoded
         .as_slice()
         .try_into()
