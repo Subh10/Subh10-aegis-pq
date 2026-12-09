@@ -92,7 +92,7 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/hpke-pq-reference" rev-parse HEAD:reference-implementation/Cargo.lock)" = "fa84a3f671674cd5ef1099b669c53755620ae245"
 
           grep -F 'ml-kem = "0.3.0-pre.1"' "$RUNNER_TEMP/hpke-pq-reference/reference-implementation/Cargo.toml"
-          grep -F 'e76e1939fb5bec71d3d6c206de20ca2c008f1f80' "$RUNNER_TEMP/"$RUNNER_TEMP/hpke-pq-reference/reference-implementation/Cargo.lock""
+          grep -F 'e76e1939fb5bec71d3d6c206de20ca2c008f1f80' "$RUNNER_TEMP/hpke-pq-reference/reference-implementation/Cargo.lock"
           echo "Pinned reference commit, vector file, lockfile, ML-KEM version, and hybrid-KEM revision verified."
 
       - name: Run reference verifier against the complete pinned vector file
@@ -108,7 +108,7 @@ jobs:
       - name: Record reference dependency graph
         run: |
           cargo tree --locked \
-            --manifest-path hpke-pq-reference/reference-implementation/Cargo.toml \
+            --manifest-path "$RUNNER_TEMP/hpke-pq-reference/reference-implementation/Cargo.toml" \
             -e features > hpke-reference-cargo-tree.txt
 
       - name: Upload reference verification evidence
@@ -120,6 +120,6 @@ jobs:
             hpke-reference-verification.txt
             hpke-reference-cargo-tree.txt
             hpke-pq-test-vectors.json
-            hpke-pq-reference/reference-implementation/Cargo.lock
+            $RUNNER_TEMP/hpke-pq-reference/reference-implementation/Cargo.lock
           if-no-files-found: warn
           retention-days: 14
