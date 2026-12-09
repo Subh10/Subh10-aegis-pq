@@ -30,6 +30,17 @@ jobs:
         with:
           toolchain: stable
 
+      - name: Fetch and verify pinned HPKE-PQ vector source
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://raw.githubusercontent.com/hpkewg/hpke-pq/6433c8fce0b8b749dfc86c1095081a88698ccfab/test-vectors.json"
+          curl --fail --location --silent --show-error "$url" -o hpke-pq-test-vectors.json
+          test "$(wc -c < hpke-pq-test-vectors.json | tr -d ' ')" = "122735"
+          actual="$(git hash-object hpke-pq-test-vectors.json)"
+          test "$actual" = "f63ea7c7e88fb6fc3742d46b2453371ef9661c61"
+          echo "Pinned HPKE-PQ vector file identity verified: $actual"
+
       - name: Generate experiment lockfile
         working-directory: experiments/hpke-interop-smoke
         run: cargo generate-lockfile
@@ -40,7 +51,7 @@ jobs:
       - name: Record resolved dependency graph
         run: cargo tree --manifest-path experiments/hpke-interop-smoke/Cargo.toml --locked -e features > hpke-interop-cargo-tree.txt
 
-      - name: Upload generated lockfile and dependency graph
+      - name: Upload generated lockfile, dependency graph, and pinned vectors
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -48,5 +59,6 @@ jobs:
           path: |
             experiments/hpke-interop-smoke/Cargo.lock
             hpke-interop-cargo-tree.txt
+            hpke-pq-test-vectors.json
           if-no-files-found: warn
           retention-days: 14
