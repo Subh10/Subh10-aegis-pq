@@ -1,6 +1,6 @@
 # AEGIS-PQ experimental HPKE smoke harness
 
-<font color="red">Experimental only — not a protocol implementation.</font>
+**Experimental only — not a protocol implementation.**
 
 This standalone Rust crate is deliberately outside the root Cargo workspace. It does not alter AEGIS-PQ's production/default dependency graph, public APIs, or wire behavior.
 
