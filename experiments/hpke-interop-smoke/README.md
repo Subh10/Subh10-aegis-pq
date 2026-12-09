@@ -12,6 +12,7 @@ The harness pins RustCrypto `hpke = 0.15.2` and matches `ml-kem = 0.3.4`. It inc
 - Pure ML-KEM-1024 / HKDF-SHA-384 / AES-256-GCM (vector index 2).
 - ML-KEM-768 + P-256 / HKDF-SHA-256 / AES-128-GCM (vector index 3).
 - Base-mode round trips and altered-AAD rejection.
+- Additional candidate smoke tests for X-Wing / HKDF-SHA-256 / ChaCha20-Poly1305 and ML-KEM-1024 + P-384 / HKDF-SHA-384 / AES-256-GCM. These are round-trip smoke tests, not yet deterministic vector matches.
 
 Each of the three deterministic vector tests compares recipient key derivation, KEM shared secret, encapsulated key, ten ciphertexts, ten receiver-opened plaintexts, and five exporter outputs. The vector nonce field's 12-byte length is checked; nonce bytes, HPKE key, base nonce, and exporter secret are not independently compared.
 
