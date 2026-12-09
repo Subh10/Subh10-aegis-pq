@@ -22,6 +22,7 @@ The review set is stacked on the Integrate work:
 - PR #31 — deterministic seed corpus generator contract tests: https://github.com/Subh10/Subh10-aegis-pq/pull/31
 - PR #32 — per-input timeout, RSS, and job-time resource guards: https://github.com/Subh10/Subh10-aegis-pq/pull/32
 - PR #33 — generated fuzz dependency lockfile and `--locked` validation: https://github.com/Subh10/Subh10-aegis-pq/pull/33
+- PR #34 — per-run campaign metadata, seed SHA-256 inventory, and artifact preservation: https://github.com/Subh10/Subh10-aegis-pq/pull/34
 
 Relevant implementation files:
 
@@ -31,7 +32,9 @@ Relevant implementation files:
 - `fuzz/fuzz_targets/ml_kem_decapsulate.rs`
 - `fuzz/src/lib.rs`
 - `fuzz/scripts/seed_corpora.py`
+- `fuzz/scripts/write_campaign_manifest.py`
 - `fuzz/tests/test_seed_corpora.py`
+- `fuzz/tests/test_campaign_manifest.py`
 - `.github/workflows/integrate-fuzz.yml`
 - `.github/workflows/integrate-fuzz-scheduled.yml`
 - `fuzz/Cargo.toml`
@@ -59,7 +62,9 @@ Relevant implementation files:
 4. Do the deterministic seed corpora meaningfully cover useful boundaries, and are the per-target maximum lengths correct?
 5. Are the campaign durations and maximum input sizes sensible for CI cost and coverage?
 6. Are crash artifacts and corpora captured reliably on both success and failure?
-7. Should corpus persistence, seed corpora, sanitizer settings, or scheduled execution policy be changed?
+7. Does the campaign manifest capture sufficient run identity, tool versions, per-target bounds, and seed hashes to reproduce or compare a run?
+8. Is the artifact upload policy adequate on both successful and failed campaigns, and are the manifest contents appropriately free of secrets or sensitive payloads?
+9. Should corpus persistence, seed corpora, sanitizer settings, or scheduled execution policy be changed?
 
 ### Evidence and claims
 
