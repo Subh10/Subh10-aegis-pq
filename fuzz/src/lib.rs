@@ -75,7 +75,9 @@ mod tests {
         let input = aead_input((MAX_AAD + 1) as u16, MAX_AAD + 8, &[0xEE]);
         let (_, aad, ciphertext) = partition_aead_input(&input).unwrap();
         assert_eq!(aad.len(), MAX_AAD);
-        assert_eq!(ciphertext, [0xB6; 8].as_slice().iter().copied().chain([0xEE]).collect::<Vec<_>>());
+        let mut expected_ciphertext = vec![0xB6; 8];
+        expected_ciphertext.push(0xEE);
+        assert_eq!(ciphertext, expected_ciphertext);
     }
 
     #[test]
