@@ -58,10 +58,10 @@ cd fuzz
 cargo fuzz build
 cargo fuzz run aead_open -- -max_total_time=60 -max_len=4096
 cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096
-cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=4096
+cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088
 ```
 
-The scheduled workflow is configured for up to five minutes per target with a 4 KiB maximum input. Its schedule is weekly; manual dispatch is available once the workflow exists on the repository's default branch.
+The scheduled workflow runs for up to five minutes per target. AEAD and HKDF campaigns use a 4 KiB maximum input; the fixed-size ML-KEM decapsulation campaign uses a 1,088-byte maximum input. The workflow has a 25-minute job timeout, weekly schedule, and manual dispatch once the workflow exists on the repository's default branch.
 
 ## Current limitations — please preserve these distinctions
 
