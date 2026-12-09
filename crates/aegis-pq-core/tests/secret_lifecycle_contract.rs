@@ -33,6 +33,7 @@ fn secret_and_plaintext_bytes_are_available_through_scoped_borrows() {
 // memory after drop or prove erasure of compiler temporaries, registers,
 // backend copies, or caller-created copies.
 //
-// Deliberately no assertion is made about MlKem768PrivateKey destruction:
-// its storage/destruction behavior delegates to the pinned RustCrypto
-// DecapsulationKey768 backend and requires separate source-level review.
+// The pinned ml-kem 0.3.4 backend's feature-gated DecapsulationKey Drop
+// implementation was inspected and is documented in
+// docs/integrate/ML_KEM_PRIVATE_KEY_LIFECYCLE.md. This test still makes no
+// assertion about memory after drop or complete erasure.
