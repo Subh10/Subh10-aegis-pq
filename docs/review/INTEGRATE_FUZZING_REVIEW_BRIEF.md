@@ -14,6 +14,11 @@ The review set is stacked on the Integrate work:
 - PR #22 — ML-KEM decapsulation ciphertext-content fuzzing: https://github.com/Subh10/Subh10-aegis-pq/pull/22
 - PR #23 — scheduled extended fuzz campaigns: https://github.com/Subh10/Subh10-aegis-pq/pull/23
 - PR #25 — fuzz input partitioning and target-specific bounds: https://github.com/Subh10/Subh10-aegis-pq/pull/25
+- PR #26 — deterministic fuzz input contract tests: https://github.com/Subh10/Subh10-aegis-pq/pull/26
+- PR #27 — pinned Rust and cargo-fuzz toolchain: https://github.com/Subh10/Subh10-aegis-pq/pull/27
+- PR #28 — authenticated AEAD success-path fuzzing: https://github.com/Subh10/Subh10-aegis-pq/pull/28
+- PR #29 — immutable GitHub Action pins and checkout credential hardening: https://github.com/Subh10/Subh10-aegis-pq/pull/29
+- PR #30 — deterministic seed corpora and per-target input bounds: https://github.com/Subh10/Subh10-aegis-pq/pull/30
 
 Relevant implementation files:
 
@@ -22,6 +27,7 @@ Relevant implementation files:
 - `fuzz/fuzz_targets/hkdf_inputs.rs`
 - `fuzz/fuzz_targets/ml_kem_decapsulate.rs`
 - `fuzz/src/lib.rs`
+- `fuzz/scripts/seed_corpora.py`
 - `.github/workflows/integrate-fuzz.yml`
 - `.github/workflows/integrate-fuzz-scheduled.yml`
 - `fuzz/Cargo.toml`
@@ -32,20 +38,23 @@ Relevant implementation files:
 ### Harness correctness and coverage
 
 1. Do the harnesses actually reach the intended public API paths, and are their input transformations appropriate?
-2. Does `aead_open` exercise useful nonce, AAD, ciphertext, truncation, and authentication-failure cases? Are there blind spots in how the input is partitioned?
-3. Does `aead_roundtrip` correctly reach the authenticated-success path and assert exact plaintext recovery, and are there worthwhile edge cases it misses?
-4. Does `hkdf_inputs` meaningfully exercise empty, boundary, and over-limit salt/context cases, and are its assertions sound?
-5. Does `ml_kem_decapsulate` correctly exercise fixed-length ML-KEM-768 ciphertext contents and implicit rejection? What additional tests would be valuable?
-6. Are per-iteration key generation and encapsulation appropriate for these campaigns, or do they materially limit useful mutation throughput?
-7. Are there missing parser, serialization, framing, stateful, concurrency, or cross-session targets that should be added later? These are not claimed to be covered today.
+2. Are the deterministic input-layout tests sufficient, and do they correctly reflect the harness behavior and campaign maximums?
+3. Does `aead_open` exercise useful nonce, AAD, ciphertext, truncation, and authentication-failure cases? Are there blind spots in how the input is partitioned?
+4. Does `aead_roundtrip` correctly reach the authenticated-success path and assert exact plaintext recovery, and are there worthwhile edge cases it misses?
+5. Does `hkdf_inputs` meaningfully exercise empty, boundary, and over-limit salt/context cases, and are its assertions sound?
+6. Does `ml_kem_decapsulate` correctly exercise fixed-length ML-KEM-768 ciphertext contents and implicit rejection? What additional tests would be valuable?
+7. Are per-iteration key generation and encapsulation appropriate for these campaigns, or do they materially limit useful mutation throughput?
+8. Are there missing parser, serialization, framing, stateful, concurrency, or cross-session targets that should be added later? These are not claimed to be covered today.
 
 ### Workflow and operational safety
 
 1. Are the workflow triggers, permissions, concurrency behavior, timeouts, and artifact retention appropriate?
 2. Are nightly Rust and cargo-fuzz installed and invoked reproducibly?
-3. Are the campaign durations and maximum input sizes sensible for CI cost and coverage?
-4. Are crash artifacts and corpora captured reliably on both success and failure?
-5. Should corpus persistence, seed corpora, sanitizer settings, or scheduled execution policy be changed?
+3. Are the immutable Action commit pins appropriate and correctly sourced? Is disabling checkout credential persistence sufficient for these read-only jobs?
+4. Do the deterministic seed corpora meaningfully cover useful boundaries, and are the per-target maximum lengths correct?
+5. Are the campaign durations and maximum input sizes sensible for CI cost and coverage?
+6. Are crash artifacts and corpora captured reliably on both success and failure?
+7. Should corpus persistence, seed corpora, sanitizer settings, or scheduled execution policy be changed?
 
 ### Evidence and claims
 
@@ -60,14 +69,15 @@ With nightly Rust and cargo-fuzz installed:
 ```sh
 cargo test --manifest-path fuzz/Cargo.toml --lib
 cd fuzz
+python3 scripts/seed_corpora.py
 cargo fuzz build
-cargo fuzz run aead_open -- -max_total_time=60 -max_len=4096
-cargo fuzz run aead_roundtrip -- -max_total_time=60 -max_len=4096
+cargo fuzz run aead_open -- -max_total_time=60 -max_len=4126
+cargo fuzz run aead_roundtrip -- -max_total_time=60 -max_len=4126
 cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096
 cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088
 ```
 
-The scheduled workflow runs for up to five minutes per target across four targets. AEAD and HKDF campaigns use a 4 KiB maximum input; the fixed-size ML-KEM decapsulation campaign uses a 1,088-byte maximum input. The workflow has a 25-minute job timeout, weekly schedule, and manual dispatch once the workflow exists on the repository's default branch. It pins Rust to `nightly-2026-12-08` and cargo-fuzz to `0.13.2`, pins checkout, toolchain-install, and artifact-upload Actions to immutable commit SHAs, disables persisted checkout credentials, and records tool versions in the run log. The fuzz package has no committed Cargo.lock yet, so transitive dependency resolution is not fully locked.
+The scheduled workflow runs for up to five minutes per target across four targets. It generates deterministic seed corpora before each campaign and retains the resulting corpora and crash artifacts. AEAD campaigns use a 4,126-byte maximum input, HKDF uses 4,096 bytes, and fixed-size ML-KEM decapsulation uses 1,088 bytes. The workflow has a 30-minute job timeout, weekly schedule, and manual dispatch once the workflow exists on the repository's default branch. It pins Rust to `nightly-2026-12-08` and cargo-fuzz to `0.13.2`, pins checkout, toolchain-install, and artifact-upload Actions to immutable commit SHAs, disables persisted checkout credentials, and records tool versions in the run log. The fuzz package has no committed Cargo.lock yet, so transitive dependency resolution is not fully locked.
 
 ## Current limitations — please preserve these distinctions
 
