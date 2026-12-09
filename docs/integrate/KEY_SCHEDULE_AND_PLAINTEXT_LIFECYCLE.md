@@ -63,3 +63,15 @@ These findings support a narrow statement: the inspected pinned Rust dependency 
 They do **not** prove erasure of compiler temporaries, CPU registers, stack remnants, allocator copies, caller-created copies, crash dumps, swap, or every internal native-library temporary. They do not establish side-channel resistance, process-compromise protection, complete zeroization, or production readiness.
 
 Re-inspect these exact source versions and feature flags whenever any direct or transitive cryptographic dependency, enabled feature, or key-handling call path changes. Confirm the resolved dependency graph in CI (including transitive versions) as part of release review.
+
+## Error-path observations
+
+The current call paths were also checked for ordinary error returns:
+
+- KDF input bounds and the non-empty-context requirement are checked before the shared-secret borrow begins. If HKDF expansion or output filling returns an error, the local `Zeroizing<[u8; 32]>` output is dropped through its zeroizing wrapper.
+- The AES key length passed to `Aes256GcmSiv::new_from_slice` is always the fixed 32-byte derived-key array. The `expect` therefore relies on an invariant enforced by the type and does not depend on caller-controlled key length.
+- Encryption and decryption map backend errors to fixed public error variants rather than returning backend details.
+- In the pinned AES-GCM-SIV 0.12.1 implementation, failed tag verification re-encrypts the in-place plaintext buffer before returning an authentication error. The public `open` API returns no plaintext on that error path.
+- The AEAD cipher object is local to the scoped key-borrow closure and is dropped on either success or ordinary error return. AES and POLYVAL state cleanup remains dependent on the pinned crates and enabled feature flags described above.
+
+These observations cover source-visible ordinary error handling only. They do not establish behavior under process termination, panic/abort, power loss, memory corruption, or every allocation failure path. The public API does not promise that callers' own plaintext input buffers or copies are erased.
