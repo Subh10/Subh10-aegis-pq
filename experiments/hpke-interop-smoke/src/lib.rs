@@ -1,90 +1,199 @@
-//! Experimental HPKE library smoke tests.
+//! Experimental HPKE library smoke and pinned-vector tests.
 //!
-//! These tests exercise crate-level sender/receiver round trips only. They are
-//! NOT draft-05 conformance tests, published-vector tests, authentication tests,
-//! forward-secrecy tests, or approval of a wire protocol.
+//! The vector test is a narrow candidate compatibility probe, not proof of
+//! complete draft conformance, protocol security, or production readiness.
 
 use hpke::{
     aead::AesGcm128,
     kdf::HkdfSha256,
     kem::{Kem as KemTrait, MlKem768, MlKem768P256},
-    setup_receiver, setup_sender, OpModeR, OpModeS,
+    setup_receiver, setup_sender, setup_sender_with_rng, Deserializable, OpModeR, OpModeS,
+    Serializable,
 };
+use rand_core::{TryCryptoRng, TryRng};
+use serde::Deserialize;
+use std::convert::Infallible;
 
 const INFO: &[u8] = b"AEGIS-PQ experimental HPKE smoke test; not a wire protocol";
 const AAD: &[u8] = b"test-only authenticated metadata";
 const PLAINTEXT: &[u8] = b"payload visible only to the HPKE recipient";
 
 fn base_mode_round_trip<K: KemTrait>() {
-    // Base mode deliberately provides no sender identity authentication.
     let (recipient_sk, recipient_pk) = K::gen_keypair();
-
     let (encapped_key, mut sender) =
         setup_sender::<AesGcm128, HkdfSha256, K>(&OpModeS::Base, &recipient_pk, INFO)
             .expect("sender setup should accept generated recipient key");
-
-    let ciphertext = sender
-        .seal(PLAINTEXT, AAD)
-        .expect("sender should encrypt test payload");
-
-    let mut receiver =
-        setup_receiver::<AesGcm128, HkdfSha256, K>(
-            &OpModeR::Base,
-            &recipient_sk,
-            &encapped_key,
-            INFO,
-        )
-        .expect("receiver setup should accept sender encapsulation");
-
-    let plaintext = receiver
-        .open(&ciphertext, AAD)
-        .expect("receiver should authenticate and decrypt test payload");
-
+    let ciphertext = sender.seal(PLAINTEXT, AAD).expect("sender should encrypt");
+    let mut receiver = setup_receiver::<AesGcm128, HkdfSha256, K>(
+        &OpModeR::Base, &recipient_sk, &encapped_key, INFO,
+    ).expect("receiver setup should accept sender encapsulation");
+    let plaintext = receiver.open(&ciphertext, AAD).expect("receiver should decrypt");
     assert_eq!(plaintext.as_slice(), PLAINTEXT);
 }
 
 fn altered_aad_must_fail<K: KemTrait>() {
     let (recipient_sk, recipient_pk) = K::gen_keypair();
-
     let (encapped_key, mut sender) =
         setup_sender::<AesGcm128, HkdfSha256, K>(&OpModeS::Base, &recipient_pk, INFO)
             .expect("sender setup should succeed");
-
-    let ciphertext = sender
-        .seal(PLAINTEXT, AAD)
-        .expect("sender should encrypt test payload");
-
-    let mut receiver =
-        setup_receiver::<AesGcm128, HkdfSha256, K>(
-            &OpModeR::Base,
-            &recipient_sk,
-            &encapped_key,
-            INFO,
-        )
-        .expect("receiver setup should succeed");
-
-    assert!(
-        receiver.open(&ciphertext, b"altered metadata").is_err(),
-        "altered AAD must not authenticate"
-    );
+    let ciphertext = sender.seal(PLAINTEXT, AAD).expect("sender should encrypt");
+    let mut receiver = setup_receiver::<AesGcm128, HkdfSha256, K>(
+        &OpModeR::Base, &recipient_sk, &encapped_key, INFO,
+    ).expect("receiver setup should succeed");
+    assert!(receiver.open(&ciphertext, b"altered metadata").is_err());
 }
 
 #[test]
-fn ml_kem_768_base_mode_round_trip() {
-    base_mode_round_trip::<MlKem768>();
-}
+fn ml_kem_768_base_mode_round_trip() { base_mode_round_trip::<MlKem768>(); }
 
 #[test]
-fn ml_kem_768_base_mode_rejects_altered_aad() {
-    altered_aad_must_fail::<MlKem768>();
-}
+fn ml_kem_768_base_mode_rejects_altered_aad() { altered_aad_must_fail::<MlKem768>(); }
 
 #[test]
-fn ml_kem_768_p256_hybrid_base_mode_round_trip() {
-    base_mode_round_trip::<MlKem768P256>();
-}
+fn ml_kem_768_p256_hybrid_base_mode_round_trip() { base_mode_round_trip::<MlKem768P256>(); }
 
 #[test]
 fn ml_kem_768_p256_hybrid_base_mode_rejects_altered_aad() {
     altered_aad_must_fail::<MlKem768P256>();
+}
+
+#[derive(Deserialize)]
+struct Vector {
+    mode: u8,
+    kem_id: u16,
+    kdf_id: u16,
+    aead_id: u16,
+    info: String,
+    #[serde(rename = "ikmE")]
+    ikm_e: String,
+    #[serde(rename = "ikmR")]
+    ikm_r: String,
+    #[serde(rename = "skRm")]
+    sk_rm: String,
+    #[serde(rename = "pkRm")]
+    pk_rm: String,
+    enc: String,
+    shared_secret: String,
+    encryptions: Vec<Encryption>,
+    exports: Vec<Export>,
+}
+
+#[derive(Deserialize)]
+struct Encryption {
+    aad: String,
+    ct: String,
+    nonce: String,
+    pt: String,
+}
+
+#[derive(Deserialize)]
+struct Export {
+    exporter_context: String,
+    #[serde(rename = "L")]
+    length: usize,
+    exported_value: String,
+}
+
+fn decode_hex(value: &str) -> Vec<u8> {
+    assert_eq!(value.len() % 2, 0, "hex string must have even length");
+    (0..value.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&value[i..i + 2], 16).expect("valid hex"))
+        .collect()
+}
+
+/// Deterministic test-only RNG matching the reference harness convention:
+/// each request consumes exactly the next bytes from the vector's ikmE.
+struct FixedRng<'a> {
+    remaining: &'a [u8],
+}
+
+impl TryRng for FixedRng<'_> {
+    type Error = Infallible;
+
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        rand_core::utils::next_word_via_fill(self)
+    }
+
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        rand_core::utils::next_word_via_fill(self)
+    }
+
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Self::Error> {
+        assert!(dest.len() <= self.remaining.len(), "vector RNG exhausted");
+        let (taken, rest) = self.remaining.split_at(dest.len());
+        dest.copy_from_slice(taken);
+        self.remaining = rest;
+        Ok(())
+    }
+}
+
+impl TryCryptoRng for FixedRng<'_> {}
+
+#[test]
+fn pinned_draft05_mlkem768_hkdf_sha256_aes128gcm_vector() {
+    // Vector index 1: mode=Base, KEM=0x0041, KDF=0x0001, AEAD=0x0001.
+    let path = std::env::var("HPKE_PQ_VECTOR_PATH")
+        .expect("CI must set HPKE_PQ_VECTOR_PATH to the pinned vector file");
+    let bytes = std::fs::read(path).expect("read pinned vector file");
+    let vectors: Vec<Vector> = serde_json::from_slice(&bytes).expect("parse pinned vectors");
+    let vector = vectors.get(1).expect("vector index 1 exists");
+
+    assert_eq!((vector.mode, vector.kem_id, vector.kdf_id, vector.aead_id), (0, 0x0041, 1, 1));
+
+    let ikm_r = decode_hex(&vector.ikm_r);
+    let expected_sk = decode_hex(&vector.sk_rm);
+    let expected_pk = decode_hex(&vector.pk_rm);
+    let (recipient_sk, recipient_pk) = MlKem768::derive_keypair(&ikm_r);
+    assert_eq!(recipient_sk.to_bytes(), expected_sk, "recipient private-key derivation");
+    assert_eq!(recipient_pk.to_bytes(), expected_pk, "recipient public-key derivation");
+
+    let ikm_e = decode_hex(&vector.ikm_e);
+    let expected_shared_secret = decode_hex(&vector.shared_secret);
+    let mut kem_rng = FixedRng { remaining: &ikm_e };
+    let (shared_secret, encapped) =
+        MlKem768::encap_with_rng(&recipient_pk, None, &mut kem_rng)
+            .expect("deterministic ML-KEM encapsulation");
+    assert_eq!(shared_secret.0.as_slice(), expected_shared_secret);
+    assert_eq!(encapped.to_bytes(), decode_hex(&vector.enc));
+    assert!(kem_rng.remaining.is_empty(), "KEM must consume the complete ikmE input");
+
+    let info = decode_hex(&vector.info);
+    let mut sender_rng = FixedRng { remaining: &ikm_e };
+    let (sender_enc, mut sender) =
+        setup_sender_with_rng::<AesGcm128, HkdfSha256, MlKem768>(
+            &OpModeS::Base, &recipient_pk, &info, &mut sender_rng,
+        ).expect("deterministic HPKE sender setup");
+    assert_eq!(sender_enc.to_bytes(), decode_hex(&vector.enc));
+    assert!(sender_rng.remaining.is_empty(), "sender setup must consume the complete ikmE input");
+
+    let encapped_for_receiver =
+        <MlKem768 as KemTrait>::EncappedKey::from_bytes(&decode_hex(&vector.enc))
+            .expect("decode vector encapsulation");
+    let mut receiver =
+        setup_receiver::<AesGcm128, HkdfSha256, MlKem768>(
+            &OpModeR::Base, &recipient_sk, &encapped_for_receiver, &info,
+        ).expect("HPKE receiver setup");
+
+    for (index, encryption) in vector.encryptions.iter().enumerate() {
+        let aad = decode_hex(&encryption.aad);
+        let plaintext = decode_hex(&encryption.pt);
+        let expected_ciphertext = decode_hex(&encryption.ct);
+        let ciphertext = sender.seal(&plaintext, &aad).expect("HPKE seal");
+        assert_eq!(ciphertext, expected_ciphertext, "ciphertext mismatch at sequence {index}");
+
+        let opened = receiver.open(&expected_ciphertext, &aad).expect("HPKE open");
+        assert_eq!(opened, plaintext, "plaintext mismatch at sequence {index}");
+
+        // The vector nonce is the sequence-derived nonce. Ciphertext equality
+        // above validates the same nonce/key/AAD combination end-to-end.
+        assert_eq!(decode_hex(&encryption.nonce).len(), 12);
+    }
+
+    for export in &vector.exports {
+        let context = decode_hex(&export.exporter_context);
+        let mut output = vec![0u8; export.length];
+        sender.export(&context, &mut output).expect("HPKE exporter");
+        assert_eq!(output, decode_hex(&export.exported_value));
+    }
 }
