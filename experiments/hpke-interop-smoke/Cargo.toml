@@ -10,7 +10,7 @@ description = "Isolated, non-production HPKE implementation smoke tests for AEGI
 # Keep this experiment outside the production workspace.
 [workspace]
 
-[dependencies]
+[dev-dependencies]
 hpke = { version = "=0.15.2", default-features = false, features = [
     "alloc",
     "getrandom",
