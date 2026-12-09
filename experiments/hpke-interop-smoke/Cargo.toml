@@ -15,7 +15,9 @@ hpke = { version = "=0.15.2", default-features = false, features = [
     "alloc",
     "getrandom",
     "aes",
+    "chacha",
     "mlkem",
+    "x25519",
     "nistp",
     "hkdfsha2",
 ] }
