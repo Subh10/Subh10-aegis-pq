@@ -5,20 +5,19 @@ use libfuzzer_sys::fuzz_target;
 
 // FIPS 203 ML-KEM-768 encapsulation ciphertext size.
 const CIPHERTEXT_LEN: usize = 1088;
-const MAX_INPUT: usize = 4096;
 
 fuzz_target!(|data: &[u8]| {
-    if data.len() > MAX_INPUT {
+    // The public typed API accepts exactly CIPHERTEXT_LEN bytes. Reject
+    // oversized fuzzer inputs instead of silently discarding their suffix.
+    if data.len() > CIPHERTEXT_LEN {
         return;
     }
 
-    // Construct an exact-size typed ciphertext for the public decapsulation
-    // API. Short inputs are zero-padded; long inputs are bounded above.
+    // Short inputs are zero-padded to construct the exact-size ciphertext.
     // This exercises ciphertext contents and implicit rejection, not a
     // variable-length wire parser or framing layer.
     let mut encoded = [0_u8; CIPHERTEXT_LEN];
-    let copied = data.len().min(CIPHERTEXT_LEN);
-    encoded[..copied].copy_from_slice(&data[..copied]);
+    encoded[..data.len()].copy_from_slice(data);
     let ciphertext: MlKem768Ciphertext = encoded
         .as_slice()
         .try_into()
