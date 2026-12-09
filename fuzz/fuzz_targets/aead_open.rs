@@ -9,10 +9,13 @@ use libfuzzer_sys::fuzz_target;
 
 const MAX_INPUT: usize = 1_048_576;
 const NONCE_LEN: usize = 12;
+const AAD_LENGTH_FIELD_LEN: usize = 2;
 const MAX_AAD: usize = 4096;
 
 fuzz_target!(|data: &[u8]| {
-    if data.len() > MAX_INPUT || data.len() <= NONCE_LEN {
+    // Input layout: nonce (12 bytes) || requested AAD length (u16 LE) ||
+    // AAD || ciphertext. The requested AAD length is clamped to MAX_AAD.
+    if data.len() > MAX_INPUT || data.len() < NONCE_LEN + AAD_LENGTH_FIELD_LEN {
         return;
     }
 
@@ -23,9 +26,14 @@ fuzz_target!(|data: &[u8]| {
     let key = derive_key(&shared_secret, b"fuzz-salt", b"aegis-pq/fuzz/aead-open/v1")
         .expect("fixed bounded HKDF inputs");
 
-    let aad_len = data[NONCE_LEN] as usize % (MAX_AAD + 1);
-    let split = NONCE_LEN.saturating_add(1).saturating_add(aad_len).min(data.len());
-    let aad = &data[NONCE_LEN + 1..split];
+    let requested_aad_len = u16::from_le_bytes([
+        data[NONCE_LEN],
+        data[NONCE_LEN + 1],
+    ]) as usize;
+    let aad_len = requested_aad_len.min(MAX_AAD);
+    let payload_start = NONCE_LEN + AAD_LENGTH_FIELD_LEN;
+    let split = payload_start.saturating_add(aad_len).min(data.len());
+    let aad = &data[payload_start..split];
     let ciphertext_bytes = &data[split..];
 
     let mut nonce = [0_u8; NONCE_LEN];

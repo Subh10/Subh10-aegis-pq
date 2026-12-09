@@ -16,6 +16,7 @@ jobs:
   scheduled-fuzz:
     name: Extended fuzz campaigns (5 minutes per target)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       RUSTUP_TOOLCHAIN: nightly
     steps:
@@ -35,7 +36,7 @@ jobs:
         run: cargo fuzz run hkdf_inputs -- -max_total_time=300 -max_len=4096
       - name: Extended ML-KEM decapsulation campaign
         working-directory: fuzz
-        run: cargo fuzz run ml_kem_decapsulate -- -max_total_time=300 -max_len=4096
+        run: cargo fuzz run ml_kem_decapsulate -- -max_total_time=300 -max_len=1088
       - name: Preserve fuzz corpora and crash artifacts
         if: always()
         uses: actions/upload-artifact@v4

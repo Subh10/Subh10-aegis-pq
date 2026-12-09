@@ -7,17 +7,21 @@ ML-KEM-768 → HKDF-SHA-256 → AES-256-GCM-SIV primitive API.
 
 - `aead_open`: generates a fresh real ML-KEM keypair and derived key for each
   input, then supplies fuzz-controlled nonce, associated data, and ciphertext
-  bytes to the public `open` API. Ordinary authentication failures are valid
+  bytes to the public `open` API. Its input layout is a 12-byte nonce, a
+  two-byte little-endian requested AAD length, then AAD and ciphertext. The
+  requested AAD length is clamped to 4,096 bytes, allowing the harness to reach
+  the full documented AAD bound. Ordinary authentication failures are valid
   outcomes; the target checks for crashes or panics on bounded inputs.
 - `hkdf_inputs`: generates a real ML-KEM shared secret and exercises public
   HKDF derivation with fuzz-controlled salt and context, including empty and
   over-limit cases. It asserts the documented input-bound behavior.
 - `ml_kem_decapsulate`: generates a real ML-KEM-768 private key and passes
   fuzz-controlled contents through the public `decapsulate` API. Inputs are
-  mapped to the exact 1,088-byte ML-KEM-768 ciphertext type (short inputs are
-  zero-padded). This exercises fixed-size ciphertext contents and the
-  implementation's implicit-rejection path; it does not test a variable-length
-  wire parser or malformed-length handling.
+  limited to at most 1,088 bytes and mapped to the exact 1,088-byte ML-KEM-768
+  ciphertext type (short inputs are zero-padded). Oversized inputs are rejected
+  by the harness rather than silently truncated. This exercises fixed-size
+  ciphertext contents and the implementation's implicit-rejection path; it
+  does not test a variable-length wire parser or malformed-length handling.
 
 The harnesses use real cryptographic APIs, not mocks. Key generation is
 intentionally part of each iteration and makes these smoke campaigns slower
@@ -32,13 +36,14 @@ cd fuzz
 cargo fuzz build
 cargo fuzz run aead_open -- -max_total_time=60 -max_len=4096
 cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096
-cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=4096
+cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088
 ```
 
 The pull-request workflow builds all three targets and runs short 256-input
-smoke campaigns. A passing smoke campaign is only evidence that those bounded
-executions completed; it is not exhaustive fuzzing, a proof of memory safety,
-a cryptographic audit, or protocol validation.
+smoke campaigns. The scheduled workflow runs up to five minutes per target,
+with target-specific maximum input sizes. A passing smoke or scheduled campaign
+is only evidence that those bounded executions completed; it is not exhaustive
+fuzzing, a proof of memory safety, a cryptographic audit, or protocol validation.
 
 ## Scope and limitations
 
