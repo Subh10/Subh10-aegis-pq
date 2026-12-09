@@ -393,3 +393,68 @@ fn pinned_mlkem768_p256_hkdf_sha256_aes128gcm_vector() {
         assert_eq!(output, decode_hex(&export.exported_value));
     }
 }
+
+
+#[test]
+fn pinned_xwing_hkdf_sha256_chacha20poly1305_vector() {
+    // Vector index 4: mode=Base, KEM=0x647a, KDF=0x0001, AEAD=0x0003.
+    let path = std::env::var("HPKE_PQ_VECTOR_PATH")
+        .expect("CI must set HPKE_PQ_VECTOR_PATH to the pinned vector file");
+    let bytes = std::fs::read(path).expect("read pinned vectors");
+    let vectors: Vec<Vector> = serde_json::from_slice(&bytes).expect("parse pinned vectors");
+    let vector = vectors.get(4).expect("vector index 4 exists");
+
+    assert_eq!((vector.mode, vector.kem_id, vector.kdf_id, vector.aead_id), (0, 0x647a, 1, 3));
+
+    let ikm_r = decode_hex(&vector.ikm_r);
+    let expected_sk = decode_hex(&vector.sk_rm);
+    let expected_pk = decode_hex(&vector.pk_rm);
+    let (recipient_sk, recipient_pk) = XWing::derive_keypair(&ikm_r);
+    assert_eq!(recipient_sk.to_bytes().as_slice(), expected_sk.as_slice(), "X-Wing recipient private-key derivation");
+    assert_eq!(recipient_pk.to_bytes().as_slice(), expected_pk.as_slice(), "X-Wing recipient public-key derivation");
+
+    let ikm_e = decode_hex(&vector.ikm_e);
+    let expected_shared_secret = decode_hex(&vector.shared_secret);
+    let mut kem_rng = FixedRng { remaining: &ikm_e };
+    let (shared_secret, encapped) =
+        XWing::encap_with_rng(&recipient_pk, None, &mut kem_rng)
+            .expect("deterministic X-Wing encapsulation");
+    assert_eq!(shared_secret.0.as_slice(), expected_shared_secret.as_slice());
+    assert_eq!(encapped.to_bytes().as_slice(), decode_hex(&vector.enc).as_slice());
+    assert!(kem_rng.remaining.is_empty(), "X-Wing KEM must consume complete ikmE");
+
+    let info = decode_hex(&vector.info);
+    let mut sender_rng = FixedRng { remaining: &ikm_e };
+    let (sender_enc, mut sender) =
+        setup_sender_with_rng::<ChaCha20Poly1305, HkdfSha256, XWing>(
+            &OpModeS::Base, &recipient_pk, &info, &mut sender_rng,
+        ).expect("deterministic X-Wing HPKE sender setup");
+    assert_eq!(sender_enc.to_bytes().as_slice(), decode_hex(&vector.enc).as_slice());
+    assert!(sender_rng.remaining.is_empty(), "X-Wing HPKE setup must consume complete ikmE");
+
+    let encapped_for_receiver =
+        <XWing as KemTrait>::EncappedKey::from_bytes(&decode_hex(&vector.enc))
+            .expect("decode X-Wing encapsulation");
+    let mut receiver =
+        setup_receiver::<ChaCha20Poly1305, HkdfSha256, XWing>(
+            &OpModeR::Base, &recipient_sk, &encapped_for_receiver, &info,
+        ).expect("X-Wing HPKE receiver setup");
+
+    for (index, encryption) in vector.encryptions.iter().enumerate() {
+        let aad = decode_hex(&encryption.aad);
+        let plaintext = decode_hex(&encryption.pt);
+        let expected_ciphertext = decode_hex(&encryption.ct);
+        let ciphertext = sender.seal(&plaintext, &aad).expect("X-Wing HPKE seal");
+        assert_eq!(ciphertext, expected_ciphertext, "X-Wing ciphertext mismatch at sequence {index}");
+        let opened = receiver.open(&expected_ciphertext, &aad).expect("X-Wing HPKE open");
+        assert_eq!(opened, plaintext, "X-Wing plaintext mismatch at sequence {index}");
+        assert_eq!(decode_hex(&encryption.nonce).len(), 12);
+    }
+
+    for export in &vector.exports {
+        let context = decode_hex(&export.exporter_context);
+        let mut output = vec![0u8; export.length];
+        sender.export(&context, &mut output).expect("X-Wing HPKE exporter");
+        assert_eq!(output, decode_hex(&export.exported_value));
+    }
+}
