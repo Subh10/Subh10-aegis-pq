@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 //! Experimental HPKE library smoke and pinned-vector tests.
 //!
 //! The vector test is a narrow candidate compatibility probe, not proof of
