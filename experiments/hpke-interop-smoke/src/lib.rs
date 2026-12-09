@@ -680,7 +680,7 @@ where
         );
         assert_eq!(
             decode_hex(&encryption.nonce).len(),
-            A::NONCE_SIZE,
+            12,
             "nonce length at vector index {index}, sequence {sequence}"
         );
     }
