@@ -18,13 +18,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      RUSTUP_TOOLCHAIN: nightly
+      RUSTUP_TOOLCHAIN: nightly-2026-12-08
     steps:
       - uses: actions/checkout@v4
       - name: Install nightly Rust
         uses: dtolnay/rust-toolchain@nightly
+        with:
+          toolchain: nightly-2026-12-08
       - name: Install cargo-fuzz
-        run: cargo install cargo-fuzz --locked
+        run: cargo install cargo-fuzz --version 0.13.2 --locked
+      - name: Record fuzz toolchain versions
+        run: |
+          rustc --version --verbose
+          cargo --version
+          cargo fuzz --version
       - name: Test fuzz input layout contracts
         run: cargo test --manifest-path fuzz/Cargo.toml --lib
       - name: Build fuzz targets
