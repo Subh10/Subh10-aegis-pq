@@ -17,10 +17,22 @@ CORPUS = ROOT / "corpus"
 DEFAULT_OUTPUT = ROOT / "campaign-metadata.json"
 
 CAMPAIGNS = {
-    "aead_open": ["-max_len=4126", "-timeout=10", "-rss_limit_mb=2048"],
-    "aead_roundtrip": ["-max_len=4126", "-timeout=10", "-rss_limit_mb=2048"],
-    "hkdf_inputs": ["-max_len=4096", "-timeout=10", "-rss_limit_mb=2048"],
-    "ml_kem_decapsulate": ["-max_len=1088", "-timeout=10", "-rss_limit_mb=2048"],
+    "aead_open": {
+        "smoke_args": ["-runs=256", "-max_len=4126", "-timeout=10", "-rss_limit_mb=2048"],
+        "scheduled_args": ["-max_total_time=300", "-max_len=4126", "-timeout=10", "-rss_limit_mb=2048"],
+    },
+    "aead_roundtrip": {
+        "smoke_args": ["-runs=256", "-max_len=4126", "-timeout=10", "-rss_limit_mb=2048"],
+        "scheduled_args": ["-max_total_time=300", "-max_len=4126", "-timeout=10", "-rss_limit_mb=2048"],
+    },
+    "hkdf_inputs": {
+        "smoke_args": ["-runs=256", "-max_len=4096", "-timeout=10", "-rss_limit_mb=2048"],
+        "scheduled_args": ["-max_total_time=300", "-max_len=4096", "-timeout=10", "-rss_limit_mb=2048"],
+    },
+    "ml_kem_decapsulate": {
+        "smoke_args": ["-runs=256", "-max_len=1088", "-timeout=10", "-rss_limit_mb=2048"],
+        "scheduled_args": ["-max_total_time=300", "-max_len=1088", "-timeout=10", "-rss_limit_mb=2048"],
+    },
 }
 
 
