@@ -36,8 +36,11 @@ class CampaignManifestTests(unittest.TestCase):
         self.assertEqual(manifest["workflow_run_attempt"], "2")
         self.assertEqual(manifest["runner_os"], "test-runner")
         self.assertEqual(manifest["tool_versions"]["cargo"], "cargo 1.x")
-        self.assertEqual(manifest["campaigns"]["aead_open"], [
-            "-max_len=4126", "-timeout=10", "-rss_limit_mb=2048"
+        self.assertEqual(manifest["campaigns"]["aead_open"]["smoke_args"], [
+            "-runs=256", "-max_len=4126", "-timeout=10", "-rss_limit_mb=2048"
+        ])
+        self.assertEqual(manifest["campaigns"]["aead_open"]["scheduled_args"], [
+            "-max_total_time=300", "-max_len=4126", "-timeout=10", "-rss_limit_mb=2048"
         ])
         self.assertEqual(
             manifest["seed_corpus"],
