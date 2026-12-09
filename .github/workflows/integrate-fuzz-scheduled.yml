@@ -20,9 +20,11 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-12-08
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - name: Install nightly Rust
-        uses: dtolnay/rust-toolchain@nightly
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: nightly-2026-12-08
       - name: Install cargo-fuzz
@@ -51,7 +53,7 @@ jobs:
         run: cargo fuzz run ml_kem_decapsulate -- -max_total_time=300 -max_len=1088
       - name: Preserve fuzz corpora and crash artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: integrate-fuzz-corpus-and-artifacts
           path: |
