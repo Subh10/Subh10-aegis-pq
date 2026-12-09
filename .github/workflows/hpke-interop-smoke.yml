@@ -60,3 +60,66 @@ jobs:
             hpke-pq-test-vectors.json
           if-no-files-found: warn
           retention-days: 14
+
+  reference-cross-check:
+    name: Verify pinned vectors with working-group reference implementation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out AEGIS-PQ
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: "1.85.1"
+
+      - name: Fetch and verify immutable HPKE-PQ inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref_commit="6433c8fce0b8b749dfc86c1095081a88698ccfab"
+          vector_url="https://raw.githubusercontent.com/hpkewg/hpke-pq/${ref_commit}/test-vectors.json"
+          curl --fail --location --silent --show-error "$vector_url" -o hpke-pq-test-vectors.json
+          test "$(wc -c < hpke-pq-test-vectors.json | tr -d ' ')" = "122735"
+          test "$(git hash-object hpke-pq-test-vectors.json)" = "f63ea7c7e88fb6fc3742d46b2453371ef9661c61"
+
+          git clone --no-checkout https://github.com/hpkewg/hpke-pq.git hpke-pq-reference
+          git -C hpke-pq-reference checkout --detach "$ref_commit"
+          test "$(git -C hpke-pq-reference rev-parse HEAD)" = "$ref_commit"
+          test "$(git -C hpke-pq-reference rev-parse HEAD:reference-implementation/Cargo.lock)" = "fa84a3f671674cd5ef1099b669c53755620ae245"
+
+          grep -F 'ml-kem = "0.3.0-pre.1"' hpke-pq-reference/reference-implementation/Cargo.toml
+          grep -F 'e76e1939fb5bec71d3d6c206de20ca2c008f1f80' hpke-pq-reference/reference-implementation/Cargo.lock
+          echo "Pinned reference commit, vector file, lockfile, ML-KEM version, and hybrid-KEM revision verified."
+
+      - name: Run reference verifier against the complete pinned vector file
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo run --locked \
+            --manifest-path hpke-pq-reference/reference-implementation/Cargo.toml \
+            --bin verify-test-vectors \
+            < hpke-pq-test-vectors.json \
+            2>&1 | tee hpke-reference-verification.txt
+
+      - name: Record reference dependency graph
+        run: |
+          cargo tree --locked \
+            --manifest-path hpke-pq-reference/reference-implementation/Cargo.toml \
+            -e features > hpke-reference-cargo-tree.txt
+
+      - name: Upload reference verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hpke-reference-interop-evidence
+          path: |
+            hpke-reference-verification.txt
+            hpke-reference-cargo-tree.txt
+            hpke-pq-test-vectors.json
+            hpke-pq-reference/reference-implementation/Cargo.lock
+          if-no-files-found: warn
+          retention-days: 14
