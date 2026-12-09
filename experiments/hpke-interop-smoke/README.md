@@ -6,22 +6,24 @@ This standalone Rust crate is outside the root Cargo workspace. It does not alte
 
 ## Current coverage
 
-The harness pins RustCrypto `hpke = 0.15.2` and enables:
+The harness pins RustCrypto `hpke = 0.15.2` and matches `ml-kem = 0.3.4`. It includes:
 
-- Pure ML-KEM-768 with HKDF-SHA-256 and AES-128-GCM.
-- ML-KEM-768 + P-256 hybrid round-trip smoke tests.
-- Base-mode sender/receiver round trips and altered-AAD rejection.
-- One deterministic vector from the pinned HPKE-PQ vector file (index 1; KEM 0x0041, KDF 0x0001, AEAD 0x0001).
+- Pure ML-KEM-768 / HKDF-SHA-256 / AES-128-GCM (vector index 1).
+- Pure ML-KEM-1024 / HKDF-SHA-384 / AES-256-GCM (vector index 2).
+- ML-KEM-768 + P-256 / HKDF-SHA-256 / AES-128-GCM (vector index 3).
+- Base-mode round trips and altered-AAD rejection.
 
-The deterministic vector test compares recipient private/public key derivation, KEM shared secret, encapsulated key, all ten sequence ciphertexts, receiver-opened plaintexts, and all five exporter outputs.
+Each of the three deterministic vector tests compares recipient key derivation, KEM shared secret, encapsulated key, ten ciphertexts, ten receiver-opened plaintexts, and five exporter outputs. The vector nonce field's 12-byte length is checked; nonce bytes, HPKE key, base nonce, and exporter secret are not independently compared.
 
-**Observed CI result:** run [48357119456](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48357119456), commit `97b6993940e7f12fa3b4f1b3cfaf6b2480961037`: 5 tests passed, including the single pinned vector test. The vector file's pinned byte length and Git blob identity were also verified. This is one vector out of thirteen, not complete vector-suite conformance.
+**Observed CI result:** run [48358270860](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48358270860), commit `9a771bc7dac2fa25abb91ab4716481de3aef263f`: 7 tests passed, 0 failed. The pinned vector file's byte length and Git blob identity were verified before tests.
+
+This is **3 of 13 vectors**, not complete vector-suite conformance. For the hybrid vector, the candidate consumes the first 64 bytes of the vector's 160-byte `ikmE` input; exact encapsulated-key, shared-secret, ciphertext, and exporter comparisons pass. The remaining 96 bytes are not consumed by this candidate's RNG path.
 
 ## Draft-version limitation
 
-RustCrypto `hpke 0.15.2` documentation describes pure PQ KEM support against draft-04. The pinned vector set is from the HPKE-PQ working repository commit recorded in `INTEROP_VECTOR_MANIFEST.md`. A successful single vector is evidence of compatibility for that exact case only; it does not establish complete draft-05 conformance or interoperability across the other suites.
+RustCrypto `hpke 0.15.2` documentation describes pure PQ support against draft-04 and its hybrid implementation is based on separate hybrid drafts. Passing these three exact vectors is evidence for those cases only; it does not establish complete draft-05 conformance or general interoperability across all registered suites.
 
-Base mode is intentionally unauthenticated: successful decryption does not establish sender identity. These tests do not implement client authentication, recipient-key authentication, response binding, replay prevention, idempotency, forward secrecy, or a service-key directory.
+Base mode is intentionally unauthenticated: successful decryption does not establish sender identity. These tests do not implement client/service authentication, response binding, replay prevention, idempotency, forward secrecy, or a service-key directory.
 
 ## Reproduce locally
 
@@ -32,14 +34,14 @@ HPKE_PQ_VECTOR_PATH=/absolute/path/to/test-vectors.json \
   cargo test --manifest-path experiments/hpke-interop-smoke/Cargo.toml --locked
 ```
 
-CI currently generates and uploads the experiment lockfile and dependency graph. The lockfile is not yet committed; dependency resolution is therefore captured as an artifact, not fixed in the repository.
+CI currently generates and uploads the experiment lockfile and dependency graph. The lockfile is not yet committed; dependency resolution is captured as an artifact, not fixed in the repository.
 
 ## Next gates
 
 1. Commit and review the generated lockfile; switch CI to `--locked` without regenerating.
-2. Reproduce every applicable vector or explicitly account for each unsupported suite.
+2. Account for all 13 vectors: reproduce supported cases and enumerate unsupported suites.
 3. Add malformed-key, wrong-suite/context, modified-ciphertext, and negative-input tests.
-4. Cross-check against the separately pinned working-group reference implementation and report its dependency versions.
+4. Cross-check against the separately pinned working-group reference implementation.
 5. Have an independent cryptographic reviewer inspect the vector methodology and implementation.
 
 No production protocol behavior, stable wire format, FIPS validation, certification, independent security audit, or production readiness is claimed.
