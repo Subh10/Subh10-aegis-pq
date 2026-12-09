@@ -57,10 +57,12 @@ jobs:
                   "--no-default-features", "-e", "normal", "--format", "{p}",
               ]
               if case["features"]:
-                  command.extend(["--features", ",".join(f"aegis-pq-core/{feature}" for feature in case["features"])])
-              output = subprocess.run(
+                  command.extend(["--features", ",".join(case["features"])])
+              print(f"Checking {label}: {command}")
+              result = subprocess.run(
                   command, check=True, capture_output=True, text=True
-              ).stdout
+              )
+              output = result.stdout
               package_names = {
                   line.split()[0].split(" v", 1)[0]
                   for line in output.splitlines()
@@ -69,6 +71,7 @@ jobs:
               missing = case["required"] - package_names
               unexpected = case["forbidden"] & package_names
               if missing or unexpected:
+                  print(output)
                   raise SystemExit(
                       f"{label}: missing={sorted(missing)}, "
                       f"unexpected_optional_crypto_deps={sorted(unexpected)}"
