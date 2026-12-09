@@ -5,9 +5,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORPUS = ROOT / "corpus"
+MAX_INPUTS = {
+    "aead_open": 4126,
+    "aead_roundtrip": 4126,
+    "hkdf_inputs": 4096,
+    "ml_kem_decapsulate": 1088,
+}
 
 
 def write_seed(target: str, name: str, data: bytes) -> None:
+    if target not in MAX_INPUTS:
+        raise ValueError(f"unknown fuzz target: {target}")
+    if len(data) > MAX_INPUTS[target]:
+        raise ValueError(
+            f"{target}/{name} seed is {len(data)} bytes; "
+            f"campaign maximum is {MAX_INPUTS[target]}"
+        )
     directory = CORPUS / target
     directory.mkdir(parents=True, exist_ok=True)
     (directory / name).write_bytes(data)
