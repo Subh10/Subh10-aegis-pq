@@ -43,21 +43,21 @@ The full pinned file has now been enumerated by its exact numeric suite identifi
 
 | Index | KEM | KDF | AEAD | Candidate result |
 |---:|---|---|---|---|
-| 0 | ML-KEM-512 (0x0040) | HKDF-SHA256 (0x0001) | AES-128-GCM (0x0001) | **Unsupported by exposed API:** `hpke 0.15.2` does not export `MlKem512`; compile-time probe failed. |
+| 0 | ML-KEM-512 (0x0040) | HKDF-SHA256 (0x0001) | AES-128-GCM (0x0001) | **Unsupported by exposed API:** no `MlKem512` type in `hpke 0.15.2`. |
 | 1 | ML-KEM-768 (0x0041) | HKDF-SHA256 (0x0001) | AES-128-GCM (0x0001) | **Pass** |
 | 2 | ML-KEM-1024 (0x0042) | HKDF-SHA384 (0x0002) | AES-256-GCM (0x0002) | **Pass** |
 | 3 | MLKEM768-P256 (0x0050) | HKDF-SHA256 (0x0001) | AES-128-GCM (0x0001) | **Pass** |
 | 4 | X-Wing (0x647a) | HKDF-SHA256 (0x0001) | ChaCha20-Poly1305 (0x0003) | **Pass** |
 | 5 | MLKEM1024-P384 (0x0051) | HKDF-SHA384 (0x0002) | AES-256-GCM (0x0002) | **Pass** |
-| 6 | DHKEM(P-256, HKDF-SHA256) (0x0010) | SHAKE128 (0x0010) | AES-128-GCM (0x0001) | **Newly enabled; not yet tested** — candidate `shake` feature added. |
-| 7 | DHKEM(P-384, HKDF-SHA384) (0x0011) | SHAKE256 (0x0011) | AES-256-GCM (0x0002) | **Newly enabled; not yet tested** — candidate `shake` feature added. |
-| 8 | DHKEM(X25519, HKDF-SHA256) (0x0020) | TurboSHAKE128 (0x0012) | ChaCha20-Poly1305 (0x0003) | **Newly enabled; not yet tested** — candidate `shake` feature added. |
-| 9 | DHKEM(X448, HKDF-SHA512) (0x0021) | TurboSHAKE256 (0x0013) | ChaCha20-Poly1305 (0x0003) | **Likely unsupported by exposed KEM API** — verify against `hpke 0.15.2` source before final classification. |
-| 10 | MLKEM768-P256 (0x0050) | SHAKE128 (0x0010) | AES-256-GCM (0x0002) | **Newly enabled; not yet tested** — candidate `shake` feature added. |
-| 11 | MLKEM768-X25519 (0x647a) | SHAKE256 (0x0011) | ChaCha20-Poly1305 (0x0003) | **Newly enabled; not yet tested** — candidate `shake` feature added. |
-| 12 | ML-KEM-1024 (0x0042) | TurboSHAKE256 (0x0013) | AES-128-GCM (0x0001) | **Newly enabled; not yet tested** — candidate `shake` feature added. |
+| 6 | DHKEM(P-256) (0x0010) | SHAKE128 (0x0010) | AES-128-GCM (0x0001) | **Supported by documented KEM/KDF APIs; deterministic candidate vector not yet implemented.** |
+| 7 | DHKEM(P-384) (0x0011) | SHAKE256 (0x0011) | AES-256-GCM (0x0002) | **Supported by documented KEM/KDF APIs; deterministic candidate vector not yet implemented.** |
+| 8 | DHKEM(X25519) (0x0020) | TurboSHAKE128 (0x0012) | ChaCha20-Poly1305 (0x0003) | **Supported by documented KEM/KDF APIs; deterministic candidate vector not yet implemented.** |
+| 9 | DHKEM(X448) (0x0021) | TurboSHAKE256 (0x0013) | ChaCha20-Poly1305 (0x0003) | **Unsupported by exposed API:** `hpke 0.15.2` documents Curve448 but exposes no X448 KEM type/feature in its public `hpke::kem` module. |
+| 10 | MLKEM768-P256 (0x0050) | SHAKE128 (0x0010) | AES-256-GCM (0x0002) | **Supported by documented KEM/KDF APIs; deterministic candidate vector not yet implemented.** |
+| 11 | X-Wing (0x647a) | SHAKE256 (0x0011) | ChaCha20-Poly1305 (0x0003) | **Supported by documented KEM/KDF APIs; deterministic candidate vector not yet implemented.** |
+| 12 | ML-KEM-1024 (0x0042) | TurboSHAKE256 (0x0013) | AES-128-GCM (0x0001) | **Supported by documented KEM/KDF APIs; deterministic candidate vector not yet implemented.** |
 
-Correction to the earlier assessment: `hpke 0.15.2` does implement SHAKE128, SHAKE256, TurboSHAKE128, and TurboSHAKE256 behind its optional `shake` feature. The experiment initially omitted that feature; it has now been enabled in the isolated experiment manifest. Therefore vectors 6–8 and 10–12 are no longer classified as blocked by missing KDF implementation. They remain untested until deterministic candidate runners are added and CI passes. Vector 9 additionally requires the X448 DHKEM; confirm whether the pinned crate exposes that KEM before classifying it unsupported. The KEM/KDF mappings above follow the pinned draft-ietf-hpke-pq-05 vector appendix. Candidate vector execution coverage remains 5/13 pending new test evidence.
+Correction based on the pinned `hpke 0.15.2` public API documentation: all four single-stage KDF implementations (`KdfShake128`, `KdfShake256`, `KdfTurboShake128`, `KdfTurboShake256`) are available behind the `shake` feature. The `mlkem` feature already enables `shake` transitively; the experiment now also names it explicitly for clarity. The required KEM types for indices 6, 7, 8, 10, 11, and 12 are listed in the crate's public API and are enabled by the experiment's `nistp`, `x25519`, and `mlkem` features. Those six vectors are therefore **supported in principle but not yet executed**. Vector 9 is classified unsupported by this candidate crate because its documented public `hpke::kem` API lists no X448 KEM type or enabling feature, despite the crate's general feature overview mentioning Curve448. Vector 0 remains unsupported because no ML-KEM-512 type is exposed. Candidate deterministic vector execution remains 5/13.
 
 ## Reference implementation dependency caveat
 
