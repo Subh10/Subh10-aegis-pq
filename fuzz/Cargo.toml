@@ -25,5 +25,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "ml_kem_decapsulate"
+path = "fuzz_targets/ml_kem_decapsulate.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]
 members = ["."]
