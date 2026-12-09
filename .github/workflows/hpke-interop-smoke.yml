@@ -45,8 +45,10 @@ jobs:
         working-directory: experiments/hpke-interop-smoke
         run: cargo generate-lockfile
 
-      - name: Compile and run smoke tests
-        run: cargo test --manifest-path experiments/hpke-interop-smoke/Cargo.toml --locked
+      - name: Compile and run smoke and vector tests
+        env:
+          HPKE_PQ_VECTOR_PATH: ${{ github.workspace }}/hpke-pq-test-vectors.json
+        run: cargo test --manifest-path experiments/hpke-interop-smoke/Cargo.toml --locked -- --nocapture
 
       - name: Record resolved dependency graph
         run: cargo tree --manifest-path experiments/hpke-interop-smoke/Cargo.toml --locked -e features > hpke-interop-cargo-tree.txt
