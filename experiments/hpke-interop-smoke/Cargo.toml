@@ -19,3 +19,6 @@ hpke = { version = "=0.15.2", default-features = false, features = [
     "nistp",
     "hkdfsha2",
 ] }
+# Match the exact ML-KEM backend version used by aegis-pq-core. This forces
+# Cargo to test whether hpke 0.15.2 can share the project's pinned backend.
+ml-kem = { version = "=0.3.4", default-features = false, features = ["getrandom", "zeroize"] }
