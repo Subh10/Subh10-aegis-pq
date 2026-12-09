@@ -49,12 +49,12 @@ Relevant implementation files:
 ### Workflow and operational safety
 
 1. Are the workflow triggers, permissions, concurrency behavior, timeouts, and artifact retention appropriate?
-9. Are nightly Rust and cargo-fuzz installed and invoked reproducibly?
-10. Are the immutable Action commit pins appropriate and correctly sourced? Is disabling checkout credential persistence sufficient for these read-only jobs?
-11. Do the deterministic seed corpora meaningfully cover useful boundaries, and are the per-target maximum lengths correct?
-3. Are the campaign durations and maximum input sizes sensible for CI cost and coverage?
-4. Are crash artifacts and corpora captured reliably on both success and failure?
-5. Should corpus persistence, seed corpora, sanitizer settings, or scheduled execution policy be changed?
+2. Are nightly Rust and cargo-fuzz installed and invoked reproducibly?
+3. Are the immutable Action commit pins appropriate and correctly sourced? Is disabling checkout credential persistence sufficient for these read-only jobs?
+4. Do the deterministic seed corpora meaningfully cover useful boundaries, and are the per-target maximum lengths correct?
+5. Are the campaign durations and maximum input sizes sensible for CI cost and coverage?
+6. Are crash artifacts and corpora captured reliably on both success and failure?
+7. Should corpus persistence, seed corpora, sanitizer settings, or scheduled execution policy be changed?
 
 ### Evidence and claims
 
@@ -77,7 +77,7 @@ cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096
 cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088
 ```
 
-The scheduled workflow runs for up to five minutes per target across four targets. It generates deterministic seed corpora before each campaign and retains the resulting corpora and crash artifacts. AEAD and HKDF campaigns use a 4 KiB maximum input; the fixed-size ML-KEM decapsulation campaign uses a 1,088-byte maximum input. The workflow has a 25-minute job timeout, weekly schedule, and manual dispatch once the workflow exists on the repository's default branch. It pins Rust to `nightly-2026-12-08` and cargo-fuzz to `0.13.2`, pins checkout, toolchain-install, and artifact-upload Actions to immutable commit SHAs, disables persisted checkout credentials, and records tool versions in the run log. The fuzz package has no committed Cargo.lock yet, so transitive dependency resolution is not fully locked.
+The scheduled workflow runs for up to five minutes per target across four targets. It generates deterministic seed corpora before each campaign and retains the resulting corpora and crash artifacts. AEAD campaigns use a 4,126-byte maximum input, HKDF uses 4,096 bytes, and fixed-size ML-KEM decapsulation uses 1,088 bytes. The workflow has a 30-minute job timeout, weekly schedule, and manual dispatch once the workflow exists on the repository's default branch. It pins Rust to `nightly-2026-12-08` and cargo-fuzz to `0.13.2`, pins checkout, toolchain-install, and artifact-upload Actions to immutable commit SHAs, disables persisted checkout credentials, and records tool versions in the run log. The fuzz package has no committed Cargo.lock yet, so transitive dependency resolution is not fully locked.
 
 ## Current limitations — please preserve these distinctions
 
