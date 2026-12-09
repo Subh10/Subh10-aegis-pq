@@ -96,6 +96,11 @@ jobs:
           grep -F 'e76e1939fb5bec71d3d6c206de20ca2c008f1f80' "$RUNNER_TEMP/hpke-pq-reference/reference-implementation/Cargo.lock"
           echo "Pinned reference commit, vector file, lockfile, ML-KEM version, and hybrid-KEM revision verified."
 
+      - name: Add strict vector-field assertions to the pinned reference verifier
+        run: |
+          python3 experiments/hpke-interop-smoke/strict_reference_verifier.py \
+            "$RUNNER_TEMP/hpke-pq-reference/reference-implementation/src/test_vectors.rs"
+
       - name: Run reference verifier against the complete pinned vector file
         shell: bash
         run: |
@@ -131,5 +136,6 @@ jobs:
             hpke-reference-cargo-tree.txt
             hpke-pq-test-vectors.json
             hpke-reference-Cargo.lock
+            experiments/hpke-interop-smoke/strict_reference_verifier.py
           if-no-files-found: warn
           retention-days: 14
