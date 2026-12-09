@@ -1,0 +1,29 @@
+[package]
+name = "aegis-pq-core-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+aegis-pq-core = { path = "../crates/aegis-pq-core", features = ["ml-kem-aead"] }
+
+[[bin]]
+name = "aead_open"
+path = "fuzz_targets/aead_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hkdf_inputs"
+path = "fuzz_targets/hkdf_inputs.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]
