@@ -33,7 +33,7 @@ The input-layout and fixed-size normalization helpers are unit-tested in
 all four target directories, per-target size limits, the exact 4,096-byte AAD
 boundary layout, and rejection of unknown targets or oversized seeds. Both
 fuzz workflows run these tests before generating corpora and starting fuzzing.
-The resulting corpora are included in the scheduled workflow artifact. Rust
+The resulting corpora are included in both smoke and scheduled workflow artifacts. Each workflow also writes `fuzz/campaign-metadata.json` before fuzzing. The manifest records the source commit, workflow/run identity, runner platform, Rust/Cargo/cargo-fuzz/Python versions, per-target libFuzzer bounds, and each seed file's relative path, size, and SHA-256. It contains no keys, plaintext, or fuzz input contents; hashes identify the exact seed files used. Both workflows upload this manifest together with corpora and crash artifacts, including on failure when the files exist. Rust
 input-layout tests cover AAD boundaries 0, 255, 256, and 4,096 bytes, AAD
 clamping and truncation, the AEAD hard input bound, short and exact ML-KEM
 ciphertext inputs, and rejection of oversized ciphertext inputs.
