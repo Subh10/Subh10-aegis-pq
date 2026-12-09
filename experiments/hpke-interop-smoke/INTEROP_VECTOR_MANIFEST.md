@@ -1,6 +1,6 @@
 # HPKE-PQ interoperability vector pin
 
-Status: pinned source material; **no vector conformance result is claimed**.
+Status: immutable source verified; **one deterministic vector case passes in the candidate Rust implementation. Full-suite conformance is not claimed.**
 
 ## Immutable inputs
 
@@ -12,13 +12,36 @@ The HPKE-PQ working repository is pinned to:
 - Vector file: `test-vectors.json`
 - Vector file Git blob SHA-1: `f63ea7c7e88fb6fc3742d46b2453371ef9661c61`
 - Vector file size at the pinned commit: 122,735 bytes
+- Total vectors in file: 13
 - Reference implementation lockfile blob SHA-1: `fa84a3f671674cd5ef1099b669c53755620ae245`
 
 Immutable vector URL:
 
 `https://raw.githubusercontent.com/hpkewg/hpke-pq/6433c8fce0b8b749dfc86c1095081a88698ccfab/test-vectors.json`
 
-The pinned working repository contains the PQ/hybrid HPKE draft text and its corresponding vector set. Before describing any test result as draft-05 conformance, compare the pinned draft text at this commit with the exact Datatracker revision and record any divergence.
+CI verifies the downloaded file's byte length and Git blob identity before tests run.
+
+## First candidate result
+
+CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48357119456
+
+Tested vector index 1:
+
+- Mode: Base (0)
+- KEM: ML-KEM-768 (0x0041)
+- KDF: HKDF-SHA-256 (0x0001)
+- AEAD: AES-128-GCM (0x0001)
+
+The test passed byte-for-byte comparisons for:
+
+- deterministic recipient private-key and public-key derivation;
+- KEM shared secret;
+- encapsulated key;
+- all ten ciphertexts;
+- all ten corresponding receiver-opened plaintexts;
+- all five exporter outputs.
+
+The test also verifies the vector file's immutable identity. This is **one of thirteen vectors**, and only this exact suite/mode/case has been exercised against the pinned vector set. The nonce field's expected length is checked; nonce bytes, HPKE key, base nonce, and exporter secret are not independently exposed/compared by this test. Ciphertext and exporter comparisons exercise the derived context end-to-end.
 
 ## Reference implementation dependency caveat
 
@@ -33,25 +56,20 @@ The pinned reference lockfile resolves the latter to commit:
 
 This is a separate reference implementation and dependency set. Do not treat its old pre-release ML-KEM dependency as interchangeable with AEGIS-PQ's pinned `ml-kem 0.3.4`. Preserve both dependency graphs and report which implementation produced each result.
 
-## Required harness behavior
+## Remaining harness behavior
 
-1. Fetch the immutable vector URL, verify its exact byte length and Git blob identity, and fail closed on mismatch.
-2. Parse vectors without silently skipping unknown KEM, KDF, AEAD, or mode identifiers.
-3. For each supported vector, reproduce the deterministic recipient and ephemeral key material and compare:
-   - encapsulated key;
-   - KEM shared secret;
-   - HPKE key, base nonce, and exporter secret;
-   - every ciphertext and exporter output.
-4. Mark unsupported suites separately from failed vectors. Never count skipped vectors as passes.
-5. Add negative tests for malformed key material, wrong suite/context, wrong AAD, and modified ciphertext.
-6. Record the exact Rust toolchain, crate versions, Cargo.lock, vector commit, vector hash, and per-vector outcome in CI artifacts.
+1. Account for all 13 vectors: run supported cases and enumerate unsupported suites explicitly; never count skipped vectors as passes.
+2. Cross-check the same supported vector set against the separately pinned working-group reference implementation.
+3. Add malformed-key, wrong-suite/context, modified-ciphertext, and negative-input tests.
+4. Record the exact Rust toolchain, crate versions, Cargo.lock, vector commit, vector hash, and per-vector outcome in CI artifacts.
+5. Commit and review the generated candidate Cargo.lock before treating dependency resolution as repository-pinned.
 
-## Current candidate limitation
+## Candidate limitation
 
-The isolated smoke crate uses RustCrypto `hpke 0.15.2`, while its published documentation describes PQ support against draft-04. The existence of draft-05 vectors does not establish compatibility. Run the vector harness and report the actual results; do not assume that unchanged-looking identifiers imply wire or derivation compatibility.
+RustCrypto `hpke 0.15.2` documentation describes pure PQ support against draft-04. Passing the one pinned vector is evidence for that case only; it does not establish full draft-05 conformance. Compare the pinned working-group draft text with the exact Datatracker revision before making a draft-version conformance claim.
 
-The current four smoke tests remain round-trip/AAD tests only. They are not vector tests and do not establish sender authentication, forward secrecy, replay protection, service identity, or production security.
+Base mode does not authenticate the sender. These tests do not establish client/service identity, forward secrecy, replay protection, service-key trust, response authentication, or a production wire protocol.
 
 ## Acceptance gate
 
-This milestone is complete only when at least one exact supported draft-05 vector is reproduced byte-for-byte from independently pinned inputs, unsupported vectors are explicitly enumerated, negative tests pass, and the resulting lockfile and evidence artifact are reviewable. A complete suite claim requires every applicable vector to be accounted for.
+The vector milestone is complete only when every applicable vector is byte-for-byte reproduced or explicitly classified unsupported, the reference implementation comparison is recorded, negative tests pass, and the lockfile/evidence artifacts are reviewable. Production protocol approval and independent security review remain separate gates.
