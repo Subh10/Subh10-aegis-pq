@@ -3,25 +3,28 @@
 This directory contains bounded libFuzzer targets for the current opt-in
 ML-KEM-768 → HKDF-SHA-256 → AES-256-GCM-SIV primitive API.
 
-## Targets
+## Targets and input contracts
 
 - `aead_open`: generates a fresh real ML-KEM keypair and derived key for each
   input, then supplies fuzz-controlled nonce, associated data, and ciphertext
   bytes to the public `open` API. Its input layout is a 12-byte nonce, a
   two-byte little-endian requested AAD length, then AAD and ciphertext. The
-  requested AAD length is clamped to 4,096 bytes, allowing the harness to reach
-  the full documented AAD bound. Ordinary authentication failures are valid
-  outcomes; the target checks for crashes or panics on bounded inputs.
+  requested AAD length is clamped to 4,096 bytes and to available input bytes.
 - `hkdf_inputs`: generates a real ML-KEM shared secret and exercises public
   HKDF derivation with fuzz-controlled salt and context, including empty and
   over-limit cases. It asserts the documented input-bound behavior.
 - `ml_kem_decapsulate`: generates a real ML-KEM-768 private key and passes
   fuzz-controlled contents through the public `decapsulate` API. Inputs are
   limited to at most 1,088 bytes and mapped to the exact 1,088-byte ML-KEM-768
-  ciphertext type (short inputs are zero-padded). Oversized inputs are rejected
-  by the harness rather than silently truncated. This exercises fixed-size
-  ciphertext contents and the implementation's implicit-rejection path; it
-  does not test a variable-length wire parser or malformed-length handling.
+  ciphertext type (short inputs are zero-padded). Oversized inputs are
+  rejected, not silently truncated. This exercises fixed-size ciphertext
+  contents and the implementation's implicit-rejection path; it does not test
+  a variable-length wire parser or malformed-length handling.
+
+The input-layout and fixed-size normalization helpers are unit-tested in
+`fuzz/src/lib.rs`. Tests cover the AEAD AAD boundaries 0, 255, 256, and 4,096
+bytes, AAD clamping and truncation, the AEAD hard input bound, short and exact
+ML-KEM ciphertext inputs, and rejection of oversized ciphertext inputs.
 
 The harnesses use real cryptographic APIs, not mocks. Key generation is
 intentionally part of each iteration and makes these smoke campaigns slower
@@ -32,6 +35,7 @@ than pure parser fuzzing.
 Install a nightly Rust toolchain and cargo-fuzz, then run:
 
 ```sh
+cargo test --manifest-path fuzz/Cargo.toml --lib
 cd fuzz
 cargo fuzz build
 cargo fuzz run aead_open -- -max_total_time=60 -max_len=4096
@@ -40,10 +44,11 @@ cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088
 ```
 
 The pull-request workflow builds all three targets and runs short 256-input
-smoke campaigns. The scheduled workflow runs up to five minutes per target,
-with target-specific maximum input sizes. A passing smoke or scheduled campaign
-is only evidence that those bounded executions completed; it is not exhaustive
-fuzzing, a proof of memory safety, a cryptographic audit, or protocol validation.
+smoke campaigns after the deterministic input-contract tests. The scheduled
+workflow runs up to five minutes per target, with target-specific maximum
+input sizes. A passing smoke or scheduled campaign is only evidence that
+those bounded executions completed; it is not exhaustive fuzzing, a proof of
+memory safety, a cryptographic audit, or protocol validation.
 
 ## Scope and limitations
 
