@@ -23,9 +23,9 @@ CI verifies the downloaded file's byte length and Git blob identity before tests
 
 ## Candidate vector results
 
-Latest CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48358270860
+Latest harness CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48361582632
 
-Seven tests passed, including the three deterministic vector tests below.
+Nine tests passed, including the three deterministic vector tests and negative-input rejection coverage.
 
 | Vector index | KEM | KDF | AEAD | Result |
 |---:|---|---|---|---|
@@ -74,9 +74,9 @@ This is a separate reference implementation and dependency set. Do not treat its
 
 1. Execute the ten identified but untested vectors where the pinned candidate supports the exact suite; record unsupported combinations with the crate/API evidence, never count skipped vectors as passes.
 2. Cross-check the same supported vector set against the separately pinned working-group reference implementation.
-3. Add malformed-key, wrong-suite/context, modified-ciphertext, and negative-input tests.
+3. Expand malformed-key and wrong-suite coverage; altered AAD, altered `info`, and modified-ciphertext rejection are now exercised.
 4. Commit and review the generated candidate Cargo.lock before treating dependency resolution as repository-pinned.
-5. Record exact toolchain, crate versions, lockfile, vector commit/hash, and per-vector outcomes in CI artifacts.
+5. Record exact toolchain, crate versions, lockfile, vector commit/hash, and per-vector outcomes in CI artifacts. Latest generated lockfile/dependency artifact: `16314155193` (SHA-256 `915e614884616b4c2d2e62c4f5de9ba219de18348d3b8d0ca34d5d0d64ea74c2`).
 
 ## Candidate limitation
 
