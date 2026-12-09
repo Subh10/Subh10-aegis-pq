@@ -49,6 +49,7 @@ cargo-fuzz `0.13.2` for reproduction. Install those versions, then run:
 
 ```sh
 cargo test --manifest-path fuzz/Cargo.toml --lib
+cargo check --manifest-path fuzz/Cargo.toml --locked
 cd fuzz
 python3 -m unittest discover -s tests -p 'test_*.py'
 python3 scripts/seed_corpora.py
@@ -65,9 +66,12 @@ the deterministic input-contract tests. Each libFuzzer process has a 10-second
 per-input timeout and a 2,048 MiB RSS limit; the PR smoke job itself has a
 15-minute GitHub Actions timeout. Both fuzz workflows pin the nightly
 toolchain date and cargo-fuzz version, pin GitHub Actions to immutable commit
-SHAs, and disable persisted checkout credentials. The fuzz package does not
-yet have a committed Cargo.lock, so its full transitive dependency resolution
-is not claimed to be bit-for-bit reproducible. The scheduled workflow runs up
+SHAs, and disable persisted checkout credentials. The isolated fuzz package now commits `fuzz/Cargo.lock`. Both CI workflows run
+`cargo check --manifest-path fuzz/Cargo.toml --locked` before campaigns, so
+manifest/lockfile drift fails rather than silently resolving a new dependency graph.
+This locks Cargo's resolved package versions and registry checksums; it does not
+pin the Rust compiler, operating system, native build environment, or every
+external tool beyond the separately recorded workflow pins. The scheduled workflow runs up
 to five minutes per target, with target-specific maximum input sizes. AEAD
 targets allow 4,126-byte inputs so the 12-byte nonce, 2-byte length field,
 full 4,096-byte AAD, and a 16-byte trailing payload/tag-sized suffix can fit
