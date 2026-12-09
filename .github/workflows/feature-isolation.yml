@@ -37,7 +37,7 @@ jobs:
               "ml-kem-api": {
                   "features": ["ml-kem-api"],
                   "required": {"ml-kem", "zeroize"},
-                  "forbidden": {"zeroize", "aws-lc-rs", "aes-gcm-siv", "aes", "polyval"},
+                  "forbidden": {"aws-lc-rs", "aes-gcm-siv", "aes", "polyval"},
               },
               "ml-kem-kdf": {
                   "features": ["ml-kem-kdf"],
@@ -81,6 +81,6 @@ jobs:
       - name: Compile each supported feature boundary
         run: |
           cargo check -p aegis-pq-core --no-default-features
-          cargo check -p aegis-pq-core --no-default-features --features ml-kem-api
-          cargo check -p aegis-pq-core --no-default-features --features ml-kem-kdf
-          cargo check -p aegis-pq-core --no-default-features --features ml-kem-aead
+          cargo check -p aegis-pq-core --no-default-features --features aegis-pq-core/ml-kem-api
+          cargo check -p aegis-pq-core --no-default-features --features aegis-pq-core/ml-kem-kdf
+          cargo check -p aegis-pq-core --no-default-features --features aegis-pq-core/ml-kem-aead
