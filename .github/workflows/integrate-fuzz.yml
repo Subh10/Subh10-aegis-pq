@@ -43,6 +43,9 @@ jobs:
       - name: Generate deterministic seed corpora
         working-directory: fuzz
         run: python3 scripts/seed_corpora.py
+      - name: Write fuzz campaign evidence manifest
+        working-directory: fuzz
+        run: python3 scripts/write_campaign_manifest.py
       - name: Build fuzz targets
         working-directory: fuzz
         run: cargo fuzz build
@@ -58,3 +61,14 @@ jobs:
       - name: Fuzz ML-KEM decapsulation ciphertext contents
         working-directory: fuzz
         run: cargo fuzz run ml_kem_decapsulate -- -runs=256 -max_len=1088 -timeout=10 -rss_limit_mb=2048
+      - name: Preserve fuzz campaign evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: integrate-fuzz-smoke-evidence
+          path: |
+            fuzz/campaign-metadata.json
+            fuzz/corpus/**
+            fuzz/artifacts/**
+          if-no-files-found: ignore
+          retention-days: 14
