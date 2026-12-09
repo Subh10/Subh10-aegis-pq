@@ -44,6 +44,9 @@ jobs:
       - name: Generate deterministic seed corpora
         working-directory: fuzz
         run: python3 scripts/seed_corpora.py
+      - name: Write fuzz campaign evidence manifest
+        working-directory: fuzz
+        run: python3 scripts/write_campaign_manifest.py
       - name: Build fuzz targets
         working-directory: fuzz
         run: cargo fuzz build
@@ -65,6 +68,7 @@ jobs:
         with:
           name: integrate-fuzz-corpus-and-artifacts
           path: |
+            fuzz/campaign-metadata.json
             fuzz/corpus/**
             fuzz/artifacts/**
           if-no-files-found: ignore
