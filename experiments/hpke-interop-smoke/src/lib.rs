@@ -145,8 +145,8 @@ fn pinned_draft05_mlkem768_hkdf_sha256_aes128gcm_vector() {
     let expected_sk = decode_hex(&vector.sk_rm);
     let expected_pk = decode_hex(&vector.pk_rm);
     let (recipient_sk, recipient_pk) = MlKem768::derive_keypair(&ikm_r);
-    assert_eq!(recipient_sk.to_bytes(), expected_sk, "recipient private-key derivation");
-    assert_eq!(recipient_pk.to_bytes(), expected_pk, "recipient public-key derivation");
+    assert_eq!(recipient_sk.to_bytes().as_slice(), expected_sk.as_slice(), "recipient private-key derivation");
+    assert_eq!(recipient_pk.to_bytes().as_slice(), expected_pk.as_slice(), "recipient public-key derivation");
 
     let ikm_e = decode_hex(&vector.ikm_e);
     let expected_shared_secret = decode_hex(&vector.shared_secret);
@@ -155,7 +155,7 @@ fn pinned_draft05_mlkem768_hkdf_sha256_aes128gcm_vector() {
         MlKem768::encap_with_rng(&recipient_pk, None, &mut kem_rng)
             .expect("deterministic ML-KEM encapsulation");
     assert_eq!(shared_secret.0.as_slice(), expected_shared_secret);
-    assert_eq!(encapped.to_bytes(), decode_hex(&vector.enc));
+    assert_eq!(encapped.to_bytes().as_slice(), decode_hex(&vector.enc).as_slice());
     assert!(kem_rng.remaining.is_empty(), "KEM must consume the complete ikmE input");
 
     let info = decode_hex(&vector.info);
@@ -164,7 +164,7 @@ fn pinned_draft05_mlkem768_hkdf_sha256_aes128gcm_vector() {
         setup_sender_with_rng::<AesGcm128, HkdfSha256, MlKem768>(
             &OpModeS::Base, &recipient_pk, &info, &mut sender_rng,
         ).expect("deterministic HPKE sender setup");
-    assert_eq!(sender_enc.to_bytes(), decode_hex(&vector.enc));
+    assert_eq!(sender_enc.to_bytes().as_slice(), decode_hex(&vector.enc).as_slice());
     assert!(sender_rng.remaining.is_empty(), "sender setup must consume the complete ikmE input");
 
     let encapped_for_receiver =
