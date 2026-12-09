@@ -23,7 +23,7 @@ CI verifies the downloaded file's byte length and Git blob identity before tests
 
 ## Candidate vector results
 
-Latest harness CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48365355052
+Latest harness CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48371920651 (PR head `248ffd631ac76cb05bd7be3eb6726db6f7418740`; completed successfully on 2026-12-09).
 
 Eleven tests passed, including five deterministic vector tests and negative-input rejection coverage.
 
@@ -78,7 +78,7 @@ This is a separate reference implementation and dependency set. Do not treat its
 2. Cross-check the same supported vector set against the separately pinned working-group reference implementation.
 3. Expand malformed-key and wrong-suite coverage; altered AAD, altered `info`, and modified-ciphertext rejection are now exercised.
 4. Commit and review the generated candidate Cargo.lock before treating dependency resolution as repository-pinned.
-5. Record exact toolchain, crate versions, lockfile, vector commit/hash, and per-vector outcomes in CI artifacts. Latest successful five-vector lockfile/dependency artifact: `16314417623` (SHA-256 `502378d16c5dc4c0ab100ff7a8c70b94bab783c9394cd76b19e90f3edcb4fff2`). The later ML-KEM-512 probe run `48366341507` failed as expected at compile time because the crate exports no `MlKem512` type; the probe has been removed.
+5. Record exact toolchain, crate versions, lockfile, vector commit/hash, and per-vector outcomes in CI artifacts. Latest successful pinned lockfile/dependency/vector artifact: `16317716715` (SHA-256 `a5c3662d26d013279667bb9e1a6e7b82f0b03c299792e1deb7290ea45a39ac5c`). The repository now commits `experiments/hpke-interop-smoke/Cargo.lock`; CI runs both `cargo test --locked` and `cargo tree --locked` without generating or changing the lockfile. The later ML-KEM-512 probe run `48366341507` failed as expected at compile time because the crate exports no `MlKem512` type; the probe has been removed.
 
 ## Candidate limitation
 
