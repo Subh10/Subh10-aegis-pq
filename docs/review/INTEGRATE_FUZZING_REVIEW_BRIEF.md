@@ -19,6 +19,7 @@ The review set is stacked on the Integrate work:
 - PR #28 — authenticated AEAD success-path fuzzing: https://github.com/Subh10/Subh10-aegis-pq/pull/28
 - PR #29 — immutable GitHub Action pins and checkout credential hardening: https://github.com/Subh10/Subh10-aegis-pq/pull/29
 - PR #30 — deterministic seed corpora and per-target input bounds: https://github.com/Subh10/Subh10-aegis-pq/pull/30
+- PR #31 — deterministic seed corpus generator contract tests: https://github.com/Subh10/Subh10-aegis-pq/pull/31
 
 Relevant implementation files:
 
@@ -28,6 +29,7 @@ Relevant implementation files:
 - `fuzz/fuzz_targets/ml_kem_decapsulate.rs`
 - `fuzz/src/lib.rs`
 - `fuzz/scripts/seed_corpora.py`
+- `fuzz/tests/test_seed_corpora.py`
 - `.github/workflows/integrate-fuzz.yml`
 - `.github/workflows/integrate-fuzz-scheduled.yml`
 - `fuzz/Cargo.toml`
@@ -39,12 +41,13 @@ Relevant implementation files:
 
 1. Do the harnesses actually reach the intended public API paths, and are their input transformations appropriate?
 2. Are the deterministic input-layout tests sufficient, and do they correctly reflect the harness behavior and campaign maximums?
-3. Does `aead_open` exercise useful nonce, AAD, ciphertext, truncation, and authentication-failure cases? Are there blind spots in how the input is partitioned?
-4. Does `aead_roundtrip` correctly reach the authenticated-success path and assert exact plaintext recovery, and are there worthwhile edge cases it misses?
-5. Does `hkdf_inputs` meaningfully exercise empty, boundary, and over-limit salt/context cases, and are its assertions sound?
-6. Does `ml_kem_decapsulate` correctly exercise fixed-length ML-KEM-768 ciphertext contents and implicit rejection? What additional tests would be valuable?
-7. Are per-iteration key generation and encapsulation appropriate for these campaigns, or do they materially limit useful mutation throughput?
-8. Are there missing parser, serialization, framing, stateful, concurrency, or cross-session targets that should be added later? These are not claimed to be covered today.
+3. Do the Python seed-generator tests establish deterministic output, target coverage, and exact boundary layouts without masking defects?
+4. Does `aead_open` exercise useful nonce, AAD, ciphertext, truncation, and authentication-failure cases? Are there blind spots in how the input is partitioned?
+5. Does `aead_roundtrip` correctly reach the authenticated-success path and assert exact plaintext recovery, and are there worthwhile edge cases it misses?
+6. Does `hkdf_inputs` meaningfully exercise empty, boundary, and over-limit salt/context cases, and are its assertions sound?
+7. Does `ml_kem_decapsulate` correctly exercise fixed-length ML-KEM-768 ciphertext contents and implicit rejection? What additional tests would be valuable?
+8. Are per-iteration key generation and encapsulation appropriate for these campaigns, or do they materially limit useful mutation throughput?
+9. Are there missing parser, serialization, framing, stateful, concurrency, or cross-session targets that should be added later? These are not claimed to be covered today.
 
 ### Workflow and operational safety
 
@@ -69,6 +72,7 @@ With nightly Rust and cargo-fuzz installed:
 ```sh
 cargo test --manifest-path fuzz/Cargo.toml --lib
 cd fuzz
+python3 -m unittest discover -s tests -p 'test_*.py'
 python3 scripts/seed_corpora.py
 cargo fuzz build
 cargo fuzz run aead_open -- -max_total_time=60 -max_len=4126
