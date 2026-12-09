@@ -123,3 +123,40 @@ Compare a pure ML-KEM candidate and at least one hybrid candidate. Measure actua
 4. Record encoded public-key and encapsulation lengths, payload overhead, latency distributions, allocations, and memory bounds on pinned hardware/toolchain.
 5. Keep authentication, response binding, replay, idempotency, and forward secrecy marked unimplemented until their separate design and review gates are complete.
 6. Do not publish a stable wire format, merge protocol behavior, or claim production readiness from this spike. Independent cryptographic/protocol review remains mandatory.
+
+
+## 8. Rust implementation landscape (checked 2026-12-09)
+
+### Candidate library: RustCrypto `hpke` crate
+
+The current published crate documentation identifies `hpke 0.15.2` (released 2026-11-26) as a pure-Rust RFC 9180 implementation. It documents ML-KEM-768/1024 and hybrid MLKEM768-X25519, MLKEM768-P256, and MLKEM1024-P384 support. However, its own compatibility statement says its pure post-quantum KEMs follow `draft-ietf-hpke-pq-04`, while the hybrid KEMs follow separate draft revisions (`draft-connolly-cfrg-xwing-kem-10`, `draft-irtf-cfrg-concrete-hybrid-kems-03`, and `draft-irtf-cfrg-hybrid-kems-11`). It is therefore a useful experimental implementation candidate, but its published compatibility declaration does not establish full compatibility with the current `draft-ietf-hpke-pq-05` profile.
+
+The crate's default feature set enables getrandom, alloc, ChaCha, X25519, and ML-KEM. Its documented feature matrix indicates that ML-KEM + X25519 enables X-Wing, while ML-KEM + NIST curves enables the P-256/P-384 hybrid constructions. The spike must use an explicit minimal feature set and inspect the resolved dependency graph; do not accept defaults without review.
+
+The crate depends on RustCrypto `ml-kem` 0.3 and `zeroize` 1, among other primitives. This is useful for integration with AEGIS-PQ's RustCrypto-based ML-KEM work, but dependency overlap is not a security audit, and the HPKE crate's API behavior, zeroization properties, side-channel properties, and draft conformance still require source review and tests.
+
+### Reference implementation and test vectors
+
+The IETF working group's `hpkewg/hpke-pq` repository contains the current draft working area, JSON test vectors, and a reference-implementation directory. Its README notes that some hybrid reference crates are not published and must be cloned as local path dependencies. This is valuable as a draft-aligned comparison oracle, but its unpublished dependencies make the setup less convenient and it must be pinned to an immutable repository commit.
+
+The RustCrypto `hpke` project documents a test-vector workflow for PQ and hybrid ciphersuites, with separate vector files tied to reference-implementation commit IDs. The spike should record these exact source commits and vector hashes, not just crate version numbers or moving branch names.
+
+### Initial implementation assessment
+
+| Option | Evidence available | Draft alignment | Spike role |
+|---|---|---|---|
+| RustCrypto `hpke 0.15.2` | Published crate, pure Rust, documents ML-KEM and hybrid KEMs | PQ support explicitly names draft-04; hybrid support names separate drafts | First candidate for API and performance evaluation; must prove draft-05 vector compatibility rather than assume it |
+| `hpkewg/hpke-pq` reference implementation | Working-group repository with draft text, JSON vectors, and reference implementation | Current draft working area; exact commit must be pinned | Independent reference/oracle, subject to reproducible local build and dependency pinning |
+| Existing AEGIS-PQ primitives | ML-KEM-768, HKDF-SHA-256, AES-256-GCM-SIV implemented and feature-gated | Not an HPKE implementation | Do not manually compose these into an HPKE substitute |
+
+No candidate is approved for production use. In particular, AEGIS-PQ's current AES-256-GCM-SIV primitive is not among the AEADs listed by the current RustCrypto HPKE crate documentation, which lists AES-GCM-128/256 and ChaCha20-Poly1305. The experimental HPKE spike must use an explicitly supported HPKE AEAD suite and must not silently replace the existing AEGIS-PQ primitive API or claim the resulting profile is the same construction.
+
+### Revised spike sequence
+
+1. Pin `hpke 0.15.2`, its source commit, Cargo.lock, enabled features, and all transitive dependency versions. Record the crate's stated PQ draft-04 and hybrid draft versions.
+2. Pin the `hpkewg/hpke-pq` repository commit and `test-vectors.json` SHA-256. Confirm which vectors correspond to the exact draft-05 identifiers and KDF/AEAD combinations.
+3. Build the RustCrypto implementation against the selected pure ML-KEM and hybrid vectors. Record pass/fail by vector and do not summarize a partial subset as full draft-05 compliance.
+4. Build the working-group reference implementation using its documented local path dependencies and run the same vectors. Compare deterministic intermediate values and final ciphertexts.
+5. If the crate fails draft-05 vectors because it implements draft-04 or a distinct hybrid specification, record the exact divergence. Do not patch cryptographic code ad hoc to force a pass; either wait for an upstream implementation update or use a separately reviewed implementation.
+6. Only after vector compatibility is demonstrated, benchmark encapsulation, decapsulation, context setup, seal/open, allocation counts, and message-size overhead on pinned hardware/toolchain.
+7. Keep this entire spike isolated, non-default-feature, and non-wire-compatible by declaration until the authentication, forward-secrecy, framing, replay, and independent-review gates are resolved.
