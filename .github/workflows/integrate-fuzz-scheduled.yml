@@ -36,15 +36,18 @@ jobs:
           cargo fuzz --version
       - name: Test fuzz input layout contracts
         run: cargo test --manifest-path fuzz/Cargo.toml --lib
+      - name: Generate deterministic seed corpora
+        working-directory: fuzz
+        run: python3 scripts/seed_corpora.py
       - name: Build fuzz targets
         working-directory: fuzz
         run: cargo fuzz build
       - name: Extended AEAD open campaign
         working-directory: fuzz
-        run: cargo fuzz run aead_open -- -max_total_time=300 -max_len=4096
+        run: cargo fuzz run aead_open -- -max_total_time=300 -max_len=4126
       - name: Extended authenticated AEAD round-trip campaign
         working-directory: fuzz
-        run: cargo fuzz run aead_roundtrip -- -max_total_time=300 -max_len=4096
+        run: cargo fuzz run aead_roundtrip -- -max_total_time=300 -max_len=4126
       - name: Extended HKDF bounds campaign
         working-directory: fuzz
         run: cargo fuzz run hkdf_inputs -- -max_total_time=300 -max_len=4096
