@@ -52,12 +52,12 @@ The full pinned file has now been enumerated by its exact numeric suite identifi
 | 6 | DHKEM(P-256) (0x0010) | SHAKE128 (0x0010) | AES-128-GCM (0x0001) | **Supported by documented KEM/KDF APIs; deterministic candidate vector not yet implemented.** |
 | 7 | DHKEM(P-384) (0x0011) | SHAKE256 (0x0011) | AES-256-GCM (0x0002) | **Supported by documented KEM/KDF APIs; deterministic candidate vector not yet implemented.** |
 | 8 | DHKEM(X25519) (0x0020) | TurboSHAKE128 (0x0012) | ChaCha20-Poly1305 (0x0003) | **Supported by documented KEM/KDF APIs; deterministic candidate vector not yet implemented.** |
-| 9 | DHKEM(X448) (0x0021) | TurboSHAKE256 (0x0013) | ChaCha20-Poly1305 (0x0003) | **Unsupported by exposed API:** `hpke 0.15.2` documents Curve448 but exposes no X448 KEM type/feature in its public `hpke::kem` module. |
+| 9 | DHKEM(X448) (0x0021) | TurboSHAKE256 (0x0013) | ChaCha20-Poly1305 (0x0003) | **Unresolved; not tested.** Crate documentation lists Curve448 support, but the documented `hpke::kem` item index does not list an X448 type alias. Do not classify unsupported until the exact 0.15.2 source/API is checked. |
 | 10 | MLKEM768-P256 (0x0050) | SHAKE128 (0x0010) | AES-256-GCM (0x0002) | **Supported by documented KEM/KDF APIs; deterministic candidate vector not yet implemented.** |
 | 11 | X-Wing (0x647a) | SHAKE256 (0x0011) | ChaCha20-Poly1305 (0x0003) | **Supported by documented KEM/KDF APIs; deterministic candidate vector not yet implemented.** |
 | 12 | ML-KEM-1024 (0x0042) | TurboSHAKE256 (0x0013) | AES-128-GCM (0x0001) | **Supported by documented KEM/KDF APIs; deterministic candidate vector not yet implemented.** |
 
-Correction based on the pinned `hpke 0.15.2` public API documentation: all four single-stage KDF implementations (`KdfShake128`, `KdfShake256`, `KdfTurboShake128`, `KdfTurboShake256`) are available behind the `shake` feature. The `mlkem` feature already enables `shake` transitively; the experiment now also names it explicitly for clarity. The required KEM types for indices 6, 7, 8, 10, 11, and 12 are listed in the crate's public API and are enabled by the experiment's `nistp`, `x25519`, and `mlkem` features. Those six vectors are therefore **supported in principle but not yet executed**. Vector 9 is classified unsupported by this candidate crate because its documented public `hpke::kem` API lists no X448 KEM type or enabling feature, despite the crate's general feature overview mentioning Curve448. Vector 0 remains unsupported because no ML-KEM-512 type is exposed. Candidate deterministic vector execution remains 5/13.
+Correction based on the pinned `hpke 0.15.2` public API documentation: all four single-stage KDF implementations (`KdfShake128`, `KdfShake256`, `KdfTurboShake128`, `KdfTurboShake256`) are available behind the `shake` feature. The `mlkem` feature already enables `shake` transitively; the experiment now also names it explicitly for clarity. The six new API smoke tests exercise SHAKE128, SHAKE256, and TurboSHAKE variants with the available P-256, P-384, X25519, X-Wing, and ML-KEM-1024/P-256 KEM combinations. These are round-trip API tests, not deterministic vector comparisons. Index 9 remains unresolved pending exact-source inspection of the Curve448 type; it is not yet classified unsupported. Vector 0 remains unsupported because no ML-KEM-512 type is exposed. Candidate deterministic vector execution remains 5/13.
 
 ## Reference implementation dependency caveat
 
@@ -91,7 +91,7 @@ Dependency provenance remains distinct:
 - `concrete-hybrid-kem` is pinned to CFRG Git revision `e76e1939fb5bec71d3d6c206de20ca2c008f1f80`.
 - These are distinct from the candidate's `ml-kem = 0.3.4`. Candidate and reference dependency graphs are separately recorded.
 
-Candidate vector execution coverage remains **5 of 13**. The reference's 13/13 result does not increase candidate coverage. Candidate `hpke 0.15.2` does not expose `MlKem512`; vector index 0 remains unsupported by the candidate API, and indices 6–12 remain untested by the candidate.
+Candidate deterministic vector execution coverage remains **5 of 13**. The reference's 13/13 result does not increase candidate coverage. Candidate `hpke 0.15.2` does not expose `MlKem512`; vector index 0 remains unsupported by the candidate API. Six added tests now exercise the single-stage KDF API in round-trip mode, but indices 6–12 have not yet been deterministically matched to the pinned vectors; index 9 also needs an exact X448 API check.
 
 ## Candidate limitation
 
