@@ -2,8 +2,8 @@
 
 use aegis_pq_core::{
     ml_kem::{encapsulate, generate_keypair},
-    ml_kem_aead::{open, seal, MlKemAeadCiphertext, MlKemAeadError},
-    ml_kem_kdf::{derive_key, MlKemKdfError, MAX_CONTEXT_LENGTH, MAX_SALT_LENGTH},
+    ml_kem_aead::{MlKemAeadCiphertext, MlKemAeadError, open, seal},
+    ml_kem_kdf::{MAX_CONTEXT_LENGTH, MAX_SALT_LENGTH, MlKemKdfError, derive_key},
 };
 
 fn derived_test_key() -> aegis_pq_core::ml_kem_kdf::MlKem768DerivedKey {
