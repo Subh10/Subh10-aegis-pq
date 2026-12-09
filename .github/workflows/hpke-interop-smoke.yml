@@ -1,0 +1,52 @@
+name: HPKE interoperability smoke (experimental)
+
+on:
+  pull_request:
+    paths:
+      - "experiments/hpke-interop-smoke/**"
+      - ".github/workflows/hpke-interop-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hpke-interop-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Compile and run isolated HPKE smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: stable
+
+      - name: Generate experiment lockfile
+        working-directory: experiments/hpke-interop-smoke
+        run: cargo generate-lockfile
+
+      - name: Compile and run smoke tests
+        run: cargo test --manifest-path experiments/hpke-interop-smoke/Cargo.toml --locked
+
+      - name: Record resolved dependency graph
+        run: cargo tree --manifest-path experiments/hpke-interop-smoke/Cargo.toml --locked -e features > hpke-interop-cargo-tree.txt
+
+      - name: Upload generated lockfile and dependency graph
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hpke-interop-smoke-resolution
+          path: |
+            experiments/hpke-interop-smoke/Cargo.lock
+            hpke-interop-cargo-tree.txt
+          if-no-files-found: warn
+          retention-days: 14
