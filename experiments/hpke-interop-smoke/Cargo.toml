@@ -20,6 +20,7 @@ hpke = { version = "=0.15.2", default-features = false, features = [
     "x25519",
     "nistp",
     "hkdfsha2",
+    "shake",
 ] }
 # Match the exact ML-KEM backend version used by aegis-pq-core.
 ml-kem = { version = "=0.3.4", default-features = false, features = ["getrandom", "zeroize"] }
