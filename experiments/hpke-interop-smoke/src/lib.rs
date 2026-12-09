@@ -524,3 +524,86 @@ fn pinned_mlkem1024_p384_hkdf_sha384_aes256gcm_vector() {
     }
 }
 
+
+
+/// Compile- and runtime-check the crate's single-stage KDF API with the
+/// KEM/AEAD combinations needed by the remaining applicable pinned vectors.
+/// These are API smoke tests, not deterministic vector-conformance tests.
+fn shake_kdf_api_round_trip<K, D, A>()
+where
+    K: KemTrait,
+    D: hpke::kdf::Kdf,
+    A: hpke::aead::Aead,
+{
+    let (recipient_sk, recipient_pk) = K::gen_keypair();
+    let (enc, mut sender) = setup_sender::<A, D, K>(
+        &OpModeS::Base,
+        &recipient_pk,
+        b"AEGIS-PQ HPKE single-stage KDF API smoke test",
+    ).expect("sender setup with single-stage KDF");
+    let aad = b"API smoke AAD";
+    let plaintext = b"API smoke plaintext";
+    let ciphertext = sender.seal(plaintext, aad).expect("single-stage KDF seal");
+    let mut receiver = setup_receiver::<A, D, K>(
+        &OpModeR::Base,
+        &recipient_sk,
+        &enc,
+        b"AEGIS-PQ HPKE single-stage KDF API smoke test",
+    ).expect("receiver setup with single-stage KDF");
+    let opened = receiver.open(&ciphertext, aad).expect("single-stage KDF open");
+    assert_eq!(opened.as_slice(), plaintext);
+}
+
+#[test]
+fn shake128_api_with_p256_aes128() {
+    shake_kdf_api_round_trip::<
+        hpke::kem::DhP256HkdfSha256,
+        hpke::kdf::KdfShake128,
+        AesGcm128,
+    >();
+}
+
+#[test]
+fn shake256_api_with_p384_aes256() {
+    shake_kdf_api_round_trip::<
+        hpke::kem::DhP384HkdfSha384,
+        hpke::kdf::KdfShake256,
+        AesGcm256,
+    >();
+}
+
+#[test]
+fn turboshake128_api_with_x25519_chacha() {
+    shake_kdf_api_round_trip::<
+        hpke::kem::X25519HkdfSha256,
+        hpke::kdf::KdfTurboShake128,
+        ChaCha20Poly1305,
+    >();
+}
+
+#[test]
+fn shake128_api_with_mlkem768_p256_aes256() {
+    shake_kdf_api_round_trip::<
+        MlKem768P256,
+        hpke::kdf::KdfShake128,
+        AesGcm256,
+    >();
+}
+
+#[test]
+fn shake256_api_with_xwing_chacha() {
+    shake_kdf_api_round_trip::<
+        XWing,
+        hpke::kdf::KdfShake256,
+        ChaCha20Poly1305,
+    >();
+}
+
+#[test]
+fn turboshake256_api_with_mlkem1024_aes128() {
+    shake_kdf_api_round_trip::<
+        MlKem1024,
+        hpke::kdf::KdfTurboShake256,
+        AesGcm128,
+    >();
+}
