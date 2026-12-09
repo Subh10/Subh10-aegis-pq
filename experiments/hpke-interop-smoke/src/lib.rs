@@ -4,9 +4,9 @@
 //! complete draft conformance, protocol security, or production readiness.
 
 use hpke::{
-    aead::{AesGcm128, AesGcm256},
+    aead::{AesGcm128, AesGcm256, ChaCha20Poly1305},
     kdf::{HkdfSha256, HkdfSha384},
-    kem::{Kem as KemTrait, MlKem768, MlKem768P256, MlKem1024},
+    kem::{Kem as KemTrait, MlKem768, MlKem768P256, MlKem1024, MlKem1024P384, XWing},
     setup_receiver, setup_sender, setup_sender_with_rng, Deserializable, OpModeR, OpModeS,
     Serializable,
 };
@@ -55,6 +55,39 @@ fn ml_kem_768_p256_hybrid_base_mode_round_trip() { base_mode_round_trip::<MlKem7
 #[test]
 fn ml_kem_768_p256_hybrid_base_mode_rejects_altered_aad() {
     altered_aad_must_fail::<MlKem768P256>();
+}
+
+
+#[test]
+fn x_wing_hkdf_sha256_chacha20poly1305_base_mode_round_trip() {
+    let (recipient_sk, recipient_pk) = XWing::gen_keypair();
+    let (encapped_key, mut sender) =
+        setup_sender::<ChaCha20Poly1305, HkdfSha256, XWing>(
+            &OpModeS::Base, &recipient_pk, INFO,
+        ).expect("X-Wing sender setup should succeed");
+    let ciphertext = sender.seal(PLAINTEXT, AAD).expect("X-Wing seal");
+    let mut receiver = setup_receiver::<ChaCha20Poly1305, HkdfSha256, XWing>(
+        &OpModeR::Base, &recipient_sk, &encapped_key, INFO,
+    ).expect("X-Wing receiver setup should succeed");
+    let plaintext = receiver.open(&ciphertext, AAD).expect("X-Wing open");
+    assert_eq!(plaintext.as_slice(), PLAINTEXT);
+    assert!(receiver.open(&ciphertext, b"altered AAD").is_err());
+}
+
+#[test]
+fn mlkem1024_p384_hkdf_sha384_aes256gcm_base_mode_round_trip() {
+    let (recipient_sk, recipient_pk) = MlKem1024P384::gen_keypair();
+    let (encapped_key, mut sender) =
+        setup_sender::<AesGcm256, HkdfSha384, MlKem1024P384>(
+            &OpModeS::Base, &recipient_pk, INFO,
+        ).expect("ML-KEM-1024/P-384 sender setup should succeed");
+    let ciphertext = sender.seal(PLAINTEXT, AAD).expect("hybrid seal");
+    let mut receiver = setup_receiver::<AesGcm256, HkdfSha384, MlKem1024P384>(
+        &OpModeR::Base, &recipient_sk, &encapped_key, INFO,
+    ).expect("ML-KEM-1024/P-384 receiver setup should succeed");
+    let plaintext = receiver.open(&ciphertext, AAD).expect("hybrid open");
+    assert_eq!(plaintext.as_slice(), PLAINTEXT);
+    assert!(receiver.open(&ciphertext, b"altered AAD").is_err());
 }
 
 #[derive(Deserialize)]
