@@ -47,10 +47,10 @@ jobs:
         run: cargo fuzz build
       - name: Extended AEAD open campaign
         working-directory: fuzz
-        run: cargo fuzz run aead_open -- -max_total_time=300 -max_len=4126 -timeout=10 -rss_limit_mb=2048
+        run: cargo fuzz run aead_open -- -max_total_time=300 -max_len=4126 -timeout=10 -rss_limit_mb=2048 -timeout=10 -rss_limit_mb=2048
       - name: Extended authenticated AEAD round-trip campaign
         working-directory: fuzz
-        run: cargo fuzz run aead_roundtrip -- -max_total_time=300 -max_len=4126
+        run: cargo fuzz run aead_roundtrip -- -max_total_time=300 -max_len=4126 -timeout=10 -rss_limit_mb=2048
       - name: Extended HKDF bounds campaign
         working-directory: fuzz
         run: cargo fuzz run hkdf_inputs -- -max_total_time=300 -max_len=4096 -timeout=10 -rss_limit_mb=2048
