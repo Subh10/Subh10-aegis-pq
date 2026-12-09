@@ -100,11 +100,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          set +e
           cargo run --locked \
             --manifest-path "$RUNNER_TEMP/hpke-pq-reference/reference-implementation/Cargo.toml" \
             --bin verify-test-vectors \
             < hpke-pq-test-vectors.json \
-            2>&1 | tee hpke-reference-verification.txt
+            > hpke-reference-verification.txt 2>&1
+          verifier_status=$?
+          set -e
+          cat hpke-reference-verification.txt
+          test "$verifier_status" -eq 0
+          grep -Eq 'Passed: 13' hpke-reference-verification.txt
+          grep -Eq 'Failed: 0' hpke-reference-verification.txt
+          grep -Eq 'Total:[[:space:]]+13' hpke-reference-verification.txt
 
       - name: Record reference dependency graph
         run: |
