@@ -1,4 +1,5 @@
 name: HPKE interoperability smoke (experimental)
+# Runs the candidate harness and strict pinned-reference vector assertions.
 
 on:
   pull_request:
