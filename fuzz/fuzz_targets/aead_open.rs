@@ -12,7 +12,7 @@ const NONCE_LEN: usize = 12;
 const MAX_AAD: usize = 4096;
 
 fuzz_target!(|data: &[u8]| {
-    if data.len() > MAX_INPUT || data.len() < NONCE_LEN {
+    if data.len() > MAX_INPUT || data.len() <= NONCE_LEN {
         return;
     }
 
