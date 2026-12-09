@@ -4,9 +4,9 @@
 //! complete draft conformance, protocol security, or production readiness.
 
 use hpke::{
-    aead::AesGcm128,
-    kdf::HkdfSha256,
-    kem::{Kem as KemTrait, MlKem768, MlKem768P256},
+    aead::{AesGcm128, AesGcm256},
+    kdf::{HkdfSha256, HkdfSha384},
+    kem::{Kem as KemTrait, MlKem768, MlKem768P256, MlKem1024},
     setup_receiver, setup_sender, setup_sender_with_rng, Deserializable, OpModeR, OpModeS,
     Serializable,
 };
@@ -187,6 +187,71 @@ fn pinned_draft05_mlkem768_hkdf_sha256_aes128gcm_vector() {
 
         // The vector nonce is the sequence-derived nonce. Ciphertext equality
         // above validates the same nonce/key/AAD combination end-to-end.
+        assert_eq!(decode_hex(&encryption.nonce).len(), 12);
+    }
+
+    for export in &vector.exports {
+        let context = decode_hex(&export.exporter_context);
+        let mut output = vec![0u8; export.length];
+        sender.export(&context, &mut output).expect("HPKE exporter");
+        assert_eq!(output, decode_hex(&export.exported_value));
+    }
+}
+
+
+#[test]
+fn pinned_mlkem1024_hkdf_sha384_aes256gcm_vector() {
+    // Vector index 2: mode=Base, KEM=0x0042, KDF=0x0002, AEAD=0x0002.
+    let path = std::env::var("HPKE_PQ_VECTOR_PATH")
+        .expect("CI must set HPKE_PQ_VECTOR_PATH to the pinned vector file");
+    let bytes = std::fs::read(path).expect("read pinned vector file");
+    let vectors: Vec<Vector> = serde_json::from_slice(&bytes).expect("parse pinned vectors");
+    let vector = vectors.get(2).expect("vector index 2 exists");
+
+    assert_eq!((vector.mode, vector.kem_id, vector.kdf_id, vector.aead_id), (0, 0x0042, 2, 2));
+
+    let ikm_r = decode_hex(&vector.ikm_r);
+    let expected_sk = decode_hex(&vector.sk_rm);
+    let expected_pk = decode_hex(&vector.pk_rm);
+    let (recipient_sk, recipient_pk) = MlKem1024::derive_keypair(&ikm_r);
+    assert_eq!(recipient_sk.to_bytes().as_slice(), expected_sk.as_slice());
+    assert_eq!(recipient_pk.to_bytes().as_slice(), expected_pk.as_slice());
+
+    let ikm_e = decode_hex(&vector.ikm_e);
+    let expected_shared_secret = decode_hex(&vector.shared_secret);
+    let mut kem_rng = FixedRng { remaining: &ikm_e };
+    let (shared_secret, encapped) =
+        MlKem1024::encap_with_rng(&recipient_pk, None, &mut kem_rng)
+            .expect("deterministic ML-KEM-1024 encapsulation");
+    assert_eq!(shared_secret.0.as_slice(), expected_shared_secret.as_slice());
+    assert_eq!(encapped.to_bytes().as_slice(), decode_hex(&vector.enc).as_slice());
+    assert!(kem_rng.remaining.is_empty(), "KEM must consume the complete ikmE input");
+
+    let info = decode_hex(&vector.info);
+    let mut sender_rng = FixedRng { remaining: &ikm_e };
+    let (sender_enc, mut sender) =
+        setup_sender_with_rng::<AesGcm256, HkdfSha384, MlKem1024>(
+            &OpModeS::Base, &recipient_pk, &info, &mut sender_rng,
+        ).expect("deterministic HPKE sender setup");
+    assert_eq!(sender_enc.to_bytes().as_slice(), decode_hex(&vector.enc).as_slice());
+    assert!(sender_rng.remaining.is_empty(), "sender setup must consume the complete ikmE input");
+
+    let encapped_for_receiver =
+        <MlKem1024 as KemTrait>::EncappedKey::from_bytes(&decode_hex(&vector.enc))
+            .expect("decode vector encapsulation");
+    let mut receiver =
+        setup_receiver::<AesGcm256, HkdfSha384, MlKem1024>(
+            &OpModeR::Base, &recipient_sk, &encapped_for_receiver, &info,
+        ).expect("HPKE receiver setup");
+
+    for (index, encryption) in vector.encryptions.iter().enumerate() {
+        let aad = decode_hex(&encryption.aad);
+        let plaintext = decode_hex(&encryption.pt);
+        let expected_ciphertext = decode_hex(&encryption.ct);
+        let ciphertext = sender.seal(&plaintext, &aad).expect("HPKE seal");
+        assert_eq!(ciphertext, expected_ciphertext, "ciphertext mismatch at sequence {index}");
+        let opened = receiver.open(&expected_ciphertext, &aad).expect("HPKE open");
+        assert_eq!(opened, plaintext, "plaintext mismatch at sequence {index}");
         assert_eq!(decode_hex(&encryption.nonce).len(), 12);
     }
 
