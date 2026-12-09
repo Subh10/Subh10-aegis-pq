@@ -1,6 +1,6 @@
 # HPKE-PQ interoperability vector pin
 
-Status: immutable source verified; **one deterministic vector case passes in the candidate Rust implementation. Full-suite conformance is not claimed.**
+Status: immutable source verified; **three deterministic vector cases pass in the candidate Rust implementation. Full-suite conformance is not claimed.**
 
 ## Immutable inputs
 
@@ -21,27 +21,23 @@ Immutable vector URL:
 
 CI verifies the downloaded file's byte length and Git blob identity before tests run.
 
-## First candidate result
+## Candidate vector results
 
-CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48357119456
+Latest CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48358270860
 
-Tested vector index 1:
+Seven tests passed, including the three deterministic vector tests below.
 
-- Mode: Base (0)
-- KEM: ML-KEM-768 (0x0041)
-- KDF: HKDF-SHA-256 (0x0001)
-- AEAD: AES-128-GCM (0x0001)
+| Vector index | KEM | KDF | AEAD | Result |
+|---:|---|---|---|---|
+| 1 | ML-KEM-768 (0x0041) | HKDF-SHA-256 (0x0001) | AES-128-GCM (0x0001) | Pass |
+| 2 | ML-KEM-1024 (0x0042) | HKDF-SHA-384 (0x0002) | AES-256-GCM (0x0002) | Pass |
+| 3 | ML-KEM-768 + P-256 (0x0050) | HKDF-SHA-256 (0x0001) | AES-128-GCM (0x0001) | Pass |
 
-The test passed byte-for-byte comparisons for:
+For each case, tests compare deterministic recipient private/public key derivation, KEM shared secret, encapsulated key, all ten ciphertexts, all ten receiver-opened plaintexts, and all five exporter outputs. The nonce field's 12-byte length is checked; nonce bytes, HPKE key, base nonce, and exporter secret are not independently exposed/compared.
 
-- deterministic recipient private-key and public-key derivation;
-- KEM shared secret;
-- encapsulated key;
-- all ten ciphertexts;
-- all ten corresponding receiver-opened plaintexts;
-- all five exporter outputs.
+**Hybrid RNG note:** vector index 3 supplies 160 bytes in `ikmE`; the candidate consumes the first 64 bytes. The remaining 96 bytes are unused by this implementation's RNG path. Despite that difference, the encapsulated key, shared secret, ciphertexts, and exporter outputs match the vector exactly. Preserve this observation rather than silently treating the RNG consumption patterns as identical.
 
-The test also verifies the vector file's immutable identity. This is **one of thirteen vectors**, and only this exact suite/mode/case has been exercised against the pinned vector set. The nonce field's expected length is checked; nonce bytes, HPKE key, base nonce, and exporter secret are not independently exposed/compared by this test. Ciphertext and exporter comparisons exercise the derived context end-to-end.
+These are **three of thirteen vectors**. The other ten are not yet accounted for.
 
 ## Reference implementation dependency caveat
 
@@ -56,17 +52,17 @@ The pinned reference lockfile resolves the latter to commit:
 
 This is a separate reference implementation and dependency set. Do not treat its old pre-release ML-KEM dependency as interchangeable with AEGIS-PQ's pinned `ml-kem 0.3.4`. Preserve both dependency graphs and report which implementation produced each result.
 
-## Remaining harness behavior
+## Remaining work
 
 1. Account for all 13 vectors: run supported cases and enumerate unsupported suites explicitly; never count skipped vectors as passes.
 2. Cross-check the same supported vector set against the separately pinned working-group reference implementation.
 3. Add malformed-key, wrong-suite/context, modified-ciphertext, and negative-input tests.
-4. Record the exact Rust toolchain, crate versions, Cargo.lock, vector commit, vector hash, and per-vector outcome in CI artifacts.
-5. Commit and review the generated candidate Cargo.lock before treating dependency resolution as repository-pinned.
+4. Commit and review the generated candidate Cargo.lock before treating dependency resolution as repository-pinned.
+5. Record exact toolchain, crate versions, lockfile, vector commit/hash, and per-vector outcomes in CI artifacts.
 
 ## Candidate limitation
 
-RustCrypto `hpke 0.15.2` documentation describes pure PQ support against draft-04. Passing the one pinned vector is evidence for that case only; it does not establish full draft-05 conformance. Compare the pinned working-group draft text with the exact Datatracker revision before making a draft-version conformance claim.
+RustCrypto `hpke 0.15.2` documentation describes pure PQ support against draft-04. Passing three pinned vectors is evidence for those cases only; it does not establish full draft-05 conformance. Compare the pinned working-group draft text with the exact Datatracker revision before making a draft-version conformance claim.
 
 Base mode does not authenticate the sender. These tests do not establish client/service identity, forward secrecy, replay protection, service-key trust, response authentication, or a production wire protocol.
 
