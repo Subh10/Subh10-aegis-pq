@@ -7,7 +7,7 @@
 
 use hpke::{
     aead::{AesGcm128, AesGcm256, ChaCha20Poly1305},
-    kdf::{HkdfSha256, HkdfSha384},
+    kdf::{HkdfSha256, HkdfSha384, KdfShake128, KdfShake256, KdfTurboShake128, KdfTurboShake256},
     kem::{Kem as KemTrait, MlKem768, MlKem768P256, MlKem1024, MlKem1024P384, XWing},
     setup_receiver, setup_sender, setup_sender_with_rng, Deserializable, OpModeR, OpModeS,
     Serializable,
@@ -606,4 +606,144 @@ fn turboshake256_api_with_mlkem1024_aes128() {
         hpke::kdf::KdfTurboShake256,
         AesGcm128,
     >();
+}
+
+
+/// Compare a candidate suite against one complete pinned draft-05 vector.
+/// This validates deterministic KEM setup, HPKE ciphertexts, receiver opens,
+/// and exporter outputs; it is not a general-purpose protocol test.
+fn compare_pinned_vector<K, D, A>(index: usize, expected_ids: (u16, u16, u16))
+where
+    K: KemTrait,
+    D: hpke::kdf::Kdf,
+    A: hpke::aead::Aead,
+{
+    let path = std::env::var("HPKE_PQ_VECTOR_PATH")
+        .expect("CI must set HPKE_PQ_VECTOR_PATH to the pinned vector file");
+    let bytes = std::fs::read(path).expect("read pinned vector file");
+    let vectors: Vec<Vector> = serde_json::from_slice(&bytes).expect("parse pinned vectors");
+    let vector = vectors.get(index).expect("requested vector index exists");
+
+    assert_eq!(
+        (vector.kem_id, vector.kdf_id, vector.aead_id),
+        expected_ids,
+        "suite identifiers at vector index {index}"
+    );
+
+    let ikm_r = decode_hex(&vector.ikm_r);
+    let (recipient_sk, recipient_pk) = K::derive_keypair(&ikm_r);
+    assert_eq!(
+        recipient_sk.to_bytes().as_slice(),
+        decode_hex(&vector.sk_rm).as_slice(),
+        "recipient private-key derivation at vector index {index}"
+    );
+    assert_eq!(
+        recipient_pk.to_bytes().as_slice(),
+        decode_hex(&vector.pk_rm).as_slice(),
+        "recipient public-key derivation at vector index {index}"
+    );
+
+    let ikm_e = decode_hex(&vector.ikm_e);
+    let info = decode_hex(&vector.info);
+    let mut sender_rng = FixedRng { remaining: &ikm_e };
+    let (sender_enc, mut sender) =
+        setup_sender_with_rng::<A, D, K>(&OpModeS::Base, &recipient_pk, &info, &mut sender_rng)
+            .expect("deterministic HPKE sender setup");
+    assert_eq!(
+        sender_enc.to_bytes().as_slice(),
+        decode_hex(&vector.enc).as_slice(),
+        "encapsulation at vector index {index}"
+    );
+
+    let encapped_for_receiver =
+        <K as KemTrait>::EncappedKey::from_bytes(&decode_hex(&vector.enc))
+            .expect("decode vector encapsulation");
+    let mut receiver =
+        setup_receiver::<A, D, K>(&OpModeR::Base, &recipient_sk, &encapped_for_receiver, &info)
+            .expect("HPKE receiver setup");
+
+    for (sequence, encryption) in vector.encryptions.iter().enumerate() {
+        let aad = decode_hex(&encryption.aad);
+        let plaintext = decode_hex(&encryption.pt);
+        let expected_ciphertext = decode_hex(&encryption.ct);
+        let ciphertext = sender.seal(&plaintext, &aad).expect("HPKE seal");
+        assert_eq!(
+            ciphertext, expected_ciphertext,
+            "ciphertext mismatch at vector index {index}, sequence {sequence}"
+        );
+        let opened = receiver
+            .open(&expected_ciphertext, &aad)
+            .expect("HPKE open");
+        assert_eq!(
+            opened, plaintext,
+            "plaintext mismatch at vector index {index}, sequence {sequence}"
+        );
+        assert_eq!(
+            decode_hex(&encryption.nonce).len(),
+            A::NONCE_SIZE,
+            "nonce length at vector index {index}, sequence {sequence}"
+        );
+    }
+
+    for (export_index, export) in vector.exports.iter().enumerate() {
+        let context = decode_hex(&export.exporter_context);
+        let mut output = vec![0u8; export.length];
+        sender.export(&context, &mut output).expect("HPKE exporter");
+        assert_eq!(
+            output,
+            decode_hex(&export.exported_value),
+            "exporter mismatch at vector index {index}, export {export_index}"
+        );
+    }
+}
+
+#[test]
+fn pinned_p256_shake128_aes128gcm_vector() {
+    compare_pinned_vector::<
+        hpke::kem::DhP256HkdfSha256,
+        KdfShake128,
+        AesGcm128,
+    >(6, (0x0010, 0x0010, 0x0001));
+}
+
+#[test]
+fn pinned_p384_shake256_aes256gcm_vector() {
+    compare_pinned_vector::<
+        hpke::kem::DhP384HkdfSha384,
+        KdfShake256,
+        AesGcm256,
+    >(7, (0x0011, 0x0011, 0x0002));
+}
+
+#[test]
+fn pinned_x25519_turboshake128_chacha_vector() {
+    compare_pinned_vector::<
+        hpke::kem::X25519HkdfSha256,
+        KdfTurboShake128,
+        ChaCha20Poly1305,
+    >(8, (0x0020, 0x0012, 0x0003));
+}
+
+#[test]
+fn pinned_mlkem768_p256_shake128_aes256gcm_vector() {
+    compare_pinned_vector::<MlKem768P256, KdfShake128, AesGcm256>(
+        10,
+        (0x0050, 0x0010, 0x0002),
+    );
+}
+
+#[test]
+fn pinned_xwing_shake256_chacha_vector() {
+    compare_pinned_vector::<XWing, KdfShake256, ChaCha20Poly1305>(
+        11,
+        (0x647a, 0x0011, 0x0003),
+    );
+}
+
+#[test]
+fn pinned_mlkem1024_turboshake256_aes128gcm_vector() {
+    compare_pinned_vector::<MlKem1024, KdfTurboShake256, AesGcm128>(
+        12,
+        (0x0042, 0x0013, 0x0001),
+    );
 }
