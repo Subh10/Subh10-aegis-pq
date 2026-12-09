@@ -38,6 +38,8 @@ jobs:
       - name: Test deterministic seed corpus contracts
         working-directory: fuzz
         run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Verify fuzz dependency lockfile
+        run: cargo check --manifest-path fuzz/Cargo.toml --locked
       - name: Generate deterministic seed corpora
         working-directory: fuzz
         run: python3 scripts/seed_corpora.py
