@@ -53,9 +53,10 @@ cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088
 The pull-request workflow records the Rust, Cargo, and cargo-fuzz versions,
 then builds all four targets and runs short 256-input smoke campaigns after
 the deterministic input-contract tests. Both fuzz workflows pin the nightly
-toolchain date and cargo-fuzz version; the fuzz package does not yet have a
-committed Cargo.lock, so its full transitive dependency resolution is not
-claimed to be bit-for-bit reproducible. The scheduled
+toolchain date and cargo-fuzz version, pin GitHub Actions to immutable commit
+SHAs, and disable persisted checkout credentials. The fuzz package does not
+yet have a committed Cargo.lock, so its full transitive dependency resolution
+is not claimed to be bit-for-bit reproducible. The scheduled
 workflow runs up to five minutes per target, with target-specific maximum
 input sizes. A passing smoke or scheduled campaign is only evidence that
 those bounded executions completed; it is not exhaustive fuzzing, a proof of
