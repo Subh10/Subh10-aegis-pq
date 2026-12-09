@@ -10,7 +10,7 @@
 
 AEGIS-PQ currently provides ML-KEM-768, HKDF-SHA-256 derivation, and AES-256-GCM-SIV as separate opt-in primitives. These primitives are not, by themselves, a secure end-to-end protocol. In particular, an ML-KEM public key does not authenticate its owner, and a KEM shared secret does not define peer identity, transcript binding, key confirmation, replay handling, or response authentication.
 
-The target deployment keeps TLS 1.3 as the mandatory transport baseline while allowing an API client to protect application payloads for a destination service beyond gateways, reverse proxies, load balancers, or service meshes that terminate TLS. Intermediaries may route using explicitly permitted metadata but must not receive protected payload plaintext.
+The target deployment requirement has been confirmed: protected API payloads must remain confidential after passing through TLS-terminating gateways, reverse proxies, load balancers, or service meshes, so that only the destination application service can decrypt them. TLS 1.3 remains the mandatory transport baseline. Intermediaries may route using explicitly permitted metadata but must not receive protected payload plaintext.
 
 ## 2. Constraints that are already decided
 
@@ -22,6 +22,7 @@ The target deployment keeps TLS 1.3 as the mandatory transport baseline while al
 6. **Do not claim metadata confidentiality.** Routing fields, sizes, timing, and any explicitly exposed headers may remain visible.
 7. **Fail closed.** Unknown suite identifiers, unsupported versions, malformed frames, failed authentication, missing replay state, and untrusted key packages must not fall back to weaker protection.
 8. **No production implementation before the construction, key trust model, replay model, and independent review gate are satisfied.**
+9. **Application-layer payload protection is a confirmed product requirement** for deployments where TLS terminates before the destination application service; endpoint TLS alone does not satisfy that deployment profile.
 
 ## 3. Candidate construction paths
 
@@ -34,7 +35,7 @@ The target deployment keeps TLS 1.3 as the mandatory transport baseline while al
 
 ## 4. Provisional direction
 
-The next engineering task is a standards and interoperability evaluation, not handshake implementation.
+The next engineering task is a standards and interoperability evaluation, not handshake implementation. Because application-layer payload confidentiality across TLS-terminating intermediaries is required, the HPKE-based application-envelope path is the primary candidate to evaluate. This is a candidate selection for evaluation only, not approval of HPKE, a particular PQ suite, or a production protocol.
 
 - First determine whether the deployment can terminate TLS 1.3 at the actual destination service. If yes, prefer standard transport security and avoid a second protocol layer unless a documented requirement remains.
 - Where TLS termination by an intermediary is unavoidable, evaluate an HPKE-based application envelope against the requirements below. Do not assume RFC 9180's classical base/auth modes automatically provide a post-quantum authenticated protocol. The exact PQ KEM/KDF/AEAD suite and its standards status must be pinned and independently assessed.
