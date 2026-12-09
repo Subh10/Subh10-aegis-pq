@@ -24,6 +24,16 @@ fn base_mode_round_trip<K: KemTrait>() {
         setup_sender::<AesGcm128, HkdfSha256, K>(&OpModeS::Base, &recipient_pk, INFO)
             .expect("sender setup should accept generated recipient key");
     let ciphertext = sender.seal(PLAINTEXT, AAD).expect("sender should encrypt");
+    let mut wrong_info_receiver = setup_receiver::<AesGcm128, HkdfSha256, K>(
+        &OpModeR::Base, &recipient_sk, &encapped_key, b"wrong HPKE info",
+    ).expect("receiver setup with alternate info should parse");
+    assert!(wrong_info_receiver.open(&ciphertext, AAD).is_err());
+    let mut tamper_receiver = setup_receiver::<AesGcm128, HkdfSha256, K>(
+        &OpModeR::Base, &recipient_sk, &encapped_key, INFO,
+    ).expect("receiver setup for tamper test");
+    let mut altered_ciphertext = ciphertext.clone();
+    altered_ciphertext[0] ^= 1;
+    assert!(tamper_receiver.open(&altered_ciphertext, AAD).is_err());
     let mut receiver = setup_receiver::<AesGcm128, HkdfSha256, K>(
         &OpModeR::Base, &recipient_sk, &encapped_key, INFO,
     ).expect("receiver setup should accept sender encapsulation");
@@ -66,6 +76,16 @@ fn x_wing_hkdf_sha256_chacha20poly1305_base_mode_round_trip() {
             &OpModeS::Base, &recipient_pk, INFO,
         ).expect("X-Wing sender setup should succeed");
     let ciphertext = sender.seal(PLAINTEXT, AAD).expect("X-Wing seal");
+    let mut wrong_info_receiver = setup_receiver::<ChaCha20Poly1305, HkdfSha256, XWing>(
+        &OpModeR::Base, &recipient_sk, &encapped_key, b"wrong HPKE info",
+    ).expect("X-Wing receiver setup with alternate info");
+    assert!(wrong_info_receiver.open(&ciphertext, AAD).is_err());
+    let mut tamper_receiver = setup_receiver::<ChaCha20Poly1305, HkdfSha256, XWing>(
+        &OpModeR::Base, &recipient_sk, &encapped_key, INFO,
+    ).expect("X-Wing tamper receiver setup");
+    let mut altered_ciphertext = ciphertext.clone();
+    altered_ciphertext[0] ^= 1;
+    assert!(tamper_receiver.open(&altered_ciphertext, AAD).is_err());
     let mut receiver = setup_receiver::<ChaCha20Poly1305, HkdfSha256, XWing>(
         &OpModeR::Base, &recipient_sk, &encapped_key, INFO,
     ).expect("X-Wing receiver setup should succeed");
@@ -82,6 +102,16 @@ fn mlkem1024_p384_hkdf_sha384_aes256gcm_base_mode_round_trip() {
             &OpModeS::Base, &recipient_pk, INFO,
         ).expect("ML-KEM-1024/P-384 sender setup should succeed");
     let ciphertext = sender.seal(PLAINTEXT, AAD).expect("hybrid seal");
+    let mut wrong_info_receiver = setup_receiver::<AesGcm256, HkdfSha384, MlKem1024P384>(
+        &OpModeR::Base, &recipient_sk, &encapped_key, b"wrong HPKE info",
+    ).expect("ML-KEM-1024/P-384 alternate-info setup");
+    assert!(wrong_info_receiver.open(&ciphertext, AAD).is_err());
+    let mut tamper_receiver = setup_receiver::<AesGcm256, HkdfSha384, MlKem1024P384>(
+        &OpModeR::Base, &recipient_sk, &encapped_key, INFO,
+    ).expect("ML-KEM-1024/P-384 tamper receiver setup");
+    let mut altered_ciphertext = ciphertext.clone();
+    altered_ciphertext[0] ^= 1;
+    assert!(tamper_receiver.open(&altered_ciphertext, AAD).is_err());
     let mut receiver = setup_receiver::<AesGcm256, HkdfSha384, MlKem1024P384>(
         &OpModeR::Base, &recipient_sk, &encapped_key, INFO,
     ).expect("ML-KEM-1024/P-384 receiver setup should succeed");
