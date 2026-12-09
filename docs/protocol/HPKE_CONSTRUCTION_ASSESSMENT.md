@@ -82,3 +82,44 @@ A deployment may be able to meet its security goal through TLS 1.3, authenticate
 No production protocol implementation is authorized by this assessment. Before a protocol implementation PR is opened, the project must record a concrete construction choice, exact draft/RFC and suite revision, peer-authentication profile, key-package trust model, forward-secrecy decision, transcript/framing specification, replay/idempotency model, and negative-test matrix. The complete design must receive independent cryptographic/protocol review before production use.
 
 The current AEGIS-PQ primitive APIs remain experimental and feature-gated. No FIPS validation, certification, formal verification, side-channel assessment, independent security audit, or production readiness is claimed.
+
+
+## 7. Standards snapshot and candidate comparison (2026-12-09)
+
+This dated snapshot records the public documents checked on 2026-12-09. Recheck Datatracker and IANA before implementation because Internet-Drafts and registry references can change.
+
+- The current PQ suite draft is draft-ietf-hpke-pq-05, published 2026-07-06 and expiring 2027-01-07. It defines standalone ML-KEM and PQ/traditional hybrid KEM candidates, plus SHA-3-family KDF options. It remains an Internet-Draft, not an RFC.
+- The IETF HPKE working group is active and chartered to publish HPKE as a Standards Track specification and define PQ and hybrid suites. Do not infer final approval from the working group's charter or milestone.
+- The IANA registry snapshot was last updated 2026-11-10. It lists ML-KEM-768 as 0x0041, MLKEM768-P256 as 0x0050, MLKEM1024-P384 as 0x0051, and MLKEM768-X25519 as 0x647A. All four entries show Auth=no. The registry currently references draft revisions that do not exactly match the current PQ draft revision; treat this as a version-alignment item to verify, not evidence that the draft has been finalized.
+- The PQ draft explicitly says its ML-KEM and hybrid KEMs do not support HPKE AuthEncap/AuthDecap. It identifies PSK-authenticated HPKE or digital signatures as possible alternatives. KEM selection alone does not solve client identity.
+- The draft's hybrid rationale is defense in depth: assuming ML-KEM security, pure-PQ and hybrid candidates aim to resist quantum attackers; hybrid candidates additionally aim to retain classical security if the PQ component fails. This is a threat-model choice, not a blanket claim that hybrid is always superior.
+- Candidate IDs and encodings are draft-sensitive. The draft includes MLKEM768-X25519 under 0x647A and MLKEM768-P256 under 0x0050. Pin the exact draft and test-vector revision for experiments; do not hard-code these values into a stable wire protocol yet.
+
+| Candidate | Registry KEM ID | Properties | Main trade-off |
+|---|---:|---|---|
+| ML-KEM-768 | 0x0041 | Pure PQ; Auth=no | Simplest PQ candidate, but no KEM-based sender authentication and static recipient key lacks forward secrecy against later recipient-key compromise |
+| MLKEM768-P256 | 0x0050 | PQ + P-256 hybrid; Auth=no | Adds a classical hedge if the PQ component fails; larger encapsulation/public-key sizes and still no sender authentication |
+| MLKEM768-X25519 | 0x647A | PQ + X25519 hybrid; Auth=no | Similar hybrid rationale with X25519; draft/registry revision alignment must be checked |
+| ML-KEM-1024 / MLKEM1024-P384 | 0x0042 / 0x0051 | Higher ML-KEM parameter set / hybrid; Auth=no | Higher security-category target with greater message/key sizes and performance cost |
+
+### Preliminary engineering conclusion (not suite selection)
+
+Keep the HPKE application-envelope path as the leading architecture to evaluate because it avoids inventing a new KEM/KDF/AEAD composition. Do not yet select a KEM/KDF/AEAD suite. The next evidence gate is a reproducible Rust interoperability spike against the exact draft-05 test vectors, plus a written authentication and key-package profile. The spike must be isolated and labelled experimental, must not add a stable public wire format, and must not be merged as production protocol behavior.
+
+Compare a pure ML-KEM candidate and at least one hybrid candidate. Measure actual payload overhead, CPU cost, allocation behavior, and cross-implementation compatibility. Verify candidate identifiers against the exact pinned draft, not merely the live IANA table.
+
+### Authentication and forward-secrecy gates
+
+- Auth=no means the KEM operation itself does not authenticate the sender. HPKE base mode must not be described as mutual authentication. Sender identity requires a signature or authenticated credential bound to the exact request transcript; service-key packages also need an authenticated trust chain.
+- The PQ KEM candidates do not provide AuthEncap/AuthDecap. Do not silently substitute an unauthenticated base-mode envelope where a prior design expects HPKE Auth mode.
+- Static recipient-key encapsulation does not give forward secrecy against later compromise of that recipient private key. If forward secrecy is required, a fresh interactive ephemeral contribution and authenticated transcript are needed; this is a separate protocol-design gate, not something obtained by choosing a hybrid KEM in a static envelope.
+- HPKE does not supply durable replay prevention, application idempotency, authorization, or transactional side-effect control. These remain application protocol requirements.
+
+### Experimental spike acceptance criteria
+
+1. Pin draft-ietf-hpke-pq-05, the relevant base HPKE revision, exact KEM/KDF/AEAD IDs, and test-vector files by immutable revision/hash.
+2. Demonstrate Rust sender/receiver agreement against published vectors for pure ML-KEM-768 and one hybrid suite; independently reproduce at least one vector with a second implementation before calling it interoperable.
+3. Verify malformed public keys, encapsulations, ciphertexts, wrong suite IDs, altered info/AAD, wrong recipient keys, and cross-suite substitution fail closed.
+4. Record encoded public-key and encapsulation lengths, payload overhead, latency distributions, allocations, and memory bounds on pinned hardware/toolchain.
+5. Keep authentication, response binding, replay, idempotency, and forward secrecy marked unimplemented until their separate design and review gates are complete.
+6. Do not publish a stable wire format, merge protocol behavior, or claim production readiness from this spike. Independent cryptographic/protocol review remains mandatory.
