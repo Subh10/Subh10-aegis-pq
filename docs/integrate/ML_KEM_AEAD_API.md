@@ -65,6 +65,6 @@ The example omits application error handling and transport encoding. The current
 
 ## Validation scope
 
-The repository's feature-gated tests cover the ML-KEM → HKDF → AEAD round trip, authenticated-data mismatch, ciphertext tampering, nonce tampering, empty plaintext, and transport-parts reconstruction. The backend probe separately covers an RFC 8452 AES-256-GCM-SIV known-answer vector. These are regression tests for selected behavior, not a complete cryptographic validation suite.
+The repository's feature-gated tests cover the ML-KEM → HKDF → AEAD round trip, authenticated-data mismatch, ciphertext and tag tampering, nonce tampering, empty and truncated ciphertext rejection, wrong-key rejection, fresh-nonce behavior across separate seal calls, binary payload preservation, empty plaintext, and transport-parts reconstruction. The backend probe separately covers an RFC 8452 AES-256-GCM-SIV known-answer vector. These are regression tests for selected behavior, not a complete cryptographic validation suite.
 
 Keep this feature opt-in and obtain independent cryptographic and protocol review before production use.

@@ -236,6 +236,65 @@ mod tests {
     }
 
     #[test]
+    fn rejects_empty_and_truncated_ciphertexts() {
+        let key = test_key();
+
+        for malformed in [Vec::new(), vec![0_u8; 1], vec![0_u8; 15]] {
+            let ciphertext = MlKemAeadCiphertext::from_parts([0_u8; NONCE_LENGTH], malformed);
+            assert!(matches!(
+                open(&key, b"header", &ciphertext),
+                Err(MlKemAeadError::AuthenticationFailed)
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_ciphertext_when_opened_with_a_different_key() {
+        let sender_key = test_key();
+        let unrelated_key = test_key();
+        let sealed = seal(&sender_key, b"header", b"payload").expect("seal");
+
+        assert!(matches!(
+            open(&unrelated_key, b"header", &sealed),
+            Err(MlKemAeadError::AuthenticationFailed)
+        ));
+    }
+
+    #[test]
+    fn tag_tampering_is_rejected() {
+        let key = test_key();
+        let sealed = seal(&key, b"header", b"payload").expect("seal");
+        let (nonce, mut bytes) = sealed.into_parts();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 1;
+        let tampered = MlKemAeadCiphertext::from_parts(nonce, bytes);
+
+        assert!(matches!(
+            open(&key, b"header", &tampered),
+            Err(MlKemAeadError::AuthenticationFailed)
+        ));
+    }
+
+    #[test]
+    fn separate_seal_calls_generate_distinct_nonces() {
+        let key = test_key();
+        let first = seal(&key, b"header", b"same payload").expect("first seal");
+        let second = seal(&key, b"header", b"same payload").expect("second seal");
+
+        assert_ne!(first.nonce(), second.nonce());
+    }
+
+    #[test]
+    fn binary_payload_round_trips_without_modification() {
+        let key = test_key();
+        let payload = [0_u8, 0xff, 0x00, 0x80, 0x41, 0x0a, 0x7f];
+        let sealed = seal(&key, b"binary/header", &payload).expect("seal");
+        let opened = open(&key, b"binary/header", &sealed).expect("open");
+
+        assert!(opened.with_bytes(|bytes| bytes == payload));
+    }
+
+    #[test]
     fn ciphertext_round_trip_through_public_parts() {
         let key = test_key();
         let sealed = seal(&key, b"metadata", b"payload").expect("seal");
