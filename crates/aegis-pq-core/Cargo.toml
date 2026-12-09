@@ -9,6 +9,11 @@ description = "Developer-facing foundations for the AEGIS-PQ platform"
 [lib]
 path = "src/lib.rs"
 
+[[example]]
+name = "ml_kem_aead"
+path = "examples/ml_kem_aead.rs"
+required-features = ["ml-kem-aead"]
+
 [lints]
 workspace = true
 
