@@ -22,6 +22,7 @@ Relevant implementation files:
 - `fuzz/fuzz_targets/hkdf_inputs.rs`
 - `fuzz/fuzz_targets/ml_kem_decapsulate.rs`
 - `fuzz/src/lib.rs`
+- `fuzz/scripts/seed_corpora.py`
 - `.github/workflows/integrate-fuzz.yml`
 - `.github/workflows/integrate-fuzz-scheduled.yml`
 - `fuzz/Cargo.toml`
@@ -60,14 +61,15 @@ With nightly Rust and cargo-fuzz installed:
 ```sh
 cargo test --manifest-path fuzz/Cargo.toml --lib
 cd fuzz
+python3 scripts/seed_corpora.py
 cargo fuzz build
-cargo fuzz run aead_open -- -max_total_time=60 -max_len=4096
-cargo fuzz run aead_roundtrip -- -max_total_time=60 -max_len=4096
+cargo fuzz run aead_open -- -max_total_time=60 -max_len=4126
+cargo fuzz run aead_roundtrip -- -max_total_time=60 -max_len=4126
 cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096
 cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088
 ```
 
-The scheduled workflow runs for up to five minutes per target across four targets. AEAD and HKDF campaigns use a 4 KiB maximum input; the fixed-size ML-KEM decapsulation campaign uses a 1,088-byte maximum input. The workflow has a 25-minute job timeout, weekly schedule, and manual dispatch once the workflow exists on the repository's default branch. It pins Rust to `nightly-2026-12-08` and cargo-fuzz to `0.13.2`, pins checkout, toolchain-install, and artifact-upload Actions to immutable commit SHAs, disables persisted checkout credentials, and records tool versions in the run log. The fuzz package has no committed Cargo.lock yet, so transitive dependency resolution is not fully locked.
+The scheduled workflow runs for up to five minutes per target across four targets. It generates deterministic seed corpora before each campaign and retains the resulting corpora and crash artifacts. AEAD and HKDF campaigns use a 4 KiB maximum input; the fixed-size ML-KEM decapsulation campaign uses a 1,088-byte maximum input. The workflow has a 25-minute job timeout, weekly schedule, and manual dispatch once the workflow exists on the repository's default branch. It pins Rust to `nightly-2026-12-08` and cargo-fuzz to `0.13.2`, pins checkout, toolchain-install, and artifact-upload Actions to immutable commit SHAs, disables persisted checkout credentials, and records tool versions in the run log. The fuzz package has no committed Cargo.lock yet, so transitive dependency resolution is not fully locked.
 
 ## Current limitations — please preserve these distinctions
 
