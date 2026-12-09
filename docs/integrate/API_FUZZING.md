@@ -32,7 +32,8 @@ than pure parser fuzzing.
 
 ## Local use
 
-Install a nightly Rust toolchain and cargo-fuzz, then run:
+Use the workflow's pinned Rust toolchain (`nightly-2026-12-08`) and
+cargo-fuzz `0.13.2` for reproduction. Install those versions, then run:
 
 ```sh
 cargo test --manifest-path fuzz/Cargo.toml --lib
@@ -43,8 +44,12 @@ cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096
 cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088
 ```
 
-The pull-request workflow builds all three targets and runs short 256-input
-smoke campaigns after the deterministic input-contract tests. The scheduled
+The pull-request workflow records the Rust, Cargo, and cargo-fuzz versions,
+then builds all three targets and runs short 256-input smoke campaigns after
+the deterministic input-contract tests. Both fuzz workflows pin the nightly
+toolchain date and cargo-fuzz version; the fuzz package does not yet have a
+committed Cargo.lock, so its full transitive dependency resolution is not
+claimed to be bit-for-bit reproducible. The scheduled
 workflow runs up to five minutes per target, with target-specific maximum
 input sizes. A passing smoke or scheduled campaign is only evidence that
 those bounded executions completed; it is not exhaustive fuzzing, a proof of
