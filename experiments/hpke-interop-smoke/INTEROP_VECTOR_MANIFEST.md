@@ -39,11 +39,11 @@ For each case, tests compare deterministic recipient private/public key derivati
 
 **Hybrid RNG note:** vector index 3 supplies 160 bytes in `ikmE`; the candidate consumes the first 64 bytes. The remaining 96 bytes are unused by this implementation's RNG path. Despite that difference, the encapsulated key, shared secret, ciphertexts, and exporter outputs match the vector exactly. Preserve this observation rather than silently treating the RNG consumption patterns as identical.
 
-The full pinned file has now been enumerated by its exact numeric suite identifiers. Only indices 1–5 have deterministic candidate tests; the other eight are **identified but untested**, not passed or skipped as supported.
+The full pinned file has now been enumerated by its exact numeric suite identifiers. A direct attempt to add index 0 failed at compile time: `hpke 0.15.2` does not export `MlKem512` in `hpke::kem`. Therefore index 0 is **unsupported by this candidate crate's exposed KEM API**, not a runtime vector failure. Indices 1–5 have deterministic candidate tests; the other seven are identified but untested.
 
 | Index | KEM ID | KDF ID | AEAD ID | Candidate result |
 |---:|---:|---:|---:|---|
-| 0 | 0x0040 | 0x0001 | 0x0001 | Untested |
+| 0 | 0x0040 | 0x0001 | 0x0001 | Unsupported: no `MlKem512` type exported by `hpke 0.15.2` |
 | 1 | 0x0041 | 0x0001 | 0x0001 | **Pass** |
 | 2 | 0x0042 | 0x0002 | 0x0002 | **Pass** |
 | 3 | 0x0050 | 0x0001 | 0x0001 | **Pass** |
@@ -57,7 +57,7 @@ The full pinned file has now been enumerated by its exact numeric suite identifi
 | 11 | 0x647a | 0x0011 | 0x0003 | Untested |
 | 12 | 0x0042 | 0x0013 | 0x0001 | Untested |
 
-This table intentionally records registry identifiers rather than guessing human-readable names for every KDF/AEAD combination. Candidate support and vector compatibility must be established separately for each tuple. The suite inventory is now accounted for at the identifier level; vector execution coverage remains **5/13**.
+This table intentionally records registry identifiers rather than guessing human-readable names for every KDF/AEAD combination. Candidate support and vector compatibility must be established separately for each tuple. The suite inventory is now accounted for at the identifier level; vector execution coverage remains **5/13**. The failed index-0 probe was removed from the harness after confirming the candidate API limitation; its failed CI run is retained as evidence for this classification.
 
 ## Reference implementation dependency caveat
 
@@ -74,15 +74,15 @@ This is a separate reference implementation and dependency set. Do not treat its
 
 ## Remaining work
 
-1. Execute the eight identified but untested vectors where the pinned candidate supports the exact suite; record unsupported combinations with the crate/API evidence, never count skipped vectors as passes.
+1. Execute the seven remaining identified but untested vectors where the pinned candidate supports the exact suite; record unsupported combinations with crate/API evidence, never count skipped vectors as passes.
 2. Cross-check the same supported vector set against the separately pinned working-group reference implementation.
 3. Expand malformed-key and wrong-suite coverage; altered AAD, altered `info`, and modified-ciphertext rejection are now exercised.
 4. Commit and review the generated candidate Cargo.lock before treating dependency resolution as repository-pinned.
-5. Record exact toolchain, crate versions, lockfile, vector commit/hash, and per-vector outcomes in CI artifacts. Latest generated lockfile/dependency artifact: `16314417623` (SHA-256 `502378d16c5dc4c0ab100ff7a8c70b94bab783c9394cd76b19e90f3edcb4fff2`).
+5. Record exact toolchain, crate versions, lockfile, vector commit/hash, and per-vector outcomes in CI artifacts. Latest successful five-vector lockfile/dependency artifact: `16314417623` (SHA-256 `502378d16c5dc4c0ab100ff7a8c70b94bab783c9394cd76b19e90f3edcb4fff2`). The later ML-KEM-512 probe run `48366341507` failed as expected at compile time because the crate exports no `MlKem512` type; the probe has been removed.
 
 ## Candidate limitation
 
-RustCrypto `hpke 0.15.2` documentation describes pure PQ support against draft-04. Passing three pinned vectors is evidence for those cases only; it does not establish full draft-05 conformance. Compare the pinned working-group draft text with the exact Datatracker revision before making a draft-version conformance claim.
+RustCrypto `hpke 0.15.2` documentation describes pure PQ support against draft-04. Passing five pinned vectors is evidence for those cases only; it does not establish full draft-05 conformance. Compare the pinned working-group draft text with the exact Datatracker revision before making a draft-version conformance claim.
 
 Base mode does not authenticate the sender. These tests do not establish client/service identity, forward secrecy, replay protection, service-key trust, response authentication, or a production wire protocol.
 
