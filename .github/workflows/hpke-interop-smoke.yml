@@ -119,6 +119,7 @@ jobs:
           cargo tree --locked \
             --manifest-path "$RUNNER_TEMP/hpke-pq-reference/reference-implementation/Cargo.toml" \
             -e features > hpke-reference-cargo-tree.txt
+          cp "$RUNNER_TEMP/hpke-pq-reference/reference-implementation/Cargo.lock" hpke-reference-Cargo.lock
 
       - name: Upload reference verification evidence
         if: always()
@@ -129,6 +130,6 @@ jobs:
             hpke-reference-verification.txt
             hpke-reference-cargo-tree.txt
             hpke-pq-test-vectors.json
-            $RUNNER_TEMP/hpke-pq-reference/reference-implementation/Cargo.lock
+            hpke-reference-Cargo.lock
           if-no-files-found: warn
           retention-days: 14
