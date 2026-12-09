@@ -37,7 +37,25 @@ For each case, tests compare deterministic recipient private/public key derivati
 
 **Hybrid RNG note:** vector index 3 supplies 160 bytes in `ikmE`; the candidate consumes the first 64 bytes. The remaining 96 bytes are unused by this implementation's RNG path. Despite that difference, the encapsulated key, shared secret, ciphertexts, and exporter outputs match the vector exactly. Preserve this observation rather than silently treating the RNG consumption patterns as identical.
 
-These are **three of thirteen vectors**. The other ten are not yet accounted for.
+The full pinned file has now been enumerated by its exact numeric suite identifiers. Only indices 1–3 have deterministic candidate tests; the other ten are **identified but untested**, not passed or skipped as supported.
+
+| Index | KEM ID | KDF ID | AEAD ID | Candidate result |
+|---:|---:|---:|---:|---|
+| 0 | 0x0040 | 0x0001 | 0x0001 | Untested |
+| 1 | 0x0041 | 0x0001 | 0x0001 | **Pass** |
+| 2 | 0x0042 | 0x0002 | 0x0002 | **Pass** |
+| 3 | 0x0050 | 0x0001 | 0x0001 | **Pass** |
+| 4 | 0x647a | 0x0001 | 0x0003 | Untested |
+| 5 | 0x0051 | 0x0002 | 0x0002 | Untested |
+| 6 | 0x0010 | 0x0010 | 0x0001 | Untested |
+| 7 | 0x0011 | 0x0011 | 0x0002 | Untested |
+| 8 | 0x0020 | 0x0012 | 0x0003 | Untested |
+| 9 | 0x0021 | 0x0013 | 0x0003 | Untested |
+| 10 | 0x0050 | 0x0010 | 0x0002 | Untested |
+| 11 | 0x647a | 0x0011 | 0x0003 | Untested |
+| 12 | 0x0042 | 0x0013 | 0x0001 | Untested |
+
+This table intentionally records registry identifiers rather than guessing human-readable names for every KDF/AEAD combination. Candidate support and vector compatibility must be established separately for each tuple. The suite inventory is now accounted for at the identifier level; vector execution coverage remains **3/13**.
 
 ## Reference implementation dependency caveat
 
@@ -54,7 +72,7 @@ This is a separate reference implementation and dependency set. Do not treat its
 
 ## Remaining work
 
-1. Account for all 13 vectors: run supported cases and enumerate unsupported suites explicitly; never count skipped vectors as passes.
+1. Execute the ten identified but untested vectors where the pinned candidate supports the exact suite; record unsupported combinations with the crate/API evidence, never count skipped vectors as passes.
 2. Cross-check the same supported vector set against the separately pinned working-group reference implementation.
 3. Add malformed-key, wrong-suite/context, modified-ciphertext, and negative-input tests.
 4. Commit and review the generated candidate Cargo.lock before treating dependency resolution as repository-pinned.
