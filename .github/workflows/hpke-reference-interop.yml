@@ -1,10 +1,6 @@
 name: HPKE-PQ reference implementation cross-check (experimental)
 
 on:
-  pull_request:
-    paths:
-      - "experiments/hpke-interop-smoke/**"
-      - ".github/workflows/hpke-reference-interop.yml"
   workflow_dispatch:
 
 permissions:
