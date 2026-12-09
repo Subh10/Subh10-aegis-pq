@@ -1,6 +1,6 @@
 # HPKE-PQ interoperability vector pin
 
-Status: immutable source verified; **five deterministic candidate vector cases pass; the pinned reference implementation passes all 13 vectors with added strict field assertions. Full-suite candidate conformance is not claimed.**
+Status: immutable source verified; **five deterministic candidate vector cases have passed in the last completed run; six additional deterministic candidate comparisons have been added and await CI execution; the pinned reference implementation passes all 13 vectors with added strict field assertions. Full-suite candidate conformance is not claimed.**
 
 ## Immutable inputs
 
@@ -91,7 +91,7 @@ Dependency provenance remains distinct:
 - `concrete-hybrid-kem` is pinned to CFRG Git revision `e76e1939fb5bec71d3d6c206de20ca2c008f1f80`.
 - These are distinct from the candidate's `ml-kem = 0.3.4`. Candidate and reference dependency graphs are separately recorded.
 
-Candidate deterministic vector execution coverage remains **5 of 13**. The reference's 13/13 result does not increase candidate coverage. Candidate `hpke 0.15.2` does not expose `MlKem512`; vector index 0 remains unsupported by the candidate API. Six added tests now exercise the single-stage KDF API in round-trip mode, but indices 6–12 have not yet been deterministically matched to the pinned vectors; index 9 also needs an exact X448 API check.
+At the time of the last completed run recorded above, candidate deterministic vector execution coverage was **5 of 13**. The reference's 13/13 result does not increase candidate coverage. Candidate `hpke 0.15.2` does not expose `MlKem512`; vector index 0 remains unsupported by the candidate API. A subsequent candidate-only change adds six deterministic comparisons for indices 6, 7, 8, 10, 11, and 12, using the available P-256, P-384, X25519, MLKEM768-P256, X-Wing, and ML-KEM-1024 KEM APIs with SHAKE/TurboSHAKE KDFs. These new comparisons are **pending execution in GitHub Actions** and do not count toward candidate coverage until the run passes. Index 9 remains unsupported by the exact pinned candidate API (no X448 KEM implementation).
 
 ## Candidate limitation
 
