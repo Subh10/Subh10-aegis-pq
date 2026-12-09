@@ -27,37 +27,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let key_context = b"example-api/v1/request";
     let authenticated_metadata = b"POST /v1/example";
 
-    let sender_key = derive_key(
-        &sender_shared_secret,
-        protocol_salt,
-        key_context,
-    )?;
+    let sender_key = derive_key(&sender_shared_secret, protocol_salt, key_context)?;
 
     let application_payload = b"example application payload";
-    let sealed = seal(
-        &sender_key,
-        authenticated_metadata,
-        application_payload,
-    )?;
+    let sealed = seal(&sender_key, authenticated_metadata, application_payload)?;
 
     // Transport would carry kem_ciphertext, sealed.nonce(), and
     // sealed.ciphertext() in an application-defined, bounded encoding.
     // No such wire format is defined by this crate.
 
     // Receiver: decapsulate the KEM ciphertext, then derive the same key.
-    let receiver_shared_secret =
-        decapsulate(&recipient_private_key, &kem_ciphertext);
-    let receiver_key = derive_key(
-        &receiver_shared_secret,
-        protocol_salt,
-        key_context,
-    )?;
+    let receiver_shared_secret = decapsulate(&recipient_private_key, &kem_ciphertext);
+    let receiver_key = derive_key(&receiver_shared_secret, protocol_salt, key_context)?;
 
-    let opened = open(
-        &receiver_key,
-        authenticated_metadata,
-        &sealed,
-    )?;
+    let opened = open(&receiver_key, authenticated_metadata, &sealed)?;
 
     // Consume authenticated plaintext inside the scoped borrow. Do not log,
     // retain, or copy secret material or sensitive plaintext.
