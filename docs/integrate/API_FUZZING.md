@@ -7,15 +7,21 @@ ML-KEM-768 → HKDF-SHA-256 → AES-256-GCM-SIV primitive API.
 
 - `aead_open`: generates a fresh real ML-KEM keypair and derived key for each
   input, then supplies fuzz-controlled nonce, associated data, and ciphertext
-  bytes to the public `open` API. It accepts ordinary authentication failures
-  and checks for crashes or panics on bounded inputs.
+  bytes to the public `open` API. Ordinary authentication failures are valid
+  outcomes; the target checks for crashes or panics on bounded inputs.
 - `hkdf_inputs`: generates a real ML-KEM shared secret and exercises public
   HKDF derivation with fuzz-controlled salt and context, including empty and
   over-limit cases. It asserts the documented input-bound behavior.
+- `ml_kem_decapsulate`: generates a real ML-KEM-768 private key and passes
+  fuzz-controlled contents through the public `decapsulate` API. Inputs are
+  mapped to the exact 1,088-byte ML-KEM-768 ciphertext type (short inputs are
+  zero-padded). This exercises fixed-size ciphertext contents and the
+  implementation's implicit-rejection path; it does not test a variable-length
+  wire parser or malformed-length handling.
 
-Both targets cap input size. The fuzz harnesses use real cryptographic APIs,
-not mocks; key generation is intentionally part of each iteration and makes
-these smoke campaigns slower than pure parser fuzzing.
+The harnesses use real cryptographic APIs, not mocks. Key generation is
+intentionally part of each iteration and makes these smoke campaigns slower
+than pure parser fuzzing.
 
 ## Local use
 
@@ -26,19 +32,21 @@ cd fuzz
 cargo fuzz build
 cargo fuzz run aead_open -- -max_total_time=60 -max_len=4096
 cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096
+cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=4096
 ```
 
-The pull-request workflow builds both targets and runs short 256-input smoke
-campaigns. A passing smoke campaign is only evidence that those bounded
+The pull-request workflow builds all three targets and runs short 256-input
+smoke campaigns. A passing smoke campaign is only evidence that those bounded
 executions completed; it is not exhaustive fuzzing, a proof of memory safety,
 a cryptographic audit, or protocol validation.
 
 ## Scope and limitations
 
-These targets exercise API input handling only. They do not fuzz ML-KEM
-decapsulation's encoded ciphertext parser, network framing, serialization,
-peer authentication, replay handling, key-directory trust, compiler behavior,
-or native backend internals. They do not establish side-channel resistance,
+These targets exercise selected primitive API paths only. They do not fuzz
+network framing, serialization, peer authentication, replay handling,
+key-directory trust, compiler behavior, or native backend internals. The
+decapsulation target uses a fixed-size ciphertext type and therefore does not
+test length parsing. These campaigns do not establish side-channel resistance,
 FIPS validation, production readiness, or complete secret erasure.
 
 Keep the API experimental and opt-in. Protocol implementation remains gated

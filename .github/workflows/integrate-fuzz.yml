@@ -32,3 +32,6 @@ jobs:
       - name: Fuzz HKDF input bounds
         working-directory: fuzz
         run: cargo fuzz run hkdf_inputs -- -runs=256 -max_len=4096
+      - name: Fuzz ML-KEM decapsulation ciphertext contents
+        working-directory: fuzz
+        run: cargo fuzz run ml_kem_decapsulate -- -runs=256 -max_len=4096
