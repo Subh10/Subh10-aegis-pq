@@ -16,13 +16,13 @@ The harness pins RustCrypto `hpke = 0.15.2` and matches `ml-kem = 0.3.4`. It inc
 
 Each of the five deterministic vector tests compares recipient key derivation, KEM shared secret, encapsulated key, ten ciphertexts, ten receiver-opened plaintexts, and five exporter outputs. The vector nonce field's 12-byte length is checked; nonce bytes, HPKE key, base nonce, and exporter secret are not independently compared.
 
-**Observed CI result:** run [48365355052](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48365355052), commit `7c71dbda7f93fc0d97b41affe9d3edab14da3639`: 11 tests passed, 0 failed. This includes five deterministic vector tests. The pinned vector file's byte length and Git blob identity were verified before tests.
+**Last successful CI result for the five-vector harness:** run [48365355052](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48365355052), commit `7c71dbda7f93fc0d97b41affe9d3edab14da3639`: 11 tests passed, 0 failed. The subsequent ML-KEM-512 index-0 probe failed to compile because `hpke 0.15.2` does not export `MlKem512`; that unsupported probe has now been removed. The corrected harness is awaiting fresh CI. The pinned vector file's byte length and Git blob identity were verified before tests.
 
 This is **5 of 13 vectors**, not complete vector-suite conformance. For the hybrid vector, the candidate consumes the first 64 bytes of the vector's 160-byte `ikmE` input; exact encapsulated-key, shared-secret, ciphertext, and exporter comparisons pass. The remaining 96 bytes are not consumed by this candidate's RNG path.
 
 ## Draft-version limitation
 
-RustCrypto `hpke 0.15.2` documentation describes pure PQ support against draft-04 and its hybrid implementation is based on separate hybrid drafts. Passing these three exact vectors is evidence for those cases only; it does not establish complete draft-05 conformance or general interoperability across all registered suites.
+RustCrypto `hpke 0.15.2` documentation describes pure PQ support against draft-04 and its hybrid implementation is based on separate hybrid drafts. Passing these five exact vectors is evidence for those cases only; it does not establish complete draft-05 conformance or general interoperability across all registered suites.
 
 Base mode is intentionally unauthenticated: successful decryption does not establish sender identity. These tests do not implement client/service authentication, response binding, replay prevention, idempotency, forward secrecy, or a service-key directory.
 
