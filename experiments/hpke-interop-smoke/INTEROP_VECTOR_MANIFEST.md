@@ -1,6 +1,6 @@
 # HPKE-PQ interoperability vector pin
 
-Status: immutable source verified; **five deterministic vector cases pass in the candidate Rust implementation. Full-suite conformance is not claimed.**
+Status: immutable source verified; **five deterministic candidate vector cases pass; the pinned reference implementation passes all 13 vectors with added strict field assertions. Full-suite candidate conformance is not claimed.**
 
 ## Immutable inputs
 
@@ -23,7 +23,7 @@ CI verifies the downloaded file's byte length and Git blob identity before tests
 
 ## Candidate vector results
 
-Latest harness CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48371920651 (PR head `248ffd631ac76cb05bd7be3eb6726db6f7418740`; completed successfully on 2026-12-09).
+Latest harness CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48383284278 (PR head `b8d8ceb2a775e8149535353942254bae4bd68613`; completed successfully on 2026-12-09).
 
 Eleven tests passed, including five deterministic vector tests and negative-input rejection coverage.
 
@@ -72,21 +72,26 @@ Dependency provenance must distinguish declaration from resolution:
 
 ## Reference verifier result and scope
 
-Reference CI run `48377776777` consumed the exact 13-vector JSON at the pinned commit and reported `Passed: 13, Failed: 0, Total: 13`. The source implementation in `reference-implementation/src/test_vectors.rs` dispatches all 13 suite tuples and, per vector, re-derives the recipient key pair, checks serialized recipient keys, performs receiver-side decapsulation and decryption, checks each sequence nonce, and verifies exporter outputs.
+Latest reference CI run: [48383284278](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48383284278). Both jobs completed successfully. The candidate harness reported **11 passed, 0 failed**. The pinned working-group reference verifier reported **13 passed, 0 failed, 13 total**.
 
-This is meaningful reference-implementation execution, but **not a complete field-by-field comparison of every JSON vector field**. The verifier does not directly compare the supplied `shared_secret`, `key`, or `base_nonce` fields against independently derived values; its exporter check uses the vector's supplied `exporter_secret`, rather than explicitly comparing that field to the computed context exporter secret. It also does not independently re-encapsulate from `ikmE` to compare the sender-side `enc` and shared secret. Preserve these limitations in any summary.
+The reference job applied `experiments/hpke-interop-smoke/strict_reference_verifier.py` to the pinned reference source in the CI runner's temporary checkout. In addition to the upstream verifier checks, it compares:
+- derived suite identifier against the vector's `suite_id`;
+- deterministic sender re-encapsulation output against the vector's `enc`;
+- sender-derived shared secret and independently decapsulated receiver shared secret against `shared_secret`;
+- derived HPKE context `key`, `base_nonce`, and `exporter_secret` against the corresponding vector fields;
+- exporter outputs using the computed context exporter secret.
 
-The five candidate vector tests independently compare their candidate outputs against the same immutable vector values, including recipient key derivation, encapsulated key, shared secret, ten ciphertexts, ten opened plaintexts, and five exporter outputs. The reference run and candidate run therefore provide complementary evidence against the same vectors, but should be described as a **partial cross-implementation cross-check**, not a strict all-fields equivalence proof.
+The strict verifier therefore now checks these previously missing key-schedule and sender-side fields for all 13 vectors in the pinned reference implementation. It is a successful reference implementation vector verification, **not** an independent security audit, a proof of draft-version conformance, or proof that the AEGIS candidate supports all 13 vectors.
 
-The reference job's verifier step passed. Its overall workflow was marked failed only because the subsequent dependency-graph step initially used the wrong checkout path; that path has since been corrected and a rerun is underway. The successful verifier output is retained in artifact `16321072773`.
+The uploaded reference evidence artifact is [`hpke-reference-interop-evidence`](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48383284278/artifacts/16323932175), artifact ID `16323932175`. I inspected its contents: the verifier output, 122,735-byte pinned vector JSON, reference Cargo.lock, 102,933-byte feature-resolved dependency graph, and strict verifier patch are present. The artifact SHA-256 is `72d8728da8cd959003007763a4de7ef67f53f3e568db6b0d6d2de18871f7f684`. It is retained by GitHub Actions for 14 days from upload.
 
-## Remaining work
+Dependency provenance remains distinct:
+- `reference-implementation/Cargo.toml` declares `ml-kem = "0.3.0-pre.1"`.
+- The pinned reference Cargo.lock resolves `ml-kem 0.3.0-pre.2`; CI compiler output confirms that resolved version was compiled.
+- `concrete-hybrid-kem` is pinned to CFRG Git revision `e76e1939fb5bec71d3d6c206de20ca2c008f1f80`.
+- These are distinct from the candidate's `ml-kem = 0.3.4`. Candidate and reference dependency graphs are separately recorded.
 
-1. Execute the seven remaining candidate-uncovered vectors where the pinned candidate supports the exact suite; classify unsupported combinations with crate/API evidence, never count skipped vectors as passes.
-2. Strengthen the reference comparison if strict field-by-field equivalence is required, by independently checking the reference implementation's derived shared secret, key, base nonce, exporter secret, and sender-side encapsulation against the vector.
-3. Expand malformed-key and wrong-suite coverage; altered AAD, altered `info`, and modified-ciphertext rejection are now exercised.
-4. Review the committed candidate lockfile and preserve the separate reference lockfile and resolved dependency graph.
-5. Record exact toolchain, crate versions, lockfiles, vector commit/hash, and per-vector outcomes in CI artifacts. Candidate coverage remains 5/13; the reference verifier's 13/13 result does not change candidate coverage. The later ML-KEM-512 probe run `48366341507` failed at compile time because the candidate crate exports no `MlKem512` type; the probe was removed.
+Candidate vector execution coverage remains **5 of 13**. The reference's 13/13 result does not increase candidate coverage. Candidate `hpke 0.15.2` does not expose `MlKem512`; vector index 0 remains unsupported by the candidate API, and indices 6–12 remain untested by the candidate.
 
 ## Candidate limitation
 
