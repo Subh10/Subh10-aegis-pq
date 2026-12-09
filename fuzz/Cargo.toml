@@ -34,3 +34,10 @@ bench = false
 
 [workspace]
 members = ["."]
+
+[[bin]]
+name = "aead_roundtrip"
+path = "fuzz_targets/aead_roundtrip.rs"
+test = false
+doc = false
+bench = false
