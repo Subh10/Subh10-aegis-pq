@@ -13,12 +13,14 @@ The review set is stacked on the Integrate work:
 - PR #21 — bounded API fuzzing: https://github.com/Subh10/Subh10-aegis-pq/pull/21
 - PR #22 — ML-KEM decapsulation ciphertext-content fuzzing: https://github.com/Subh10/Subh10-aegis-pq/pull/22
 - PR #23 — scheduled extended fuzz campaigns: https://github.com/Subh10/Subh10-aegis-pq/pull/23
+- PR #25 — fuzz input partitioning and target-specific bounds: https://github.com/Subh10/Subh10-aegis-pq/pull/25
 
 Relevant implementation files:
 
 - `fuzz/fuzz_targets/aead_open.rs`
 - `fuzz/fuzz_targets/hkdf_inputs.rs`
 - `fuzz/fuzz_targets/ml_kem_decapsulate.rs`
+- `fuzz/src/lib.rs`
 - `.github/workflows/integrate-fuzz.yml`
 - `.github/workflows/integrate-fuzz-scheduled.yml`
 - `fuzz/Cargo.toml`
@@ -54,6 +56,7 @@ Relevant implementation files:
 With nightly Rust and cargo-fuzz installed:
 
 ```sh
+cargo test --manifest-path fuzz/Cargo.toml --lib
 cd fuzz
 cargo fuzz build
 cargo fuzz run aead_open -- -max_total_time=60 -max_len=4096
