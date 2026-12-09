@@ -28,10 +28,15 @@ ML-KEM-768 → HKDF-SHA-256 → AES-256-GCM-SIV primitive API.
 
 The input-layout and fixed-size normalization helpers are unit-tested in
 `fuzz/src/lib.rs`. The deterministic seed corpus generator is
-`fuzz/scripts/seed_corpora.py`; both workflows run it before fuzzing, and the
-resulting corpora are included in the workflow artifact. Tests cover the AEAD AAD boundaries 0, 255, 256, and 4,096
-bytes, AAD clamping and truncation, the AEAD hard input bound, short and exact
-ML-KEM ciphertext inputs, and rejection of oversized ciphertext inputs.
+`fuzz/scripts/seed_corpora.py`; its separate Python unit tests live in
+`fuzz/tests/test_seed_corpora.py`. The tests verify deterministic output,
+all four target directories, per-target size limits, the exact 4,096-byte AAD
+boundary layout, and rejection of unknown targets or oversized seeds. Both
+fuzz workflows run these tests before generating corpora and starting fuzzing.
+The resulting corpora are included in the scheduled workflow artifact. Rust
+input-layout tests cover AAD boundaries 0, 255, 256, and 4,096 bytes, AAD
+clamping and truncation, the AEAD hard input bound, short and exact ML-KEM
+ciphertext inputs, and rejection of oversized ciphertext inputs.
 
 The harnesses use real cryptographic APIs, not mocks. Key generation is
 intentionally part of each iteration and makes these smoke campaigns slower
@@ -45,6 +50,7 @@ cargo-fuzz `0.13.2` for reproduction. Install those versions, then run:
 ```sh
 cargo test --manifest-path fuzz/Cargo.toml --lib
 cd fuzz
+python3 -m unittest discover -s tests -p 'test_*.py'
 python3 scripts/seed_corpora.py
 cargo fuzz build
 cargo fuzz run aead_open -- -max_total_time=60 -max_len=4126
@@ -59,14 +65,14 @@ the deterministic input-contract tests. Both fuzz workflows pin the nightly
 toolchain date and cargo-fuzz version, pin GitHub Actions to immutable commit
 SHAs, and disable persisted checkout credentials. The fuzz package does not
 yet have a committed Cargo.lock, so its full transitive dependency resolution
-is not claimed to be bit-for-bit reproducible. The scheduled
-workflow runs up to five minutes per target, with target-specific maximum
-input sizes. AEAD targets allow 4,126-byte inputs so the 12-byte nonce, 2-byte
-length field, full 4,096-byte AAD, and a 16-byte trailing payload/tag-sized
-suffix can fit in one input; HKDF remains capped at 4,096 bytes and ML-KEM at
-1,088 bytes. A passing smoke or scheduled campaign is only evidence that
-those bounded executions completed; it is not exhaustive fuzzing, a proof of
-memory safety, a cryptographic audit, or protocol validation.
+is not claimed to be bit-for-bit reproducible. The scheduled workflow runs up
+to five minutes per target, with target-specific maximum input sizes. AEAD
+targets allow 4,126-byte inputs so the 12-byte nonce, 2-byte length field,
+full 4,096-byte AAD, and a 16-byte trailing payload/tag-sized suffix can fit
+in one input; HKDF remains capped at 4,096 bytes and ML-KEM at 1,088 bytes.
+A passing smoke or scheduled campaign is only evidence that those bounded
+executions completed; it is not exhaustive fuzzing, a proof of memory safety,
+a cryptographic audit, or protocol validation.
 
 ## Scope and limitations
 
