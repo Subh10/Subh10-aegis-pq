@@ -27,7 +27,9 @@ ML-KEM-768 → HKDF-SHA-256 → AES-256-GCM-SIV primitive API.
   a variable-length wire parser or malformed-length handling.
 
 The input-layout and fixed-size normalization helpers are unit-tested in
-`fuzz/src/lib.rs`. Tests cover the AEAD AAD boundaries 0, 255, 256, and 4,096
+`fuzz/src/lib.rs`. The deterministic seed corpus generator is
+`fuzz/scripts/seed_corpora.py`; both workflows run it before fuzzing, and the
+resulting corpora are included in the workflow artifact. Tests cover the AEAD AAD boundaries 0, 255, 256, and 4,096
 bytes, AAD clamping and truncation, the AEAD hard input bound, short and exact
 ML-KEM ciphertext inputs, and rejection of oversized ciphertext inputs.
 
@@ -43,9 +45,10 @@ cargo-fuzz `0.13.2` for reproduction. Install those versions, then run:
 ```sh
 cargo test --manifest-path fuzz/Cargo.toml --lib
 cd fuzz
+python3 scripts/seed_corpora.py
 cargo fuzz build
-cargo fuzz run aead_open -- -max_total_time=60 -max_len=4096
-cargo fuzz run aead_roundtrip -- -max_total_time=60 -max_len=4096
+cargo fuzz run aead_open -- -max_total_time=60 -max_len=4126
+cargo fuzz run aead_roundtrip -- -max_total_time=60 -max_len=4126
 cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096
 cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088
 ```
@@ -58,7 +61,10 @@ SHAs, and disable persisted checkout credentials. The fuzz package does not
 yet have a committed Cargo.lock, so its full transitive dependency resolution
 is not claimed to be bit-for-bit reproducible. The scheduled
 workflow runs up to five minutes per target, with target-specific maximum
-input sizes. A passing smoke or scheduled campaign is only evidence that
+input sizes. AEAD targets allow 4,126-byte inputs so the 12-byte nonce, 2-byte
+length field, full 4,096-byte AAD, and a 16-byte trailing payload/tag-sized
+suffix can fit in one input; HKDF remains capped at 4,096 bytes and ML-KEM at
+1,088 bytes. A passing smoke or scheduled campaign is only evidence that
 those bounded executions completed; it is not exhaustive fuzzing, a proof of
 memory safety, a cryptographic audit, or protocol validation.
 
