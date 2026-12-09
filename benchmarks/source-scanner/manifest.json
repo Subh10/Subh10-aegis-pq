@@ -199,9 +199,7 @@
         },
         {
           "path": "src/oaep.rs",
-          "expected_packages": [
-            "rsa"
-          ]
+          "expected_packages": []
         },
         {
           "path": "benches/key.rs",
