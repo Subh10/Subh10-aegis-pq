@@ -289,7 +289,8 @@ fn pinned_mlkem768_p256_hkdf_sha256_aes128gcm_vector() {
         MlKem768P256::encap_with_rng(&recipient_pk, None, &mut kem_rng)
             .expect("deterministic ML-KEM-768/P-256 encapsulation");
     assert_eq!(shared_secret.0.as_slice(), expected_shared_secret.as_slice());
-    // The candidate consumes the prefix needed by its two components; the vector seed has additional bytes. Exact encapsulation and shared-secret matches remain the acceptance checks.
+    // The candidate consumes the first 64 bytes; the pinned vector supplies 160. Keep this difference explicit while requiring the cryptographic outputs to match.
+    assert_eq!(kem_rng.remaining.len(), 96);
     assert_eq!(encapped.to_bytes().as_slice(), decode_hex(&vector.enc).as_slice());
 
     let info = decode_hex(&vector.info);
@@ -299,6 +300,7 @@ fn pinned_mlkem768_p256_hkdf_sha256_aes128gcm_vector() {
             &OpModeS::Base, &recipient_pk, &info, &mut sender_rng,
         ).expect("deterministic HPKE sender setup");
     assert_eq!(sender_enc.to_bytes().as_slice(), decode_hex(&vector.enc).as_slice());
+    assert_eq!(sender_rng.remaining.len(), 96);
 
     let encapped_for_receiver =
         <MlKem768P256 as KemTrait>::EncappedKey::from_bytes(&decode_hex(&vector.enc))
