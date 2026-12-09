@@ -41,23 +41,23 @@ For each case, tests compare deterministic recipient private/public key derivati
 
 The full pinned file has now been enumerated by its exact numeric suite identifiers. A direct attempt to add index 0 failed at compile time: `hpke 0.15.2` does not export `MlKem512` in `hpke::kem`. Therefore index 0 is **unsupported by this candidate crate's exposed KEM API**, not a runtime vector failure. Indices 1–5 have deterministic candidate tests; the other seven are identified but untested.
 
-| Index | KEM ID | KDF ID | AEAD ID | Candidate result |
-|---:|---:|---:|---:|---|
-| 0 | 0x0040 | 0x0001 | 0x0001 | Unsupported: no `MlKem512` type exported by `hpke 0.15.2` |
-| 1 | 0x0041 | 0x0001 | 0x0001 | **Pass** |
-| 2 | 0x0042 | 0x0002 | 0x0002 | **Pass** |
-| 3 | 0x0050 | 0x0001 | 0x0001 | **Pass** |
-| 4 | 0x647a | 0x0001 | 0x0003 | **Pass** |
-| 5 | 0x0051 | 0x0002 | 0x0002 | **Pass** |
-| 6 | 0x0010 | 0x0010 | 0x0001 | Untested |
-| 7 | 0x0011 | 0x0011 | 0x0002 | Untested |
-| 8 | 0x0020 | 0x0012 | 0x0003 | Untested |
-| 9 | 0x0021 | 0x0013 | 0x0003 | Untested |
-| 10 | 0x0050 | 0x0010 | 0x0002 | Untested |
-| 11 | 0x647a | 0x0011 | 0x0003 | Untested |
-| 12 | 0x0042 | 0x0013 | 0x0001 | Untested |
+| Index | KEM | KDF | AEAD | Candidate result |
+|---:|---|---|---|---|
+| 0 | ML-KEM-512 (0x0040) | HKDF-SHA256 (0x0001) | AES-128-GCM (0x0001) | **Unsupported by exposed API:** `hpke 0.15.2` does not export `MlKem512`; a compile-time probe failed. |
+| 1 | ML-KEM-768 (0x0041) | HKDF-SHA256 (0x0001) | AES-128-GCM (0x0001) | **Pass** |
+| 2 | ML-KEM-1024 (0x0042) | HKDF-SHA384 (0x0002) | AES-256-GCM (0x0002) | **Pass** |
+| 3 | MLKEM768-P256 (0x0050) | HKDF-SHA256 (0x0001) | AES-128-GCM (0x0001) | **Pass** |
+| 4 | X-Wing (0x647a) | HKDF-SHA256 (0x0001) | ChaCha20-Poly1305 (0x0003) | **Pass** |
+| 5 | MLKEM1024-P384 (0x0051) | HKDF-SHA384 (0x0002) | AES-256-GCM (0x0002) | **Pass** |
+| 6 | DHKEM(P-256, HKDF-SHA256) (0x0010) | SHAKE128 (0x0010) | AES-128-GCM (0x0001) | **Not tested — blocked:** configured candidate KDF features expose HKDF-SHA-2, not the draft's single-stage SHAKE128 KDF. |
+| 7 | DHKEM(P-384, HKDF-SHA384) (0x0011) | SHAKE256 (0x0011) | AES-256-GCM (0x0002) | **Not tested — blocked:** SHAKE256 KDF is not exposed by the configured candidate HPKE KDF API. |
+| 8 | DHKEM(X25519, HKDF-SHA256) (0x0020) | TurboSHAKE128 (0x0012) | ChaCha20-Poly1305 (0x0003) | **Not tested — blocked:** TurboSHAKE128 KDF is not exposed by the configured candidate HPKE KDF API. |
+| 9 | DHKEM(X448, HKDF-SHA512) (0x0021) | TurboSHAKE256 (0x0013) | ChaCha20-Poly1305 (0x0003) | **Not tested — blocked:** TurboSHAKE256 KDF is not exposed by the configured candidate HPKE KDF API. |
+| 10 | MLKEM768-P256 (0x0050) | SHAKE128 (0x0010) | AES-256-GCM (0x0002) | **Not tested — blocked:** SHAKE128 KDF is not exposed by the configured candidate HPKE KDF API. |
+| 11 | MLKEM768-X25519 (0x647a) | SHAKE256 (0x0011) | ChaCha20-Poly1305 (0x0003) | **Not tested — blocked:** SHAKE256 KDF is not exposed by the configured candidate HPKE KDF API. |
+| 12 | ML-KEM-1024 (0x0042) | TurboSHAKE256 (0x0013) | AES-128-GCM (0x0001) | **Not tested — blocked:** TurboSHAKE256 KDF is not exposed by the configured candidate HPKE KDF API. |
 
-This table intentionally records registry identifiers rather than guessing human-readable names for every KDF/AEAD combination. Candidate support and vector compatibility must be established separately for each tuple. The suite inventory is now accounted for at the identifier level; vector execution coverage remains **5/13**. The failed index-0 probe was removed from the harness after confirming the candidate API limitation; its failed CI run is retained as evidence for this classification.
+The KEM/KDF names above are mapped from Appendix A of the pinned draft-ietf-hpke-pq-05; they are not inferred from numeric IDs alone. The seven remaining vectors are **not classified as fundamentally unsupported algorithms**: they are untested in this candidate because its configured HPKE API currently exposes HKDF-SHA-2 KDFs, while these vectors require the draft's single-stage SHAKE/TurboSHAKE KDFs. This is a harness/API capability gap, not evidence that the KEMs themselves are unavailable. The index-0 limitation is narrower: the candidate crate does not export the ML-KEM-512 KEM type. Candidate execution coverage remains **5/13**.
 
 ## Reference implementation dependency caveat
 
