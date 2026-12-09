@@ -54,7 +54,7 @@ jobs:
           for label, case in cases.items():
               command = [
                   "cargo", "tree", "-p", "aegis-pq-core",
-                  "--no-default-features", "-e", "normal", "--format", "{p}",
+                  "--no-default-features", "-e", "normal", "--prefix", "none", "--format", "{p}",
               ]
               if case["features"]:
                   command.extend(["--features", ",".join(case["features"])])
