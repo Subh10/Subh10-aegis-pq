@@ -17,8 +17,12 @@ fn secret_and_plaintext_bytes_are_available_through_scoped_borrows() {
     assert!(shared_secret.with_bytes(|bytes| !bytes.is_empty()));
     assert!(derived_key.with_bytes(|bytes| bytes.len() == 32));
 
-    let sealed = seal(&derived_key, b"lifecycle-test/metadata", b"short-lived plaintext")
-        .expect("seal");
+    let sealed = seal(
+        &derived_key,
+        b"lifecycle-test/metadata",
+        b"short-lived plaintext",
+    )
+    .expect("seal");
     let plaintext = open(&derived_key, b"lifecycle-test/metadata", &sealed).expect("open");
     assert!(plaintext.with_bytes(|bytes| bytes == b"short-lived plaintext"));
 }
