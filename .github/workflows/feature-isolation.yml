@@ -32,21 +32,21 @@ jobs:
               "default": {
                   "features": [],
                   "required": set(),
-                  "forbidden": {"ml-kem", "aws-lc-rs", "aes-gcm-siv", "aes", "polyval"},
+                  "forbidden": {"ml-kem", "zeroize", "aws-lc-rs", "aes-gcm-siv", "aes", "polyval"},
               },
               "ml-kem-api": {
                   "features": ["ml-kem-api"],
-                  "required": {"ml-kem"},
-                  "forbidden": {"aws-lc-rs", "aes-gcm-siv", "aes", "polyval"},
+                  "required": {"ml-kem", "zeroize"},
+                  "forbidden": {"zeroize", "aws-lc-rs", "aes-gcm-siv", "aes", "polyval"},
               },
               "ml-kem-kdf": {
                   "features": ["ml-kem-kdf"],
-                  "required": {"ml-kem", "aws-lc-rs"},
+                  "required": {"ml-kem", "zeroize", "aws-lc-rs"},
                   "forbidden": {"aes-gcm-siv", "aes", "polyval"},
               },
               "ml-kem-aead": {
                   "features": ["ml-kem-aead"],
-                  "required": {"ml-kem", "aws-lc-rs", "aes-gcm-siv", "aes", "polyval"},
+                  "required": {"ml-kem", "zeroize", "aws-lc-rs", "aes-gcm-siv", "aes", "polyval"},
                   "forbidden": set(),
               },
           }
@@ -57,7 +57,7 @@ jobs:
                   "--no-default-features", "-e", "normal", "--format", "{p}",
               ]
               if case["features"]:
-                  command.extend(["--features", ",".join(case["features"])])
+                  command.extend(["--features", ",".join(f"aegis-pq-core/{feature}" for feature in case["features"])])
               output = subprocess.run(
                   command, check=True, capture_output=True, text=True
               ).stdout
