@@ -10,6 +10,11 @@ ML-KEM-768 → HKDF-SHA-256 → AES-256-GCM-SIV primitive API.
   bytes to the public `open` API. Its input layout is a 12-byte nonce, a
   two-byte little-endian requested AAD length, then AAD and ciphertext. The
   requested AAD length is clamped to 4,096 bytes and to available input bytes.
+- `aead_roundtrip`: uses the bounded input layout's AAD and trailing payload as
+  associated data and plaintext, seals with a fresh generated nonce, then opens
+  the ciphertext and asserts the recovered plaintext exactly matches the input.
+  This deliberately reaches the authenticated-success path; it does not test
+  externally supplied nonce parsing.
 - `hkdf_inputs`: generates a real ML-KEM shared secret and exercises public
   HKDF derivation with fuzz-controlled salt and context, including empty and
   over-limit cases. It asserts the documented input-bound behavior.
@@ -40,12 +45,13 @@ cargo test --manifest-path fuzz/Cargo.toml --lib
 cd fuzz
 cargo fuzz build
 cargo fuzz run aead_open -- -max_total_time=60 -max_len=4096
+cargo fuzz run aead_roundtrip -- -max_total_time=60 -max_len=4096
 cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096
 cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088
 ```
 
 The pull-request workflow records the Rust, Cargo, and cargo-fuzz versions,
-then builds all three targets and runs short 256-input smoke campaigns after
+then builds all four targets and runs short 256-input smoke campaigns after
 the deterministic input-contract tests. Both fuzz workflows pin the nightly
 toolchain date and cargo-fuzz version; the fuzz package does not yet have a
 committed Cargo.lock, so its full transitive dependency resolution is not
