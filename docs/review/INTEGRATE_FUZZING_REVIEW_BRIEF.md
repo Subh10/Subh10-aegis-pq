@@ -21,6 +21,7 @@ The review set is stacked on the Integrate work:
 - PR #30 — deterministic seed corpora and per-target input bounds: https://github.com/Subh10/Subh10-aegis-pq/pull/30
 - PR #31 — deterministic seed corpus generator contract tests: https://github.com/Subh10/Subh10-aegis-pq/pull/31
 - PR #32 — per-input timeout, RSS, and job-time resource guards: https://github.com/Subh10/Subh10-aegis-pq/pull/32
+- PR #33 — generated fuzz dependency lockfile and `--locked` validation: https://github.com/Subh10/Subh10-aegis-pq/pull/33
 
 Relevant implementation files:
 
@@ -72,6 +73,7 @@ With nightly Rust and cargo-fuzz installed:
 
 ```sh
 cargo test --manifest-path fuzz/Cargo.toml --lib
+cargo check --manifest-path fuzz/Cargo.toml --locked
 cd fuzz
 python3 -m unittest discover -s tests -p 'test_*.py'
 python3 scripts/seed_corpora.py
@@ -82,7 +84,7 @@ cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096 -timeout=10 -rss_
 cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088 -timeout=10 -rss_limit_mb=2048
 ```
 
-The scheduled workflow runs for up to five minutes per target across four targets, with a 10-second libFuzzer per-input timeout and a 2,048 MiB RSS limit. The PR smoke job has a 15-minute GitHub Actions timeout. It generates deterministic seed corpora before each campaign and retains the resulting corpora and crash artifacts. AEAD campaigns use a 4,126-byte maximum input, HKDF uses 4,096 bytes, and fixed-size ML-KEM decapsulation uses 1,088 bytes. The scheduled workflow has a 30-minute job timeout, weekly schedule, and manual dispatch once the workflow exists on the repository's default branch. It pins Rust to `nightly-2026-12-08` and cargo-fuzz to `0.13.2`, pins checkout, toolchain-install, and artifact-upload Actions to immutable commit SHAs, disables persisted checkout credentials, and records tool versions in the run log. The fuzz package has no committed Cargo.lock yet, so transitive dependency resolution is not fully locked.
+The scheduled workflow runs for up to five minutes per target across four targets, with a 10-second libFuzzer per-input timeout and a 2,048 MiB RSS limit. The PR smoke job has a 15-minute GitHub Actions timeout. It generates deterministic seed corpora before each campaign and retains the resulting corpora and crash artifacts. AEAD campaigns use a 4,126-byte maximum input, HKDF uses 4,096 bytes, and fixed-size ML-KEM decapsulation uses 1,088 bytes. The scheduled workflow has a 30-minute job timeout, weekly schedule, and manual dispatch once the workflow exists on the repository's default branch. It pins Rust to `nightly-2026-12-08` and cargo-fuzz to `0.13.2`, pins checkout, toolchain-install, and artifact-upload Actions to immutable commit SHAs, disables persisted checkout credentials, and records tool versions in the run log. The fuzz package commits `fuzz/Cargo.lock`; both PR and scheduled workflows validate it with `cargo check --manifest-path fuzz/Cargo.toml --locked` before building or fuzzing. This pins Cargo's resolved package versions and registry checksums, not the complete compiler/OS/native environment.
 
 ## Current limitations — please preserve these distinctions
 
