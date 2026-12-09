@@ -23,9 +23,9 @@ CI verifies the downloaded file's byte length and Git blob identity before tests
 
 ## Candidate vector results
 
-Latest harness CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48383284278 (PR head `b8d8ceb2a775e8149535353942254bae4bd68613`; completed successfully on 2026-12-09).
+Latest harness CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48417947024 (PR #37 merge ref for head `ffcadac6b35442a64ba0098f9fb96e8c05bc1590`; completed successfully on 2026-12-09).
 
-Eleven tests passed, including five deterministic vector tests and negative-input rejection coverage.
+The candidate job ran **17 tests: 17 passed, 0 failed**. This includes five deterministic vector tests, six newly added SHAKE/TurboSHAKE API round-trip smoke tests, and the existing round-trip/negative-input tests. Deterministic candidate vector coverage remains **5/13**; API smoke tests do not count as vector matches.
 
 | Vector index | KEM | KDF | AEAD | Result |
 |---:|---|---|---|---|
@@ -72,7 +72,7 @@ Dependency provenance must distinguish declaration from resolution:
 
 ## Reference verifier result and scope
 
-Latest reference CI run: [48383284278](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48383284278). Both jobs completed successfully. The candidate harness reported **11 passed, 0 failed**. The pinned working-group reference verifier reported **13 passed, 0 failed, 13 total**.
+Latest reference CI run: [48417947024](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48417947024). Both jobs completed successfully. The candidate harness reported **17 passed, 0 failed** (five deterministic vector tests; six new KDF API smoke tests). The pinned working-group reference verifier reported **13 passed, 0 failed, 13 total**.
 
 The reference job applied `experiments/hpke-interop-smoke/strict_reference_verifier.py` to the pinned reference source in the CI runner's temporary checkout. In addition to the upstream verifier checks, it compares:
 - derived suite identifier against the vector's `suite_id`;
@@ -83,7 +83,7 @@ The reference job applied `experiments/hpke-interop-smoke/strict_reference_verif
 
 The strict verifier therefore now checks these previously missing key-schedule and sender-side fields for all 13 vectors in the pinned reference implementation. It is a successful reference implementation vector verification, **not** an independent security audit, a proof of draft-version conformance, or proof that the AEGIS candidate supports all 13 vectors.
 
-The uploaded reference evidence artifact is [`hpke-reference-interop-evidence`](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48383284278/artifacts/16323932175), artifact ID `16323932175`. I inspected its contents: the verifier output, 122,735-byte pinned vector JSON, reference Cargo.lock, 102,933-byte feature-resolved dependency graph, and strict verifier patch are present. The artifact SHA-256 is `72d8728da8cd959003007763a4de7ef67f53f3e568db6b0d6d2de18871f7f684`. It is retained by GitHub Actions for 14 days from upload.
+The latest uploaded reference evidence artifact is [`hpke-reference-interop-evidence`](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48417947024/artifacts/16341142783), artifact ID `16341142783`. I inspected its contents: the verifier output, 122,735-byte pinned vector JSON, reference Cargo.lock, 102,933-byte feature-resolved dependency graph, and strict verifier patch are present. The artifact SHA-256 is `72d8728da8cd959003007763a4de7ef67f53f3e568db6b0d6d2de18871f7f684`. It is retained by GitHub Actions for 14 days from upload.
 
 Dependency provenance remains distinct:
 - `reference-implementation/Cargo.toml` declares `ml-kem = "0.3.0-pre.1"`.
