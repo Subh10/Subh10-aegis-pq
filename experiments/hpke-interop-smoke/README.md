@@ -11,12 +11,12 @@ The harness pins RustCrypto `hpke = 0.15.2` and matches `ml-kem = 0.3.4`. It inc
 - Pure ML-KEM-768 / HKDF-SHA-256 / AES-128-GCM (vector index 1).
 - Pure ML-KEM-1024 / HKDF-SHA-384 / AES-256-GCM (vector index 2).
 - ML-KEM-768 + P-256 / HKDF-SHA-256 / AES-128-GCM (vector index 3).
-- Base-mode round trips and altered-AAD rejection.
+- Base-mode round trips; altered-AAD, altered-`info`, and modified-ciphertext rejection checks.
 - Additional candidate smoke tests for X-Wing / HKDF-SHA-256 / ChaCha20-Poly1305 and ML-KEM-1024 + P-384 / HKDF-SHA-384 / AES-256-GCM. These are round-trip smoke tests, not yet deterministic vector matches.
 
 Each of the three deterministic vector tests compares recipient key derivation, KEM shared secret, encapsulated key, ten ciphertexts, ten receiver-opened plaintexts, and five exporter outputs. The vector nonce field's 12-byte length is checked; nonce bytes, HPKE key, base nonce, and exporter secret are not independently compared.
 
-**Observed CI result:** run [48358270860](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48358270860), commit `9a771bc7dac2fa25abb91ab4716481de3aef263f`: 7 tests passed, 0 failed. The pinned vector file's byte length and Git blob identity were verified before tests.
+**Observed CI result:** run [48361582632](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48361582632), commit `4eb0af0ef1d1c0c740e4ac2f557bf0dcaa605eed`: 9 tests passed, 0 failed. The test-only build cleanup is included in this passing run. The pinned vector file's byte length and Git blob identity were verified before tests.
 
 This is **3 of 13 vectors**, not complete vector-suite conformance. For the hybrid vector, the candidate consumes the first 64 bytes of the vector's 160-byte `ikmE` input; exact encapsulated-key, shared-secret, ciphertext, and exporter comparisons pass. The remaining 96 bytes are not consumed by this candidate's RNG path.
 
@@ -35,7 +35,7 @@ HPKE_PQ_VECTOR_PATH=/absolute/path/to/test-vectors.json \
   cargo test --manifest-path experiments/hpke-interop-smoke/Cargo.toml --locked
 ```
 
-CI currently generates and uploads the experiment lockfile and dependency graph. The lockfile is not yet committed; dependency resolution is captured as an artifact, not fixed in the repository.
+CI currently generates and uploads the experiment lockfile and dependency graph. The lockfile is not yet committed; dependency resolution is captured as an artifact, not fixed in the repository. Latest artifact: `16314155193` (SHA-256 `915e614884616b4c2d2e62c4f5de9ba219de18348d3b8d0ca34d5d0d64ea74c2`).
 
 ## Next gates
 
