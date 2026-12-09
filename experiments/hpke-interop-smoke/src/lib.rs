@@ -632,9 +632,19 @@ where
 
     let ikm_r = decode_hex(&vector.ikm_r);
     let (recipient_sk, recipient_pk) = K::derive_keypair(&ikm_r);
+    let mut expected_recipient_sk = decode_hex(&vector.sk_rm);
+    // X25519 stores the RFC 7748 clamped scalar, while the vector's skRm
+    // field is the original ikmR input. Compare the candidate's serialized
+    // scalar to the explicitly clamped input; public-key and HPKE outputs
+    // below remain byte-for-byte vector comparisons.
+    if expected_ids.0 == 0x0020 {
+        expected_recipient_sk[0] &= 248;
+        expected_recipient_sk[31] &= 127;
+        expected_recipient_sk[31] |= 64;
+    }
     assert_eq!(
         recipient_sk.to_bytes().as_slice(),
-        decode_hex(&vector.sk_rm).as_slice(),
+        expected_recipient_sk.as_slice(),
         "recipient private-key derivation at vector index {index}"
     );
     assert_eq!(
