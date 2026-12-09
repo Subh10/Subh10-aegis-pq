@@ -1,6 +1,6 @@
 # HPKE-PQ interoperability vector pin
 
-Status: immutable source verified; **three deterministic vector cases pass in the candidate Rust implementation. Full-suite conformance is not claimed.**
+Status: immutable source verified; **four deterministic vector cases pass in the candidate Rust implementation. Full-suite conformance is not claimed.**
 
 ## Immutable inputs
 
@@ -23,21 +23,22 @@ CI verifies the downloaded file's byte length and Git blob identity before tests
 
 ## Candidate vector results
 
-Latest harness CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48361582632
+Latest harness CI run: https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48364514081
 
-Nine tests passed, including the three deterministic vector tests and negative-input rejection coverage.
+Ten tests passed, including four deterministic vector tests and negative-input rejection coverage.
 
 | Vector index | KEM | KDF | AEAD | Result |
 |---:|---|---|---|---|
 | 1 | ML-KEM-768 (0x0041) | HKDF-SHA-256 (0x0001) | AES-128-GCM (0x0001) | Pass |
 | 2 | ML-KEM-1024 (0x0042) | HKDF-SHA-384 (0x0002) | AES-256-GCM (0x0002) | Pass |
 | 3 | ML-KEM-768 + P-256 (0x0050) | HKDF-SHA-256 (0x0001) | AES-128-GCM (0x0001) | Pass |
+| 4 | X-Wing (0x647a) | HKDF-SHA-256 (0x0001) | ChaCha20-Poly1305 (0x0003) | Pass |
 
 For each case, tests compare deterministic recipient private/public key derivation, KEM shared secret, encapsulated key, all ten ciphertexts, all ten receiver-opened plaintexts, and all five exporter outputs. The nonce field's 12-byte length is checked; nonce bytes, HPKE key, base nonce, and exporter secret are not independently exposed/compared.
 
 **Hybrid RNG note:** vector index 3 supplies 160 bytes in `ikmE`; the candidate consumes the first 64 bytes. The remaining 96 bytes are unused by this implementation's RNG path. Despite that difference, the encapsulated key, shared secret, ciphertexts, and exporter outputs match the vector exactly. Preserve this observation rather than silently treating the RNG consumption patterns as identical.
 
-The full pinned file has now been enumerated by its exact numeric suite identifiers. Only indices 1–3 have deterministic candidate tests; the other ten are **identified but untested**, not passed or skipped as supported.
+The full pinned file has now been enumerated by its exact numeric suite identifiers. Only indices 1–4 have deterministic candidate tests; the other nine are **identified but untested**, not passed or skipped as supported.
 
 | Index | KEM ID | KDF ID | AEAD ID | Candidate result |
 |---:|---:|---:|---:|---|
@@ -45,7 +46,7 @@ The full pinned file has now been enumerated by its exact numeric suite identifi
 | 1 | 0x0041 | 0x0001 | 0x0001 | **Pass** |
 | 2 | 0x0042 | 0x0002 | 0x0002 | **Pass** |
 | 3 | 0x0050 | 0x0001 | 0x0001 | **Pass** |
-| 4 | 0x647a | 0x0001 | 0x0003 | Untested |
+| 4 | 0x647a | 0x0001 | 0x0003 | **Pass** |
 | 5 | 0x0051 | 0x0002 | 0x0002 | Untested |
 | 6 | 0x0010 | 0x0010 | 0x0001 | Untested |
 | 7 | 0x0011 | 0x0011 | 0x0002 | Untested |
@@ -55,7 +56,7 @@ The full pinned file has now been enumerated by its exact numeric suite identifi
 | 11 | 0x647a | 0x0011 | 0x0003 | Untested |
 | 12 | 0x0042 | 0x0013 | 0x0001 | Untested |
 
-This table intentionally records registry identifiers rather than guessing human-readable names for every KDF/AEAD combination. Candidate support and vector compatibility must be established separately for each tuple. The suite inventory is now accounted for at the identifier level; vector execution coverage remains **3/13**.
+This table intentionally records registry identifiers rather than guessing human-readable names for every KDF/AEAD combination. Candidate support and vector compatibility must be established separately for each tuple. The suite inventory is now accounted for at the identifier level; vector execution coverage remains **4/13**.
 
 ## Reference implementation dependency caveat
 
@@ -72,11 +73,11 @@ This is a separate reference implementation and dependency set. Do not treat its
 
 ## Remaining work
 
-1. Execute the ten identified but untested vectors where the pinned candidate supports the exact suite; record unsupported combinations with the crate/API evidence, never count skipped vectors as passes.
+1. Execute the nine identified but untested vectors where the pinned candidate supports the exact suite; record unsupported combinations with the crate/API evidence, never count skipped vectors as passes.
 2. Cross-check the same supported vector set against the separately pinned working-group reference implementation.
 3. Expand malformed-key and wrong-suite coverage; altered AAD, altered `info`, and modified-ciphertext rejection are now exercised.
 4. Commit and review the generated candidate Cargo.lock before treating dependency resolution as repository-pinned.
-5. Record exact toolchain, crate versions, lockfile, vector commit/hash, and per-vector outcomes in CI artifacts. Latest generated lockfile/dependency artifact: `16314155193` (SHA-256 `915e614884616b4c2d2e62c4f5de9ba219de18348d3b8d0ca34d5d0d64ea74c2`).
+5. Record exact toolchain, crate versions, lockfile, vector commit/hash, and per-vector outcomes in CI artifacts. Latest generated lockfile/dependency artifact: `16314883089` (SHA-256 `b7149f90c73780ea8bd00fac46f2bdf4daa93378f201b1df06d9457a757df124`).
 
 ## Candidate limitation
 
