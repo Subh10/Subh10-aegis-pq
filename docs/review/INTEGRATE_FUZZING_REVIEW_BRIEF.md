@@ -14,6 +14,11 @@ The review set is stacked on the Integrate work:
 - PR #22 — ML-KEM decapsulation ciphertext-content fuzzing: https://github.com/Subh10/Subh10-aegis-pq/pull/22
 - PR #23 — scheduled extended fuzz campaigns: https://github.com/Subh10/Subh10-aegis-pq/pull/23
 - PR #25 — fuzz input partitioning and target-specific bounds: https://github.com/Subh10/Subh10-aegis-pq/pull/25
+- PR #26 — deterministic fuzz input contract tests: https://github.com/Subh10/Subh10-aegis-pq/pull/26
+- PR #27 — pinned Rust and cargo-fuzz toolchain: https://github.com/Subh10/Subh10-aegis-pq/pull/27
+- PR #28 — authenticated AEAD success-path fuzzing: https://github.com/Subh10/Subh10-aegis-pq/pull/28
+- PR #29 — immutable GitHub Action pins and checkout credential hardening: https://github.com/Subh10/Subh10-aegis-pq/pull/29
+- PR #30 — deterministic seed corpora and per-target input bounds: https://github.com/Subh10/Subh10-aegis-pq/pull/30
 
 Relevant implementation files:
 
@@ -33,17 +38,20 @@ Relevant implementation files:
 ### Harness correctness and coverage
 
 1. Do the harnesses actually reach the intended public API paths, and are their input transformations appropriate?
-2. Does `aead_open` exercise useful nonce, AAD, ciphertext, truncation, and authentication-failure cases? Are there blind spots in how the input is partitioned?
-3. Does `aead_roundtrip` correctly reach the authenticated-success path and assert exact plaintext recovery, and are there worthwhile edge cases it misses?
-4. Does `hkdf_inputs` meaningfully exercise empty, boundary, and over-limit salt/context cases, and are its assertions sound?
-5. Does `ml_kem_decapsulate` correctly exercise fixed-length ML-KEM-768 ciphertext contents and implicit rejection? What additional tests would be valuable?
-6. Are per-iteration key generation and encapsulation appropriate for these campaigns, or do they materially limit useful mutation throughput?
-7. Are there missing parser, serialization, framing, stateful, concurrency, or cross-session targets that should be added later? These are not claimed to be covered today.
+2. Are the deterministic input-layout tests sufficient, and do they correctly reflect the harness behavior and campaign maximums?
+3. Does `aead_open` exercise useful nonce, AAD, ciphertext, truncation, and authentication-failure cases? Are there blind spots in how the input is partitioned?
+4. Does `aead_roundtrip` correctly reach the authenticated-success path and assert exact plaintext recovery, and are there worthwhile edge cases it misses?
+5. Does `hkdf_inputs` meaningfully exercise empty, boundary, and over-limit salt/context cases, and are its assertions sound?
+6. Does `ml_kem_decapsulate` correctly exercise fixed-length ML-KEM-768 ciphertext contents and implicit rejection? What additional tests would be valuable?
+7. Are per-iteration key generation and encapsulation appropriate for these campaigns, or do they materially limit useful mutation throughput?
+8. Are there missing parser, serialization, framing, stateful, concurrency, or cross-session targets that should be added later? These are not claimed to be covered today.
 
 ### Workflow and operational safety
 
 1. Are the workflow triggers, permissions, concurrency behavior, timeouts, and artifact retention appropriate?
-2. Are nightly Rust and cargo-fuzz installed and invoked reproducibly?
+9. Are nightly Rust and cargo-fuzz installed and invoked reproducibly?
+10. Are the immutable Action commit pins appropriate and correctly sourced? Is disabling checkout credential persistence sufficient for these read-only jobs?
+11. Do the deterministic seed corpora meaningfully cover useful boundaries, and are the per-target maximum lengths correct?
 3. Are the campaign durations and maximum input sizes sensible for CI cost and coverage?
 4. Are crash artifacts and corpora captured reliably on both success and failure?
 5. Should corpus persistence, seed corpora, sanitizer settings, or scheduled execution policy be changed?
