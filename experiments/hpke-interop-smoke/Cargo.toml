@@ -1,0 +1,21 @@
+[package]
+name = "aegis-pq-hpke-interop-smoke"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.87"
+publish = false
+license = "Apache-2.0"
+description = "Isolated, non-production HPKE implementation smoke tests for AEGIS-PQ"
+
+# Keep this experiment outside the production workspace and default build.
+[workspace]
+
+[dependencies]
+hpke = { version = "=0.15.2", default-features = false, features = [
+    "alloc",
+    "getrandom",
+    "aes",
+    "mlkem",
+    "nistp",
+    "hkdfsha2",
+] }
