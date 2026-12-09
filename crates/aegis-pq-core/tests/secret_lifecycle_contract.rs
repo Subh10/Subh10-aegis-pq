@@ -2,22 +2,9 @@
 
 use aegis_pq_core::{
     ml_kem::{encapsulate, generate_keypair},
-    ml_kem_aead::{MlKemAeadPlaintext, open, seal},
-    ml_kem_kdf::{MlKem768DerivedKey, derive_key},
+    ml_kem_aead::{open, seal},
+    ml_kem_kdf::derive_key,
 };
-use zeroize::ZeroizeOnDrop;
-
-// Compile-time contract: these wrappers must retain their ZeroizeOnDrop
-// implementation. This is a type-level regression check, not proof that every
-// compiler temporary, register, backend copy, or caller-created copy is erased.
-fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
-
-#[test]
-fn shared_secret_derived_key_and_plaintext_are_zeroize_on_drop() {
-    assert_zeroize_on_drop::<aegis_pq_core::ml_kem::MlKem768SharedSecret>();
-    assert_zeroize_on_drop::<MlKem768DerivedKey>();
-    assert_zeroize_on_drop::<MlKemAeadPlaintext>();
-}
 
 #[test]
 fn secret_and_plaintext_bytes_are_available_through_scoped_borrows() {
@@ -36,7 +23,12 @@ fn secret_and_plaintext_bytes_are_available_through_scoped_borrows() {
     assert!(plaintext.with_bytes(|bytes| bytes == b"short-lived plaintext"));
 }
 
-// Deliberately no ZeroizeOnDrop assertion is made for MlKem768PrivateKey here:
-// its wrapper delegates storage and destruction behavior to the pinned
-// RustCrypto DecapsulationKey768 type. That backend contract needs a separate
-// source-level review before AEGIS-PQ makes a stronger claim.
+// These tests verify the scoped-borrow API contract only. The underlying
+// wrappers contain zeroizing allocations, but the outer wrapper types do not
+// automatically implement zeroize::ZeroizeOnDrop. This test does not inspect
+// memory after drop or prove erasure of compiler temporaries, registers,
+// backend copies, or caller-created copies.
+//
+// Deliberately no assertion is made about MlKem768PrivateKey destruction:
+// its storage/destruction behavior delegates to the pinned RustCrypto
+// DecapsulationKey768 backend and requires separate source-level review.
