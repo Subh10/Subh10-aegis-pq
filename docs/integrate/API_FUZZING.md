@@ -53,15 +53,17 @@ cd fuzz
 python3 -m unittest discover -s tests -p 'test_*.py'
 python3 scripts/seed_corpora.py
 cargo fuzz build
-cargo fuzz run aead_open -- -max_total_time=60 -max_len=4126
-cargo fuzz run aead_roundtrip -- -max_total_time=60 -max_len=4126
-cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096
-cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088
+cargo fuzz run aead_open -- -max_total_time=60 -max_len=4126 -timeout=10 -rss_limit_mb=2048
+cargo fuzz run aead_roundtrip -- -max_total_time=60 -max_len=4126 -timeout=10 -rss_limit_mb=2048
+cargo fuzz run hkdf_inputs -- -max_total_time=60 -max_len=4096 -timeout=10 -rss_limit_mb=2048
+cargo fuzz run ml_kem_decapsulate -- -max_total_time=60 -max_len=1088 -timeout=10 -rss_limit_mb=2048
 ```
 
 The pull-request workflow records the Rust, Cargo, and cargo-fuzz versions,
 then builds all four targets and runs short 256-input smoke campaigns after
-the deterministic input-contract tests. Both fuzz workflows pin the nightly
+the deterministic input-contract tests. Each libFuzzer process has a 10-second
+per-input timeout and a 2,048 MiB RSS limit; the PR smoke job itself has a
+15-minute GitHub Actions timeout. Both fuzz workflows pin the nightly
 toolchain date and cargo-fuzz version, pin GitHub Actions to immutable commit
 SHAs, and disable persisted checkout credentials. The fuzz package does not
 yet have a committed Cargo.lock, so its full transitive dependency resolution
