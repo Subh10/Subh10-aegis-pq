@@ -262,3 +262,68 @@ fn pinned_mlkem1024_hkdf_sha384_aes256gcm_vector() {
         assert_eq!(output, decode_hex(&export.exported_value));
     }
 }
+
+
+#[test]
+fn pinned_mlkem768_p256_hkdf_sha256_aes128gcm_vector() {
+    // Vector index 3: mode=Base, KEM=0x0050, KDF=0x0001, AEAD=0x0001.
+    let path = std::env::var("HPKE_PQ_VECTOR_PATH")
+        .expect("CI must set HPKE_PQ_VECTOR_PATH to the pinned vector file");
+    let bytes = std::fs::read(path).expect("read pinned vector file");
+    let vectors: Vec<Vector> = serde_json::from_slice(&bytes).expect("parse pinned vectors");
+    let vector = vectors.get(3).expect("vector index 3 exists");
+
+    assert_eq!((vector.mode, vector.kem_id, vector.kdf_id, vector.aead_id), (0, 0x0050, 1, 1));
+
+    let ikm_r = decode_hex(&vector.ikm_r);
+    let expected_sk = decode_hex(&vector.sk_rm);
+    let expected_pk = decode_hex(&vector.pk_rm);
+    let (recipient_sk, recipient_pk) = MlKem768P256::derive_keypair(&ikm_r);
+    assert_eq!(recipient_sk.to_bytes().as_slice(), expected_sk.as_slice());
+    assert_eq!(recipient_pk.to_bytes().as_slice(), expected_pk.as_slice());
+
+    let ikm_e = decode_hex(&vector.ikm_e);
+    let expected_shared_secret = decode_hex(&vector.shared_secret);
+    let mut kem_rng = FixedRng { remaining: &ikm_e };
+    let (shared_secret, encapped) =
+        MlKem768P256::encap_with_rng(&recipient_pk, None, &mut kem_rng)
+            .expect("deterministic ML-KEM-768/P-256 encapsulation");
+    assert_eq!(shared_secret.0.as_slice(), expected_shared_secret.as_slice());
+    assert_eq!(encapped.to_bytes().as_slice(), decode_hex(&vector.enc).as_slice());
+    assert!(kem_rng.remaining.is_empty(), "KEM must consume the complete ikmE input");
+
+    let info = decode_hex(&vector.info);
+    let mut sender_rng = FixedRng { remaining: &ikm_e };
+    let (sender_enc, mut sender) =
+        setup_sender_with_rng::<AesGcm128, HkdfSha256, MlKem768P256>(
+            &OpModeS::Base, &recipient_pk, &info, &mut sender_rng,
+        ).expect("deterministic HPKE sender setup");
+    assert_eq!(sender_enc.to_bytes().as_slice(), decode_hex(&vector.enc).as_slice());
+    assert!(sender_rng.remaining.is_empty(), "sender setup must consume the complete ikmE input");
+
+    let encapped_for_receiver =
+        <MlKem768P256 as KemTrait>::EncappedKey::from_bytes(&decode_hex(&vector.enc))
+            .expect("decode vector encapsulation");
+    let mut receiver =
+        setup_receiver::<AesGcm128, HkdfSha256, MlKem768P256>(
+            &OpModeR::Base, &recipient_sk, &encapped_for_receiver, &info,
+        ).expect("HPKE receiver setup");
+
+    for (index, encryption) in vector.encryptions.iter().enumerate() {
+        let aad = decode_hex(&encryption.aad);
+        let plaintext = decode_hex(&encryption.pt);
+        let expected_ciphertext = decode_hex(&encryption.ct);
+        let ciphertext = sender.seal(&plaintext, &aad).expect("HPKE seal");
+        assert_eq!(ciphertext, expected_ciphertext, "ciphertext mismatch at sequence {index}");
+        let opened = receiver.open(&expected_ciphertext, &aad).expect("HPKE open");
+        assert_eq!(opened, plaintext, "plaintext mismatch at sequence {index}");
+        assert_eq!(decode_hex(&encryption.nonce).len(), 12);
+    }
+
+    for export in &vector.exports {
+        let context = decode_hex(&export.exporter_context);
+        let mut output = vec![0u8; export.length];
+        sender.export(&context, &mut output).expect("HPKE exporter");
+        assert_eq!(output, decode_hex(&export.exported_value));
+    }
+}
