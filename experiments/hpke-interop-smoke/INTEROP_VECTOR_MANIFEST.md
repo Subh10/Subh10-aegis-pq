@@ -61,24 +61,32 @@ This table intentionally records registry identifiers rather than guessing human
 
 ## Reference implementation dependency caveat
 
-The repository's `reference-implementation/Cargo.toml` currently declares:
+The separately pinned reference implementation is built from repository commit `6433c8fce0b8b749dfc86c1095081a88698ccfab`, with lockfile blob `fa84a3f671674cd5ef1099b669c53755620ae245`.
 
-- `ml-kem = 0.3.0-pre.1`
-- `concrete-hybrid-kem` from the CFRG Git repository
+Dependency provenance must distinguish declaration from resolution:
 
-The pinned reference lockfile resolves the latter to commit:
+- `reference-implementation/Cargo.toml` declares `ml-kem = "0.3.0-pre.1"`.
+- The pinned `Cargo.lock` resolves the registry package to `ml-kem 0.3.0-pre.2`; CI compiler output confirms that resolved version was compiled.
+- `concrete-hybrid-kem` is pinned by the lockfile to CFRG Git revision `e76e1939fb5bec71d3d6c206de20ca2c008f1f80`.
+- This is not AEGIS-PQ's `ml-kem = 0.3.4`; do not conflate the candidate and reference dependency graphs.
 
-`e76e1939fb5bec71d3d6c206de20ca2c008f1f80`
+## Reference verifier result and scope
 
-This is a separate reference implementation and dependency set. Do not treat its old pre-release ML-KEM dependency as interchangeable with AEGIS-PQ's pinned `ml-kem 0.3.4`. Preserve both dependency graphs and report which implementation produced each result.
+Reference CI run `48377776777` consumed the exact 13-vector JSON at the pinned commit and reported `Passed: 13, Failed: 0, Total: 13`. The source implementation in `reference-implementation/src/test_vectors.rs` dispatches all 13 suite tuples and, per vector, re-derives the recipient key pair, checks serialized recipient keys, performs receiver-side decapsulation and decryption, checks each sequence nonce, and verifies exporter outputs.
+
+This is meaningful reference-implementation execution, but **not a complete field-by-field comparison of every JSON vector field**. The verifier does not directly compare the supplied `shared_secret`, `key`, or `base_nonce` fields against independently derived values; its exporter check uses the vector's supplied `exporter_secret`, rather than explicitly comparing that field to the computed context exporter secret. It also does not independently re-encapsulate from `ikmE` to compare the sender-side `enc` and shared secret. Preserve these limitations in any summary.
+
+The five candidate vector tests independently compare their candidate outputs against the same immutable vector values, including recipient key derivation, encapsulated key, shared secret, ten ciphertexts, ten opened plaintexts, and five exporter outputs. The reference run and candidate run therefore provide complementary evidence against the same vectors, but should be described as a **partial cross-implementation cross-check**, not a strict all-fields equivalence proof.
+
+The reference job's verifier step passed. Its overall workflow was marked failed only because the subsequent dependency-graph step initially used the wrong checkout path; that path has since been corrected and a rerun is underway. The successful verifier output is retained in artifact `16321072773`.
 
 ## Remaining work
 
-1. Execute the seven remaining identified but untested vectors where the pinned candidate supports the exact suite; record unsupported combinations with crate/API evidence, never count skipped vectors as passes.
-2. Cross-check the same supported vector set against the separately pinned working-group reference implementation.
+1. Execute the seven remaining candidate-uncovered vectors where the pinned candidate supports the exact suite; classify unsupported combinations with crate/API evidence, never count skipped vectors as passes.
+2. Strengthen the reference comparison if strict field-by-field equivalence is required, by independently checking the reference implementation's derived shared secret, key, base nonce, exporter secret, and sender-side encapsulation against the vector.
 3. Expand malformed-key and wrong-suite coverage; altered AAD, altered `info`, and modified-ciphertext rejection are now exercised.
-4. Commit and review the generated candidate Cargo.lock before treating dependency resolution as repository-pinned.
-5. Record exact toolchain, crate versions, lockfile, vector commit/hash, and per-vector outcomes in CI artifacts. Latest successful pinned lockfile/dependency/vector artifact: `16317716715` (SHA-256 `a5c3662d26d013279667bb9e1a6e7b82f0b03c299792e1deb7290ea45a39ac5c`). The repository now commits `experiments/hpke-interop-smoke/Cargo.lock`; CI runs both `cargo test --locked` and `cargo tree --locked` without generating or changing the lockfile. The later ML-KEM-512 probe run `48366341507` failed as expected at compile time because the crate exports no `MlKem512` type; the probe has been removed.
+4. Review the committed candidate lockfile and preserve the separate reference lockfile and resolved dependency graph.
+5. Record exact toolchain, crate versions, lockfiles, vector commit/hash, and per-vector outcomes in CI artifacts. Candidate coverage remains 5/13; the reference verifier's 13/13 result does not change candidate coverage. The later ML-KEM-512 probe run `48366341507` failed at compile time because the candidate crate exports no `MlKem512` type; the probe was removed.
 
 ## Candidate limitation
 
