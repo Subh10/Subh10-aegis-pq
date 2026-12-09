@@ -47,16 +47,16 @@ jobs:
         run: cargo fuzz build
       - name: Extended AEAD open campaign
         working-directory: fuzz
-        run: cargo fuzz run aead_open -- -max_total_time=300 -max_len=4126
+        run: cargo fuzz run aead_open -- -max_total_time=300 -max_len=4126 -timeout=10 -rss_limit_mb=2048
       - name: Extended authenticated AEAD round-trip campaign
         working-directory: fuzz
-        run: cargo fuzz run aead_roundtrip -- -max_total_time=300 -max_len=4126
+        run: cargo fuzz run aead_roundtrip -- -max_total_time=300 -max_len=4126 -timeout=10 -rss_limit_mb=2048
       - name: Extended HKDF bounds campaign
         working-directory: fuzz
-        run: cargo fuzz run hkdf_inputs -- -max_total_time=300 -max_len=4096
+        run: cargo fuzz run hkdf_inputs -- -max_total_time=300 -max_len=4096 -timeout=10 -rss_limit_mb=2048
       - name: Extended ML-KEM decapsulation campaign
         working-directory: fuzz
-        run: cargo fuzz run ml_kem_decapsulate -- -max_total_time=300 -max_len=1088
+        run: cargo fuzz run ml_kem_decapsulate -- -max_total_time=300 -max_len=1088 -timeout=10 -rss_limit_mb=2048
       - name: Preserve fuzz corpora and crash artifacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
