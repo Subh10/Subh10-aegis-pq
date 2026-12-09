@@ -5,6 +5,7 @@ on:
     paths:
       - "experiments/hpke-interop-smoke/**"
       - ".github/workflows/hpke-interop-smoke.yml"
+      - ".github/workflows/hpke-reference-interop.yml"
   workflow_dispatch:
 
 permissions:
