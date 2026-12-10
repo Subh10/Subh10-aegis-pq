@@ -415,4 +415,59 @@ The first profile is deliberately a single-destination TCP forwarder. The client
 
 **Trade-offs:** the initial profile does not provide HTTP path routing, WAF inspection, HTTP header mutation, or application-layer observability at the gateway. If these become requirements, evaluate them without terminating the protected TLS session or explicitly reopen the trust-boundary decision. SNI-based routing, if needed, is a separate follow-up and must not expose application plaintext.
 
-**Status: PROPOSED / NOT RUN.** No HAProxy integration test has yet been executed; the actual deployment platform, HAProxy version, high-availability model, service discovery, operational ownership, and production suitability remain OPEN. This candidate does not close the actual-topology gate or independent cryptographic/protocol review requirement.
+**Status: LAB INTEGRATION PASS; PRODUCTION SUITABILITY OPEN.** PR #38 workflow run [`48642964028`](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48642964028) completed successfully on commit `81ac255118508a7982cc8e1850baba7ede39630e`. The run started HAProxy using its resolved immutable image digest and passed the Rustls client → HAProxy TCP pass-through → Rustls destination hybrid handshake, classical-only rejection, wrong-destination-SAN rejection, unavailable-backend fail-closed test, and remaining isolated tests. This is lab evidence only. Actual production topology, HA/failover, service discovery, operational ownership, and production suitability remain OPEN; independent cryptographic/protocol review is still mandatory.
+
+
+## 20. Recommended service-key distribution and response-authentication profile (2026-12-11)
+
+**Disposition: RECOMMENDED DESIGN BASELINE; owner confirmation and deployment evidence still required.** This section advances the open gates without authorizing production code.
+
+### 20.1 Service-key distribution for the opaque TLS reference profile
+
+For the selected opaque TLS pass-through architecture, do not introduce a separate application-layer recipient-key directory merely to establish the destination service's live TLS identity. Use a provider-neutral workload PKI / certificate lifecycle:
+
+1. The destination service generates or receives a service private key through an authenticated workload-enrollment process. Prefer non-exportable or hardware-backed key custody where supported; never distribute private keys through the directory.
+2. An authorized issuer binds the public key to an exact service identity and issues a short-lived certificate. Clients validate the chain to explicitly provisioned trust anchors and match the expected service identity (exact DNS SAN or a specifically profiled URI SAN); no Common Name fallback or trust-on-first-use.
+3. Trust anchors and issuer metadata are delivered through an authenticated, integrity-protected configuration/deployment channel. A certificate or key ID supplied by the peer is a lookup hint, not a trust anchor.
+4. Use mTLS when the server must authenticate the calling workload at the TLS layer. Map the validated peer identity to an application principal using server-side policy; never trust identity/tenant/role values supplied only in request bodies or untrusted forwarding headers.
+5. Keep service identity, tenant, environment, and audience distinct. Prevent staging/development credentials from authenticating production services.
+6. Define issuance authorization, renewal, overlap, expiry, revocation/disablement propagation, emergency trust-anchor removal, audit, and compromise recovery before deployment. Short-lived certificates reduce exposure but do not replace a tested emergency disablement procedure.
+
+**Key separation:** TLS authentication keys and any detached-response signing keys should be separate key pairs with separate usage policy and lifecycle. Do not reuse a TLS private key as an application response-signing key. Do not distribute or export private signing keys to verifiers.
+
+This baseline is compatible with the pass-through reference profile: intermediaries forward the TLS session but do not receive endpoint private keys or protected plaintext. The actual issuer, workload identity provider, trust roots, key custody service, and certificate profile remain **NOT SELECTED** until the deployment owner supplies the target environment.
+
+### 20.2 Response authentication: two profiles, not one mechanism
+
+**Synchronous response on the original TLS connection — recommended default.** Rely on TLS 1.3 record authentication and the validated destination service identity for in-transit response authenticity. Bind the response at the application layer to the outstanding request using an unambiguous request ID, request digest, authenticated principal/tenant, operation/resource, response status, and result digest/schema. Reject mismatches. This does not create a portable signature for later verification.
+
+**Detached, asynchronous, stored, or forwarded response — recommended candidate for evaluation: COSE_Sign1.** Use a standard public-key signature container rather than a bespoke envelope or shared-key MAC. COSE_Sign1 is the preferred candidate to prototype because the response is a structured, typed object and deterministic CBOR can define exact signed bytes. JWS remains a comparison candidate if the eventual ecosystem is materially more interoperable with JOSE. Neither container is approved until parser behavior, canonical encoding, detached-payload needs, independent interoperability, and operational fit are demonstrated.
+
+The detached signed object must cover, at minimum, profile/version, issuer service identity, audience/environment, issue and expiry times, unique response ID, original request ID and request digest, tenant/principal binding, operation/resource, terminal status, content type/schema identifier, and result/body digest. Define exact canonical serialization and byte-level signing input. Minimize sensitive claims.
+
+### 20.3 Signing algorithm and key-discovery policy
+
+The signature algorithm is **OPEN / NOT SELECTED**. Evaluate standards-track classical and post-quantum signature options separately; do not infer post-quantum authentication from X25519MLKEM768, which is a key-agreement group. Do not ship an algorithm identifier or custom hybrid signature composition until standards status, library support, key/signature sizes, certificate/key distribution, performance, and independent review are established.
+
+A detached-response verifier must use a locally configured trust policy and an authenticated key-to-service-identity binding. A `kid`, URL, embedded public key, or response-provided certificate may select a candidate key but must never establish trust by itself. Publish verification keys through authenticated, integrity-protected trust metadata (or a signed trust bundle) with issuer, service identity, audience/environment, key usage, algorithm, activation and retirement times, and revocation/disablement status. Enforce rollback protection and bounded cache freshness. Historical verification must explicitly define treatment of expired, retired, and compromised keys.
+
+### 20.4 Required implementation-independent tests
+
+Before production implementation, create profile fixtures and negative tests for:
+- trusted service certificate and expected identity accepted; wrong SAN/URI, issuer, root, environment, expired or disabled identity rejected;
+- mTLS peer identity mapped to the intended principal and tenant; spoofed forwarded identity rejected;
+- trust-bundle signature/tampering, rollback, stale metadata, unknown key ID, wrong key usage, wrong audience, and compromised-key disablement;
+- valid detached signature accepted; modified payload/header/request digest/result digest/status rejected;
+- wrong issuer, audience, environment, tenant, principal, operation, resource, expiry, response ID, algorithm, or key type rejected;
+- malformed/non-canonical CBOR, duplicate/ambiguous fields, unknown critical parameters, algorithm confusion, and unsupported profile version rejected;
+- rotation overlap, retirement, historical verification, revocation propagation, and independent implementation interoperability.
+
+### 20.5 Decisions still required from the deployment owner
+
+1. Identify the actual workload-identity/PKI provider and trust-root governance, or explicitly select a managed/manual alternative.
+2. Decide whether client identity is required at TLS layer (mTLS) for each API client class.
+3. Identify whether responses are ever stored, forwarded, queued, or independently verified after the original TLS connection; if not, retain the synchronous TLS-bound response profile and avoid needless detached signatures.
+4. If detached signatures are required, confirm the intended consumer ecosystem before selecting COSE_Sign1 versus JWS and a signature algorithm.
+5. Set operational bounds for certificate/signing-key rotation, revocation/disablement propagation, clock skew, response expiry, and historical verification.
+
+**Status:** Service-key distribution requirements are specified, but provider and trust roots are not selected. Same-channel response authentication is the recommended baseline. COSE_Sign1 is a candidate only for detached responses; signature algorithm and authenticated key publication remain open. No production service-key directory, signer, verifier, or protocol implementation is authorized. Independent cryptographic/protocol review remains a hard gate.
