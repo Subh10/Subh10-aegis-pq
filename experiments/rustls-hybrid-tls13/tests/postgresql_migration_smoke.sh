@@ -8,6 +8,8 @@ MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/000
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$MIGRATION"
 EXECUTION_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0002_durable_tool_execution.sql"
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$EXECUTION_MIGRATION"
+TENANT_RLS_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0003_tenant_row_level_security.sql"
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$TENANT_RLS_MIGRATION"
 
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
 INSERT INTO aegis_authority.agents (
@@ -46,6 +48,44 @@ INSERT INTO aegis_authority.agent_audit_events (
     'human:operator-a', 'corr-a', 'allow', 'test_smoke'
 );
 SQL
+
+# Exercise RLS as a non-owner role; table owners/superusers bypass RLS unless FORCE is set,
+# so this explicitly switches to a least-privilege role.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+DO $
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aegis_tenant_test') THEN
+        CREATE ROLE aegis_tenant_test NOLOGIN;
+    END IF;
+END;
+$;
+GRANT USAGE ON SCHEMA aegis_authority TO aegis_tenant_test;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA aegis_authority TO aegis_tenant_test;
+SQL
+
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL' | grep -qx 1
+BEGIN;
+SET LOCAL ROLE aegis_tenant_test;
+SELECT set_config('aegis.tenant_id', 'tenant-a', true);
+SELECT count(*) FROM aegis_authority.agents WHERE agent_id = 'agent-a';
+ROLLBACK;
+SQL
+
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET LOCAL ROLE aegis_tenant_test;
+SELECT set_config('aegis.tenant_id', 'tenant-a', true);
+INSERT INTO aegis_authority.agents (
+ tenant_id, agent_id, display_name, purpose, owner_subject_id,
+ agent_type, environment, status, model_policy_id
+) VALUES ('tenant-b', 'rls-cross-tenant', 'Must be blocked', 'RLS negative test',
+          'human:owner-b', 'test', 'test', 'pending', 'model-policy:test');
+COMMIT;
+SQL
+then
+  echo "ERROR: PostgreSQL RLS allowed a cross-tenant insert" >&2
+  exit 1
+fi
 
 # Tenant-scoped composite foreign keys must reject a foreign-tenant binding.
 if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
