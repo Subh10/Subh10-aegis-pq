@@ -1,0 +1,124 @@
+//! Isolated TLS 1.3 hybrid-key-exchange integration smoke test.
+//!
+//! This experiment is not part of the AEGIS-PQ workspace and is not production
+//! TLS support. It tests one Rustls/AWS-LC client-server handshake through a
+//! byte-forwarding TCP proxy. The proxy does not terminate TLS.
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io,
+        net::{TcpListener, TcpStream},
+        sync::Arc,
+        thread,
+    };
+
+    use rustls::{
+        ClientConfig, ClientConnection, RootCertStore, ServerConfig, ServerConnection,
+        crypto::aws_lc_rs,
+        pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
+    };
+
+    fn hybrid_provider() -> Arc<rustls::crypto::CryptoProvider> {
+        let mut provider = aws_lc_rs::default_provider();
+        // Fail closed for this experiment: do not permit a classical fallback.
+        provider.kx_groups = vec![aws_lc_rs::kx_group::X25519MLKEM768];
+        Arc::new(provider)
+    }
+
+    fn proxy(listener: TcpListener, upstream: std::net::SocketAddr) -> thread::JoinHandle<()> {
+        thread::spawn(move || {
+            let (mut downstream, _) = listener.accept().expect("proxy accept");
+            let mut upstream = TcpStream::connect(upstream).expect("proxy upstream connect");
+            let mut downstream_reader = downstream.try_clone().expect("clone downstream");
+            let mut upstream_reader = upstream.try_clone().expect("clone upstream");
+
+            let forward = thread::spawn(move || {
+                io::copy(&mut downstream_reader, &mut upstream)
+                    .expect("forward client bytes");
+            });
+            io::copy(&mut upstream_reader, &mut downstream)
+                .expect("forward server bytes");
+            forward.join().expect("join client-to-server forwarder");
+        })
+    }
+
+    fn finish_client_handshake(connection: &mut ClientConnection, stream: &mut TcpStream) {
+        while connection.is_handshaking() {
+            connection.complete_io(stream).expect("client TLS handshake");
+        }
+    }
+
+    fn finish_server_handshake(connection: &mut ServerConnection, stream: &mut TcpStream) {
+        while connection.is_handshaking() {
+            connection.complete_io(stream).expect("server TLS handshake");
+        }
+    }
+
+    #[test]
+    fn tls13_hybrid_handshake_succeeds_through_opaque_tcp_proxy() {
+        let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("generate test certificate");
+        let certificate: CertificateDer<'static> = certified.cert.der().clone();
+        let private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            certified.key_pair.serialize_der(),
+        ));
+
+        let mut roots = RootCertStore::empty();
+        roots.add(certificate.clone()).expect("trust test certificate");
+
+        let provider = hybrid_provider();
+        let client_config = ClientConfig::builder_with_provider(provider.clone())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .expect("TLS 1.3 client versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+
+        let server_config = ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .expect("TLS 1.3 server versions")
+            .with_no_client_auth()
+            .with_single_cert(vec![certificate], private_key)
+            .expect("configure test server certificate");
+
+        let server_listener = TcpListener::bind("127.0.0.1:0").expect("bind TLS server");
+        let server_address = server_listener.local_addr().expect("server address");
+        let server = thread::spawn(move || {
+            let (mut stream, _) = server_listener.accept().expect("TLS server accept");
+            let mut connection = ServerConnection::new(Arc::new(server_config))
+                .expect("create TLS server connection");
+            finish_server_handshake(&mut connection, &mut stream);
+            format!(
+                "{:?}",
+                connection
+                    .negotiated_key_exchange_group()
+                    .expect("server negotiated key exchange")
+                    .name()
+            )
+        });
+
+        let proxy_listener = TcpListener::bind("127.0.0.1:0").expect("bind opaque proxy");
+        let proxy_address = proxy_listener.local_addr().expect("proxy address");
+        let proxy = proxy(proxy_listener, server_address);
+
+        let mut client_stream = TcpStream::connect(proxy_address).expect("connect to proxy");
+        let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+        let mut client_connection = ClientConnection::new(Arc::new(client_config), server_name)
+            .expect("create TLS client connection");
+        finish_client_handshake(&mut client_connection, &mut client_stream);
+
+        let client_group = format!(
+            "{:?}",
+            client_connection
+                .negotiated_key_exchange_group()
+                .expect("client negotiated key exchange")
+                .name()
+        );
+        let server_group = server.join().expect("join TLS server");
+        drop(client_stream);
+        proxy.join().expect("join opaque proxy");
+
+        assert_eq!(client_group, "X25519MLKEM768");
+        assert_eq!(server_group, "X25519MLKEM768");
+    }
+}
