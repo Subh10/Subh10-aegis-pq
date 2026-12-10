@@ -161,3 +161,81 @@ References: [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html); [Rustls 0
 **Important scope boundary:** The actual target deployment topology has not yet been confirmed by the project owner. This is an engineering default for the lab/reference architecture, not a claim that every deployment can use pass-through or that a real gateway has been tested. Document TLS-terminating L7 gateways as a separate compatibility case. If termination is required, the gateway becomes a plaintext trust boundary; do not describe gateway-to-backend re-encryption as end-to-end confidentiality. Reassess the architecture and obtain independent review before selecting a different construction.
 
 **Next test sequence:** (1) create an isolated pinned Rustls client/server harness using the `aws-lc-rs` provider; (2) explicitly require and programmatically assert X25519MLKEM768; (3) verify RFC 10024 wire interoperability against a second implementation; (4) place a non-terminating TCP/L4 forwarding hop between the endpoints and demonstrate that the TLS session remains end-to-end; (5) separately document that an L7 TLS-terminating proxy is outside this pass-through security profile. This lab test will not establish compatibility with the owner's still-unconfirmed production topology.
+
+
+## 12. Authenticated service identity and key distribution decision (2026-12-10)
+
+### 12.1 Reference TLS profile: do not invent a separate static service KEM key
+
+For the preferred reference profile—TLS 1.3 with RFC 10024 X25519MLKEM768 negotiated end-to-end—the service's authenticated identity is established by normal TLS 1.3 certificate-path and endpoint-name validation, and the hybrid key agreement is bound to the authenticated TLS handshake transcript. The ML-KEM component is used as part of the ephemeral TLS key exchange; it is not a standalone long-lived service public key that clients fetch from an unauthenticated directory.
+
+Accordingly:
+
+- The destination service certificate and its validated chain are the trust anchor for the TLS server identity. Verify the expected DNS/service identity (SAN or the applicable workload-identity profile), issuer constraints, validity period, key usage, algorithm policy, and revocation/disablement policy.
+- A client must not accept a service key merely because it was returned by the service, a gateway, DNS, a cache, or an untrusted directory. Discovery may locate a certificate or endpoint; it does not establish trust.
+- If client identity is required at the TLS layer, require mTLS and validate the client certificate to a configured trust root and expected client identity. Otherwise, specify a separate workload credential and bind it to the exact request at the application layer. Never infer client identity from ML-KEM encapsulation.
+- Keep certificate issuance, trust-root custody, renewal, overlap, retirement, revocation, emergency disablement, clock policy, and propagation across replicas as explicit operational controls. The current ephemeral self-signed harness does not implement these controls.
+- RFC 10024 hybrid key agreement does not by itself make the certificate signature post-quantum. The required server/client authentication signature profile (classical, PQ, or hybrid), supported certificate ecosystem, and migration policy remain an explicit cryptographic policy decision; do not advertise post-quantum authentication from hybrid key agreement alone.
+
+### 12.2 Future application-envelope key packages: mandatory authenticated package contract
+
+If a deployment cannot use end-to-end TLS and a future independently reviewed application-envelope construction is selected, its recipient-key package must be authenticated independently of HPKE/KEM encapsulation. No production envelope or key-directory protocol is selected here. Before implementation, the package contract must include:
+
+- A canonical, versioned representation with protocol/profile identifier, environment, service identity and audience, key identifier, public-key bytes, KEM/suite identifier, key purpose, not-before and expiry, issuance time, issuer/key identifier, and monotonic key epoch or equivalent anti-rollback value.
+- A signature over the complete canonical package using a standard, reviewed signature container and an explicitly approved signature profile. The signature must bind the service identity, audience, environment, algorithm identifiers, key bytes, key purpose, validity, and epoch. Do not create a bespoke signature/MAC construction.
+- A trust bootstrap that pins or securely provisions the package-signing trust roots independently of the package being verified. Validate the complete signer chain, intended service identity, permitted algorithms, validity, key usage, and revocation/disablement state.
+- Freshness and anti-rollback: reject expired, not-yet-valid, wrong-audience, wrong-environment, wrong-purpose, lower-epoch, duplicate-key-ID-with-different-material, and unknown-critical-field packages. Define trusted-clock and maximum-cache-age behavior.
+- Rotation: publish new and old keys during a bounded overlap; clients must pin the package version/key ID used for each request; stop issuing to retired keys after the cutover; retain decryption capability only for the documented in-flight/retention window; provide an emergency disable path with defined propagation and fail-closed behavior.
+- Directory integrity and availability are not trust substitutes. A compromised directory may deny service or replay old data; signature verification, freshness, epoch checks, and explicit revocation/disablement must prevent it from substituting an attacker key or rolling clients back silently.
+- Test substitution, wrong service/audience/environment, altered package fields, forged signature, untrusted issuer, expired/not-yet-valid package, stale cache, rollback, duplicate key ID, overlap, retirement, emergency disablement, and unavailable trust/revocation state.
+
+The package-signature algorithm, encoding/container, trust-root governance, key-directory protocol, and PQ/hybrid signature migration profile are intentionally not guessed here. They require standards/status review and independent cryptographic review before a package format is frozen.
+
+## 13. Response authentication and request/response binding decision (2026-12-10)
+
+### 13.1 Live synchronous TLS response
+
+For the reference profile where a response is returned on the same authenticated TLS 1.3 connection, TLS record protection and the validated server certificate authenticate the live channel and protect response integrity in transit. The application must still bind the response to the outstanding request using server-controlled request state. At minimum, validate the request/correlation ID, authenticated principal and tenant, operation, resource, idempotency key, canonical request digest, response status, and result digest; do not accept caller-supplied identity fields as authority.
+
+A semantic match alone is not cryptographic response authentication. The current `ResponseVerifier` in the experiment is a test-only semantic model: it has no signature/MAC, canonical wire encoding, cryptographic service-key binding, or durable replay state. It must not be used as production middleware or represented as a production-grade verifier.
+
+### 13.2 Responses that leave the live TLS channel
+
+If a response is stored, queued, forwarded through another trust domain, or verified later by a party that does not rely on the original live TLS session, TLS channel authentication is insufficient. The response must carry an independently verifiable authentication object using a standard, reviewed signature container/profile (for example, a reviewed COSE or JOSE profile selected after ecosystem analysis). Do not invent a bespoke response MAC or signature format.
+
+Before selecting that profile, specify and review:
+
+- Exact canonical serialization and content type; protected algorithm and key identifier fields; protocol/schema version; strict algorithm allowlist; rejection of unknown critical fields and non-canonical encodings.
+- A signed payload binding the service identity, intended audience/consumer, environment, request ID, idempotency key, authenticated principal/tenant, operation, resource, canonical request digest, terminal outcome, canonical result digest or protected result reference, issue time, expiry, and response schema version.
+- A signature key whose public key is bound to the expected service identity through the same independently provisioned trust model described in Section 12; key purpose separation, custody, rotation, overlap, retirement, compromise response, and revocation/disablement.
+- Verification of signature, service identity, audience, environment, request correspondence, request/result digest, allowed terminal status, freshness, and replay/duplicate-terminal-outcome state. A valid signature from the wrong service or for the wrong request must fail.
+- Durable consumer-side replay/terminal-outcome state where duplicate processing matters. A timestamp or nonce without persistent/shared state does not prevent replay across restart or replicas.
+- Negative tests for altered payload/result, wrong signer/key ID, wrong service/audience/environment, wrong request/principal/tenant/operation/resource, stale/future response, unsupported algorithm/version, malformed/non-canonical encoding, revoked/retired key, duplicate terminal outcome, and key rotation during in-flight work.
+
+The exact signature algorithm and container are not selected by this record. In particular, do not assume that RFC 10024 hybrid key agreement supplies post-quantum signatures. The signature profile must be selected from mature, interoperable standards and reviewed for the actual client ecosystem before implementation.
+
+### 13.3 Authorization, idempotency, and response authentication remain separate
+
+A valid TLS channel or response signature proves properties about the channel or signer; it does not authorize the requested business operation, prove that a side effect occurred exactly once, or make a replay-safe result. Re-check authorization on retries; persist the idempotency state and result under the scoped key; reconcile ambiguous external outcomes; and return only the outcome associated with that authenticated request. No universal exactly-once guarantee is claimed.
+
+## 14. Decisions closed versus implementation gates still open
+
+**Closed as design constraints:**
+1. TLS 1.3 remains mandatory.
+2. Forward secrecy is mandatory; static-recipient HPKE is not an acceptable final construction.
+3. Preferred reference topology is opaque pass-through with TLS terminating at the destination; the actual production topology remains unconfirmed.
+4. The reference TLS service identity is authenticated by validated certificate identity and TLS transcript authentication; mTLS is required when client identity is to be established at the TLS layer.
+5. ML-KEM is not an identity/authentication mechanism.
+6. Same-channel synchronous responses rely on TLS channel authentication plus strict application request binding.
+7. Any response independently consumed outside that live channel requires a standard, reviewed signature profile and cryptographic service-key binding.
+8. Any future application-envelope recipient key package must be signed/authenticated, fresh, audience-bound, versioned, rotatable, and rollback-resistant.
+
+**Still open; must not be papered over:**
+- Owner confirmation of the actual gateway/L7 termination topology and client ecosystem.
+- Required PQ/hybrid signature profile for certificate and out-of-channel response authentication.
+- Production CA/workload identity, trust-root provisioning, revocation, renewal, rotation, and emergency disablement operations.
+- Exact signed key-package and response container/profile, algorithm identifiers, canonicalization, and trust governance if an envelope or detached response signature is needed.
+- Durable idempotency database/transaction model and downstream provider reconciliation.
+- Independent cryptographic/protocol review and remediation.
+
+These are implementation and deployment gates, not reasons to invent cryptographic mechanisms in this documentation change. No production protocol, service-key directory, key package, response signer, or cryptographic verifier is implemented or approved by this record.
