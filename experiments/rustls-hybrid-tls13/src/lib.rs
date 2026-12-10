@@ -7,10 +7,11 @@
 #[cfg(test)]
 mod tests {
     use std::{
-        env, fs, io,
+        env, fs,
+        io::{self, Read, Write},
         net::{TcpListener, TcpStream},
         process::{Command, Stdio},
-        sync::Arc,
+        sync::{Arc, Mutex},
         thread,
     };
 
@@ -71,6 +72,117 @@ mod tests {
         while connection.is_handshaking() {
             connection.complete_io(stream).expect("server TLS handshake");
         }
+    }
+
+
+    struct RecordingStream {
+        stream: TcpStream,
+        read_bytes: Arc<Mutex<Vec<u8>>>,
+        written_bytes: Arc<Mutex<Vec<u8>>>,
+    }
+
+    impl Read for RecordingStream {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let count = self.stream.read(buffer)?;
+            self.read_bytes.lock().expect("read capture lock").extend_from_slice(&buffer[..count]);
+            Ok(count)
+        }
+    }
+
+    impl Write for RecordingStream {
+        fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+            let count = self.stream.write(buffer)?;
+            self.written_bytes.lock().expect("write capture lock").extend_from_slice(&buffer[..count]);
+            Ok(count)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.stream.flush()
+        }
+    }
+
+    fn handshake_bytes(records: &[u8]) -> Vec<u8> {
+        let mut offset = 0;
+        let mut handshake = Vec::new();
+        while offset + 5 <= records.len() {
+            let content_type = records[offset];
+            let record_len = u16::from_be_bytes([records[offset + 3], records[offset + 4]]) as usize;
+            offset += 5;
+            if offset + record_len > records.len() {
+                break;
+            }
+            if content_type == 22 {
+                handshake.extend_from_slice(&records[offset..offset + record_len]);
+            }
+            offset += record_len;
+        }
+        handshake
+    }
+
+    fn extension_value<'a>(body: &'a [u8], wanted: u16) -> &'a [u8] {
+        let mut pos = 2 + 32;
+        let session_id_len = body[pos] as usize;
+        pos += 1 + session_id_len;
+        let cipher_suites_len = u16::from_be_bytes([body[pos], body[pos + 1]]) as usize;
+        pos += 2 + cipher_suites_len;
+        let compression_len = body[pos] as usize;
+        pos += 1 + compression_len;
+        let extensions_len = u16::from_be_bytes([body[pos], body[pos + 1]]) as usize;
+        pos += 2;
+        let end = pos + extensions_len;
+        while pos + 4 <= end {
+            let kind = u16::from_be_bytes([body[pos], body[pos + 1]]);
+            let len = u16::from_be_bytes([body[pos + 2], body[pos + 3]]) as usize;
+            pos += 4;
+            assert!(pos + len <= end, "truncated TLS extension");
+            if kind == wanted {
+                return &body[pos..pos + len];
+            }
+            pos += len;
+        }
+        panic!("TLS extension {wanted:#06x} not found");
+    }
+
+    fn parse_first_handshake(records: &[u8], expected_type: u8) -> Vec<u8> {
+        let bytes = handshake_bytes(records);
+        assert!(bytes.len() >= 4, "missing TLS handshake message");
+        assert_eq!(bytes[0], expected_type, "unexpected first handshake message");
+        let len = ((bytes[1] as usize) << 16) | ((bytes[2] as usize) << 8) | bytes[3] as usize;
+        assert!(bytes.len() >= len + 4, "truncated TLS handshake message");
+        bytes[4..4 + len].to_vec()
+    }
+
+    fn assert_client_key_share(records: &[u8]) {
+        let hello = parse_first_handshake(records, 1);
+        let ext = extension_value(&hello, 0x0033);
+        let shares_len = u16::from_be_bytes([ext[0], ext[1]]) as usize;
+        assert_eq!(shares_len, ext.len() - 2, "invalid client key_share vector length");
+        let mut pos = 2;
+        let mut found = false;
+        while pos + 4 <= ext.len() {
+            let group = u16::from_be_bytes([ext[pos], ext[pos + 1]]);
+            let share_len = u16::from_be_bytes([ext[pos + 2], ext[pos + 3]]) as usize;
+            pos += 4;
+            assert!(pos + share_len <= ext.len(), "truncated client key share");
+            if group == 0x11EC {
+                assert_eq!(share_len, 1216, "RFC 10024 client key share must be 1216 bytes");
+                found = true;
+            }
+            pos += share_len;
+        }
+        assert_eq!(pos, ext.len(), "trailing bytes in client key_share");
+        assert!(found, "X25519MLKEM768 (0x11EC) absent from ClientHello key_share");
+    }
+
+    fn assert_server_key_share(records: &[u8]) {
+        let hello = parse_first_handshake(records, 2);
+        let ext = extension_value(&hello, 0x0033);
+        assert!(ext.len() >= 4, "truncated ServerHello key_share");
+        let group = u16::from_be_bytes([ext[0], ext[1]]);
+        let share_len = u16::from_be_bytes([ext[2], ext[3]]) as usize;
+        assert_eq!(group, 0x11EC, "ServerHello selected unexpected group");
+        assert_eq!(share_len, 1120, "RFC 10024 server key share must be 1120 bytes");
+        assert_eq!(ext.len(), 4 + share_len, "invalid ServerHello key_share length");
     }
 
     #[test]
@@ -170,16 +282,27 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind Rustls server");
         let address = listener.local_addr().expect("Rustls server address");
         let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("Rustls server accept");
+            let (stream, _) = listener.accept().expect("Rustls server accept");
+            let read_bytes = Arc::new(Mutex::new(Vec::new()));
+            let written_bytes = Arc::new(Mutex::new(Vec::new()));
+            let mut recording = RecordingStream {
+                stream,
+                read_bytes: Arc::clone(&read_bytes),
+                written_bytes: Arc::clone(&written_bytes),
+            };
             let mut connection = ServerConnection::new(Arc::new(server_config))
                 .expect("create Rustls server connection");
-            finish_server_handshake(&mut connection, &mut stream);
-            format!(
-                "{:?}",
-                connection
-                    .negotiated_key_exchange_group()
-                    .expect("Rustls server negotiated key exchange")
-                    .name()
+            finish_server_handshake(&mut connection, &mut recording);
+            (
+                format!(
+                    "{:?}",
+                    connection
+                        .negotiated_key_exchange_group()
+                        .expect("Rustls server negotiated key exchange")
+                        .name()
+                ),
+                read_bytes.lock().expect("read capture lock").clone(),
+                written_bytes.lock().expect("write capture lock").clone(),
             )
         });
 
@@ -201,7 +324,9 @@ mod tests {
             .output()
             .expect("run OpenSSL s_client; install OpenSSL 3.5.9 or set OPENSSL_BIN");
 
-        let server_group = server.join().expect("join Rustls server");
+        let (server_group, client_wire, server_wire) = server.join().expect("join Rustls server");
+        assert_client_key_share(&client_wire);
+        assert_server_key_share(&server_wire);
         let transcript = format!(
             "{}\n{}",
             String::from_utf8_lossy(&output.stdout),
