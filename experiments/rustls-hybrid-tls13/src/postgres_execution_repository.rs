@@ -413,13 +413,7 @@ mod tests {
         revoke_tx.commit().await.expect("commit revocation");
         assert!(!repo.begin_dispatch(&principal, &second_claim).await.expect("revocation blocks dispatch"));
 
-        let mut third = request.clone();
-        third.idempotency_key = format!("idem-third-{suffix}");
-        let third_execution = repo.create_intent(&principal, &third).await.expect("third intent");
-        let third_claim = repo.claim_one(&tenant, "worker-e", 30).await.expect("claim third")
-            .expect("third pending intent");
-        assert_eq!(third_claim.execution_id, third_execution.execution_id);
-        // A separate binding is created to prove recovery after a real dispatch transition.
+        // Restore a fresh active binding for the independent crash-recovery case.
         let recovery_binding = format!("binding-recovery-{suffix}");
         let mut restore_tx = pool.begin().await.expect("begin recovery fixture");
         set_tenant(&mut restore_tx, &tenant).await.expect("set recovery tenant");
@@ -428,6 +422,13 @@ mod tests {
             .bind(Utc::now()-Duration::minutes(1)).bind(Utc::now()+Duration::hours(1))
             .execute(&mut *restore_tx).await.expect("insert active recovery binding");
         restore_tx.commit().await.expect("commit recovery binding");
+
+        let mut third = request.clone();
+        third.idempotency_key = format!("idem-third-{suffix}");
+        let third_execution = repo.create_intent(&principal, &third).await.expect("third intent");
+        let third_claim = repo.claim_one(&tenant, "worker-e", 30).await.expect("claim third")
+            .expect("third pending intent");
+        assert_eq!(third_claim.execution_id, third_execution.execution_id);
         assert!(repo.begin_dispatch(&principal, &third_claim).await.expect("begin third dispatch"));
         let mut expire_tx = pool.begin().await.expect("expire dispatch lease");
         set_tenant(&mut expire_tx, &tenant).await.expect("set expire tenant");
