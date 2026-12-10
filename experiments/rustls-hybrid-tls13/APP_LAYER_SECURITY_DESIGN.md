@@ -267,3 +267,69 @@ For each operation and provider class, inject and verify:
 - Independent review of the consequential-operation boundary and downstream semantics.
 
 **Exit status: OPEN.** The current Rust harness's Mutex<HashMap> is only a single-process executable sketch. It has no database transaction, durable outbox, cross-process uniqueness, lease, fencing token, crash recovery, provider reconciliation, or external side-effect safety. Passing its unit tests does not close any production durability gate.
+
+## 11. Deployment and persistence decision worksheet
+
+**Status: OWNER INPUT REQUIRED.** This worksheet deliberately records decisions that cannot be inferred from the laboratory harness. Blank or unresolved entries are acceptance blockers for production design. Do not select a vendor, gateway mode, database, identity provider, or downstream retry policy by assumption.
+
+### 11.1 Deployment topology and TLS boundary
+
+| Required owner input | Decision / evidence |
+|---|---|
+| Actual ingress path from client to destination service, including CDN, load balancer, API gateway, service mesh and proxies | **OPEN — owner to supply topology diagram and product/configuration versions.** |
+| Exact component that terminates the client TLS session | **OPEN — must identify process/service and trust owner.** |
+| Whether the production path can pass TLS 1.3 opaquely to the destination | **OPEN — prove with representative end-to-end handshake and packet/path evidence.** |
+| If any intermediary terminates TLS, which components can access plaintext and how each hop is authenticated and authorized | **OPEN — separate trust-boundary design required; do not label this end-to-end client-to-destination TLS.** |
+| Supported client runtimes, TLS stacks, operating systems and hybrid-group capability | **OPEN — provide a compatibility matrix and minimum supported versions.** |
+| Whether mTLS is mandatory on each hop and how client identity maps to an application principal | **OPEN — specify per hop and test identity binding.** |
+
+### 11.2 Workload identity and trust operations
+
+| Required owner input | Decision / evidence |
+|---|---|
+| Authoritative workload identity provider or explicitly selected alternative | **OPEN — provider not selected.** |
+| Trust roots, allowed issuers, service-name/SAN rules and environment separation | **OPEN — document and test.** |
+| Private-key generation, custody, access boundary and hardware protection requirements | **OPEN — threat-model and operational decision required.** |
+| Issuance, renewal, expiry, rotation overlap and retirement policy | **OPEN — define measurable limits and automation owner.** |
+| Revocation/emergency disablement mechanism and maximum propagation delay | **OPEN — include stale-cache, replica and provider-outage behavior.** |
+| PQ certificate/signature migration strategy distinct from hybrid key agreement | **OPEN — do not infer PQ authentication from X25519MLKEM768.** |
+
+### 11.3 Database and transaction requirements
+
+| Required owner input | Decision / evidence |
+|---|---|
+| Authoritative datastore and supported deployment topology | **OPEN — no database selected.** |
+| Transaction guarantees and isolation level available for reservation, business intent and outbox commit | **OPEN — provide vendor/version documentation and a concrete transaction design.** |
+| Unique-constraint semantics for (tenant, principal, operation, idempotency key) under concurrent writers | **OPEN — prove with multi-connection and multi-process tests.** |
+| Failover, replication lag, split-brain prevention, durability and acknowledged-commit semantics | **OPEN — document failure behavior and test it.** |
+| Durable outbox storage, dispatch ownership, retry and poison-message handling | **OPEN — design required.** |
+| Lease clock source, fencing generation storage, compare-and-swap semantics and stale-worker rejection | **OPEN — design and concurrency tests required.** |
+| Idempotency-key entropy, canonical request format/version, digest algorithm, expiry, retention and tombstone policy | **OPEN — define from operation risk and replay window.** |
+| Stored result sensitivity, encryption/access controls, retention and deletion obligations | **OPEN — data classification and retention decision required.** |
+
+### 11.4 Downstream operation and provider contract
+
+Complete one record for **each consequential operation and each downstream provider**; capabilities must not be generalized across providers or API endpoints.
+
+| Required owner input | Decision / evidence |
+|---|---|
+| Business operation, resource, impact and authorization/approval policy | **OPEN — enumerate operation catalogue.** |
+| Downstream provider, API/endpoint and version | **OPEN — identify exact integration.** |
+| Provider idempotency support, key scope, deduplication retention and documented semantics | **OPEN — cite provider contract, not SDK naming.** |
+| Authoritative status lookup or reconciliation API and its consistency/race guarantees | **OPEN — provide documented semantics and tests.** |
+| Stable provider-key derivation and protection against cross-tenant/key collisions | **OPEN — design required.** |
+| Provider timeout, rate limit, partial failure and ambiguous outcome behavior | **OPEN — define operation-specific handling.** |
+| Manual reconciliation owner, escalation SLA, audit trail and recovery runbook | **OPEN — assign operational ownership.** |
+| Capability class from Section 10.3 (A/B/C/D) and permitted retry behavior | **OPEN — classify only after evidence above.** |
+
+### 11.5 Production design exit gate
+
+Do not implement or enable consequential production operations until the owner has supplied and reviewed the topology, identity, database and per-provider inputs above. Then:
+
+1. Convert each selected decision into a versioned architecture record with an accountable owner.
+2. Build a representative integration test environment matching the actual gateway, identity and database deployment.
+3. Execute Section 10.4 failure injection across multi-process workers, database failover and provider ambiguity.
+4. Verify that no stale worker can commit, no ambiguous provider outcome is blindly retried, and authorization is rechecked before action/result disclosure.
+5. Obtain independent cryptographic/protocol and application-security review of the resulting design and implementation.
+
+**Exit status: OPEN — no production topology, database, identity provider or downstream provider has been confirmed in this record.** The reference TLS pass-through architecture remains a lab target only; it is not evidence of the deployed gateway path.
