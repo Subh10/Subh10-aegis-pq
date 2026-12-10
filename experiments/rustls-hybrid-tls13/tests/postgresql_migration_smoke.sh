@@ -66,7 +66,7 @@ SQL
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL' | grep -qx 1
 BEGIN;
 SET LOCAL ROLE aegis_tenant_test;
-SELECT set_config('aegis.tenant_id', 'tenant-a', true);
+SET LOCAL aegis.tenant_id = 'tenant-a';
 SELECT count(*) FROM aegis_authority.agents WHERE agent_id = 'agent-a';
 ROLLBACK;
 SQL
