@@ -151,3 +151,6 @@ jobs:
       - name: Validate schema, tenant constraints, and append-only audit behavior
         run: |
           bash experiments/rustls-hybrid-tls13/tests/postgresql_migration_smoke.sh
+      - name: Validate persisted authorization, tenant isolation, and revocation
+        run: |
+          bash experiments/rustls-hybrid-tls13/tests/postgresql_authorization_contract.sh
