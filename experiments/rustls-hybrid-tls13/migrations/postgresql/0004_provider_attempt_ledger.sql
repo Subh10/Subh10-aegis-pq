@@ -62,4 +62,22 @@ CREATE TRIGGER provider_observations_no_update
  BEFORE UPDATE OR DELETE ON aegis_authority.tool_provider_observations
  FOR EACH ROW EXECUTE FUNCTION aegis_authority.reject_provider_observation_mutation();
 
+DO $
+DECLARE
+    table_name text;
+BEGIN
+    FOREACH table_name IN ARRAY ARRAY['tool_provider_attempts', 'tool_provider_observations']
+    LOOP
+        EXECUTE format('ALTER TABLE aegis_authority.%I ENABLE ROW LEVEL SECURITY', table_name);
+        EXECUTE format('ALTER TABLE aegis_authority.%I FORCE ROW LEVEL SECURITY', table_name);
+        EXECUTE format(
+            'CREATE POLICY tenant_isolation ON aegis_authority.%I
+             USING (tenant_id = nullif(current_setting(''aegis.tenant_id'', true), ''''))
+             WITH CHECK (tenant_id = nullif(current_setting(''aegis.tenant_id'', true), ''''))',
+            table_name
+        );
+    END LOOP;
+END;
+$;
+
 COMMIT;
