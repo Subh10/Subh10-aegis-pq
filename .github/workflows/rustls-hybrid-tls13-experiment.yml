@@ -15,18 +15,36 @@ permissions:
 
 jobs:
   rustls-hybrid-handshake:
-    name: Rustls AWS-LC X25519MLKEM768 handshake
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    name: Rustls and OpenSSL X25519MLKEM768 interoperability
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential perl ca-certificates curl
+      - name: Build pinned OpenSSL 3.5.9
+        run: |
+          curl --fail --location --retry 3 \
+            https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz \
+            --output "$RUNNER_TEMP/openssl-3.5.9.tar.gz"
+          tar -xzf "$RUNNER_TEMP/openssl-3.5.9.tar.gz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/openssl-3.5.9"
+          ./Configure linux-x86_64 no-shared no-tests --prefix="$RUNNER_TEMP/openssl-install" --openssldir="$RUNNER_TEMP/openssl-install/ssl"
+          make -j2
+          make install_sw
+          "$RUNNER_TEMP/openssl-install/bin/openssl" version
+          "$RUNNER_TEMP/openssl-install/bin/openssl" list -tls1_3 -tls-groups | grep -F X25519MLKEM768
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: experiments/rustls-hybrid-tls13
-      - name: Run isolated integration test
+      - name: Run isolated integration tests
         working-directory: experiments/rustls-hybrid-tls13
+        env:
+          OPENSSL_BIN: ${{ runner.temp }}/openssl-install/bin/openssl
         run: cargo test --verbose
