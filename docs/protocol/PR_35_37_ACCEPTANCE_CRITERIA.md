@@ -94,11 +94,11 @@ This snapshot records a documentation/evidence review of the current PR heads. *
 | Actual production gateway compatibility | OPEN | No production gateway integration evidence; reference topology is a selected lab target only. |
 | Certificate/signature lifecycle and independent protocol review | OPEN | Operational profile and qualified external review remain outstanding. |
 
-Current PR head after alignment: `f89f643605ea17bbebe3f67022693f31676cb3c8`. The updated PR-head workflows were still running at the time of this snapshot; do not treat prior-head green CI as validation of this documentation update.
+Current PR head after alignment: `f89f643605ea17bbebe3f67022693f31676cb3c8`. The updated PR-head workflow runs 48612094252, 48612094094, 48612094051, and 48612094007 have now all completed successfully; the previously completed Marketplace Action and released-action install-smoke runs also passed. This closes the CI wait for this head, but does not constitute cryptographic review or production approval.
 
 ### PR #36 — controlling protocol decision record
 
-Current PR head: `4057c32718e9438213282439b57b673c46359909`. The latest changes are documentation-only; no workflow run was returned for this head at review time.
+Current PR head: `a5339531b4dd85f84c6615c92091f0ca149a2fd0`. The latest changes are documentation-only; no workflow run was returned for this head at review time.
 
 | Criterion | Result | Evidence / reason |
 |---|---|---|
@@ -132,4 +132,5 @@ Current PR head: `efcf65d222a12534f8834086a4a153cad7d51938`. All seven associate
 - **PR #37 research evidence:** PASS within the narrow, pinned-vector scope; unsupported suites remain unsupported.
 - **Production protocol acceptance:** OPEN.
 - **Independent cryptographic/protocol review:** OPEN and mandatory.
-- **Merge authorization:** none. Keep PRs #35–#37 draft-only pending fresh CI on the updated heads and resolution of the OPEN gates.
+- **CI:** PR #35 updated head checks now pass; PR #37's seven associated checks pass; PR #36's latest docs-only head has no returned workflow run.
+- **Merge authorization:** none. Keep PRs #35–#37 draft-only until the OPEN gates and independent-review requirement are resolved.
