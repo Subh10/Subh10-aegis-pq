@@ -188,3 +188,82 @@ The harness now includes a negative TLS 1.3 case where the client explicitly tru
 GitHub Actions verified this test on commit `b5e1e093f93e2077b771edf7d4a8c1aa6a8f4080`: the dedicated test reported `1 passed; 0 failed`. On that same commit, the Rustls workflow completed successfully; the app-security suite reported 14 passed, the downgrade suite 2 passed, the mTLS suite 8 passed, and the session-resumption test passed.
 
 This is a harness-level WebPKI validity-time check only. It does not define production certificate lifetime, trusted-clock requirements, revocation, automated renewal, trust-store reload, or distributed emergency response behavior.
+
+
+## 10. Durable idempotency: transition invariants and crash-recovery acceptance (2026-12-11)
+
+This section tightens the storage-level contract in Section 9. It is design guidance for review, not production implementation. The application owner must map these requirements to the actual database and each downstream provider before implementation.
+
+### 10.1 Required invariants
+
+1. **One scoped operation identity.** A unique database constraint enforces (tenant_id, principal_id, operation_id, idempotency_key). The authenticated tenant and principal come from trusted server context. A key is never an authorization credential.
+2. **Immutable request binding.** The first successful reservation stores a versioned canonicalization identifier and request digest. Every retry must use the same operation version and digest; a mismatch is a conflict and must not mutate the existing operation.
+3. **Atomic intent.** The business intent, idempotency reservation/state, and outbox event are committed in one local database transaction. Do not call an external provider inside that transaction.
+4. **Fenced ownership.** Every worker claim uses a monotonically increasing generation/fencing token (or equivalent compare-and-swap version) in addition to a bounded lease. A worker whose lease expired cannot commit a result after a newer worker has taken ownership.
+5. **No blind retry after ambiguity.** Once a downstream request may have been sent, timeout, connection loss, worker crash, or lost provider response moves the operation to UNKNOWN unless the provider's contract proves non-execution. UNKNOWN must be reconciled or retried with the same provider-side idempotency key where that provider guarantees deduplication.
+6. **Terminal immutability.** COMMITTED and FAILED_FINAL are immutable outcomes for that scoped key and digest. Corrections require a new, explicitly authorized business operation; never overwrite a terminal outcome as a retry.
+7. **Reauthorize before disclosure or action.** Every retry/reconciliation path re-evaluates current authorization before returning a protected stored result or initiating a new side effect. Revoked access may deny disclosure without changing the historical operation outcome.
+8. **Retention is part of replay security.** Expiry and deletion must not permit a previously used key to recreate the same side effect within the defined replay/business-risk window. Use tombstones or a documented retention bound where full result data must be deleted.
+9. **No universal exactly-once claim.** The system provides durable deduplication and reconciliation only to the extent supported by local transactions and downstream provider contracts.
+
+### 10.2 Allowed transition model
+
+The implementation must enforce transitions with transactional compare-and-swap/version checks. The following is the intended state graph; a transition not listed is rejected and audited.
+
+| From | To | Required condition |
+|---|---|---|
+| Absent | PENDING | Unique scoped key reserved; request digest and intent stored |
+| PENDING | EXECUTING | Worker obtains lease and new fencing generation |
+| PENDING | FAILED_FINAL | Definitive validation/policy failure before any side effect is submitted |
+| EXECUTING | COMMITTED | Authoritative downstream success recorded |
+| EXECUTING | FAILED_FINAL | Authoritative, definitive non-retryable failure recorded |
+| EXECUTING | FAILED_RETRYABLE | Evidence proves no side effect occurred, or provider guarantees same-key retry safety |
+| EXECUTING | UNKNOWN | Side effect may have been submitted but outcome cannot be established |
+| UNKNOWN | RECONCILING | Reconciliation worker claims operation with a new fencing generation |
+| RECONCILING | COMMITTED | Provider lookup or authoritative evidence confirms success |
+| RECONCILING | FAILED_FINAL | Provider lookup or authoritative evidence confirms definitive failure |
+| RECONCILING | FAILED_RETRYABLE | Provider confirms no effect, or provider idempotency contract makes same-key retry safe |
+| FAILED_RETRYABLE | EXECUTING | Retry policy permits another attempt using the same stable provider idempotency key |
+| Any nonterminal state | FAILED_FINAL | Only for a documented, authoritative terminal cancellation/denial that proves no later side effect can commit |
+
+A lease timeout alone is not evidence that a downstream side effect did not happen. It permits a new reconciliation owner, not a blind resubmission. A stale worker must be prevented from committing by its outdated fencing generation.
+
+### 10.3 Provider capability classification
+
+Before enabling an operation, classify its downstream dependency:
+
+- **Class A — provider-enforced idempotency plus status lookup:** persist and reuse one stable provider key; reconcile by provider reference/key; test provider retention and scope semantics.
+- **Class B — provider-enforced idempotency without status lookup:** retry only with the exact same provider key inside the documented provider deduplication window; after that window, escalate to a safe manual/provider-specific reconciliation path.
+- **Class C — status lookup without provider idempotency:** query before any retry, and require a provider contract that makes the lookup authoritative and race-safe. If absence cannot prove non-execution, do not automatically retry.
+- **Class D — neither idempotency nor authoritative status lookup:** ambiguous outcomes require manual reconciliation or a redesigned integration. Automatic retry is prohibited for consequential side effects.
+
+Do not infer provider guarantees from an SDK method name or a successful happy-path test; record the provider's documented semantics, key scope, retention window, and failure behavior.
+
+### 10.4 Required failure-injection matrix
+
+For each operation and provider class, inject and verify:
+
+1. Concurrent reservation attempts for the same scoped key: one durable record and one outbox intent.
+2. Process termination before the local transaction commits: no visible partial reservation/intent.
+3. Termination after commit but before outbox delivery: event is eventually delivered without creating a second intent.
+4. Worker termination before provider submission: lease expires; a new fenced worker can safely claim.
+5. Provider accepts request but response is lost: operation enters UNKNOWN; no blind second side effect.
+6. Worker receives provider success but crashes before local commit: reconciliation discovers the same provider outcome; stale worker cannot overwrite newer state.
+7. Lease expires while the original worker is paused: newer generation takes ownership; old generation's later write is rejected.
+8. Provider returns definitive rejection: terminal or retryable state follows documented provider semantics.
+9. Database failover/restart during every transition: uniqueness, state version, and outbox consistency remain intact.
+10. Authorization is revoked between initial request and retry/result retrieval: no unauthorized action or protected result disclosure.
+11. Same key with altered body, resource, operation version, tenant, or principal: reject without changing the original record.
+12. Record expiry/deletion and delayed duplicate delivery: no key reuse that can recreate an effect within the defined replay window.
+
+### 10.5 Required implementation evidence before production use
+
+- Database schema/migrations with unique constraints, state version, lease/fencing generation, durable outbox, and retention/tombstone behavior.
+- Transaction and isolation-level rationale, including database failover behavior.
+- Per-provider capability record and provider idempotency key mapping/retention semantics.
+- Crash/failure-injection tests for every matrix item, including multi-process workers and stale-owner fencing.
+- Operational reconciliation queue, alerts, audit trail, manual escalation, and recovery runbook.
+- Threat review of canonicalization, digest algorithm/version, key entropy, tenant isolation, sensitive result storage, and authorization rechecks.
+- Independent review of the consequential-operation boundary and downstream semantics.
+
+**Exit status: OPEN.** The current Rust harness's Mutex<HashMap> is only a single-process executable sketch. It has no database transaction, durable outbox, cross-process uniqueness, lease, fencing token, crash recovery, provider reconciliation, or external side-effect safety. Passing its unit tests does not close any production durability gate.
