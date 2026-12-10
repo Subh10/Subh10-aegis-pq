@@ -103,6 +103,51 @@ impl ResponseVerifier {
     }
 }
 
+/// Server-side binding from a validated certificate DNS SAN to an application principal.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct WorkloadBinding {
+    pub principal: Principal,
+    pub environment: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum IdentityReject {
+    MissingOrMultipleDnsNames,
+    InvalidDnsName,
+    UnknownWorkload,
+    WrongEnvironment,
+}
+
+/// Maps exactly one DNS SAN, already extracted from a certificate whose chain
+/// and validity were verified by the TLS stack. This function does not parse
+/// certificates, validate chains, or authenticate the peer by itself.
+pub(super) fn map_workload_identity(
+    validated_dns_sans: &[String],
+    expected_environment: &str,
+    registry: &HashMap<String, WorkloadBinding>,
+) -> Result<Principal, IdentityReject> {
+    if validated_dns_sans.len() != 1 {
+        return Err(IdentityReject::MissingOrMultipleDnsNames);
+    }
+
+    let dns_name = &validated_dns_sans[0];
+    if dns_name.is_empty()
+        || dns_name.contains('*')
+        || dns_name.ends_with('.')
+        || dns_name != &dns_name.to_ascii_lowercase()
+        || !dns_name.contains('.')
+    {
+        return Err(IdentityReject::InvalidDnsName);
+    }
+
+    let binding = registry.get(dns_name).ok_or(IdentityReject::UnknownWorkload)?;
+    if binding.environment != expected_environment {
+        return Err(IdentityReject::WrongEnvironment);
+    }
+
+    Ok(binding.principal.clone())
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Reject {
     Unauthorized,
@@ -208,6 +253,104 @@ mod tests {
             idempotency_key: key.to_owned(),
             request_digest: digest.to_owned(),
         }
+    }
+
+    fn workload_registry() -> HashMap<String, WorkloadBinding> {
+        HashMap::from([
+            (
+                "payments.prod.workloads.example".to_owned(),
+                WorkloadBinding {
+                    principal: Principal {
+                        tenant: "internal".to_owned(),
+                        subject: "payments-service".to_owned(),
+                    },
+                    environment: "prod".to_owned(),
+                },
+            ),
+            (
+                "payments.staging.workloads.example".to_owned(),
+                WorkloadBinding {
+                    principal: Principal {
+                        tenant: "internal".to_owned(),
+                        subject: "payments-service-staging".to_owned(),
+                    },
+                    environment: "staging".to_owned(),
+                },
+            ),
+        ])
+    }
+
+    #[test]
+    fn maps_exact_registered_dns_san_to_server_side_principal() {
+        let mapped = map_workload_identity(
+            &["payments.prod.workloads.example".to_owned()],
+            "prod",
+            &workload_registry(),
+        );
+        assert_eq!(
+            mapped,
+            Ok(Principal {
+                tenant: "internal".to_owned(),
+                subject: "payments-service".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_unregistered_workload_dns_san() {
+        assert_eq!(
+            map_workload_identity(
+                &["unknown.prod.workloads.example".to_owned()],
+                "prod",
+                &workload_registry(),
+            ),
+            Err(IdentityReject::UnknownWorkload)
+        );
+    }
+
+    #[test]
+    fn rejects_cross_environment_workload_identity() {
+        assert_eq!(
+            map_workload_identity(
+                &["payments.staging.workloads.example".to_owned()],
+                "prod",
+                &workload_registry(),
+            ),
+            Err(IdentityReject::WrongEnvironment)
+        );
+    }
+
+    #[test]
+    fn rejects_wildcard_and_noncanonical_dns_names() {
+        for invalid in [
+            "*.prod.workloads.example",
+            "Payments.prod.workloads.example",
+            "payments.prod.workloads.example.",
+        ] {
+            assert_eq!(
+                map_workload_identity(&[invalid.to_owned()], "prod", &workload_registry()),
+                Err(IdentityReject::InvalidDnsName)
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_missing_or_ambiguous_dns_san_identity() {
+        assert_eq!(
+            map_workload_identity(&[], "prod", &workload_registry()),
+            Err(IdentityReject::MissingOrMultipleDnsNames)
+        );
+        assert_eq!(
+            map_workload_identity(
+                &[
+                    "payments.prod.workloads.example".to_owned(),
+                    "payments.staging.workloads.example".to_owned(),
+                ],
+                "prod",
+                &workload_registry(),
+            ),
+            Err(IdentityReject::MissingOrMultipleDnsNames)
+        );
     }
 
     fn allowed_policy() -> Policy {
