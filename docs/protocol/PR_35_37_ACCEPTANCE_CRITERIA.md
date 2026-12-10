@@ -170,3 +170,9 @@ The existing in-memory response verifier remains test-only semantic corresponden
 ## Owner confirmation update (2026-12-11)
 
 The owner has agreed to opaque TLS pass-through as the AEGIS-PQ reference architecture. This closes the owner-choice question for the **reference architecture only**. It does not establish that the actual production gateway supports pass-through. The actual gateway/ingress topology, endpoint TLS stacks, and real-path compatibility test remain OPEN. A TLS-terminating L7 intermediary remains a separate plaintext trust boundary; backend re-encryption is not equivalent to end-to-end client-to-destination confidentiality. Independent cryptographic/protocol review remains mandatory, and no PR merge or production approval is authorized by this update.
+
+## Proposed gateway candidate update (2026-12-11)
+
+The owner has agreed to opaque TLS pass-through as the reference architecture and has asked for a gateway recommendation. **HAProxy Layer 4 `mode tcp` is recommended as the first lab candidate**, using a single-destination byte-stream forwarding profile. This is not a production platform selection and has not been runtime-tested. PR #38 now contains the candidate configuration template and test plan at `experiments/rustls-hybrid-tls13/haproxy/README.md`.
+
+The candidate must not terminate TLS, hold the destination endpoint's private key, use HTTP mode for the protected connection, or re-encrypt to the backend. The client and destination remain the TLS endpoints. The exact HAProxy version/digest, endpoint hybrid negotiation, certificate identity, traffic pass-through, negative cases, and reproducible CI evidence are all OPEN. Actual production gateway compatibility and independent cryptographic/protocol review also remain OPEN.
