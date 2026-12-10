@@ -26,12 +26,14 @@ The target deployment requirement has been confirmed: protected API payloads mus
 
 ## 3. Candidate construction paths
 
+The dispositions below reflect the maintainer's current reference-architecture decision and supersede the preliminary HPKE-first recommendation in earlier assessment text.
+
 | Path | Potential role | Main unresolved risks | Current disposition |
 |---|---|---|---|
-| Standardized hybrid/PQ TLS between client and destination service | Preferred where deployment can make the client and destination service the TLS endpoints | Endpoint topology, ecosystem support, suite standardization/status, certificate and key lifecycle | Evaluate first; does not by itself solve deployments where intermediaries terminate the endpoint TLS |
-| HPKE-based application envelope | Candidate for protecting request/response payloads across TLS-terminating intermediaries | Sender authentication, recipient key-package trust, forward secrecy, response authentication, replay/idempotency, evolving PQ suite draft status | Evaluate as the leading application-envelope candidate; no suite or wire format selected |
-| Interactive session protocol built from KEM + KDF + AEAD | Could address session freshness and bidirectional key confirmation if rigorously specified | Highest design and implementation burden; transcript, identity, downgrade, replay, state rollback, concurrency and key confirmation risks | Do not pursue unless standard constructions cannot meet requirements and an external protocol design review approves the proposal |
-| TLS/application security without AEGIS-PQ envelope | Appropriate where endpoint TLS is genuinely end-to-end | Does not protect payload from TLS-terminating intermediaries | Valid deployment profile; do not add unnecessary custom cryptography |
+| End-to-end TLS 1.3 with RFC 10024 X25519MLKEM768 | Reference architecture when the client and destination service are the TLS endpoints and intermediaries pass traffic opaquely | Actual production gateway compatibility, TLS stack conformance, certificate/signature lifecycle, independent review | **Preferred reference profile and first integration-test target.** Not production-approved. |
+| HPKE-based application envelope | Possible separate profile only if TLS termination at an intermediary is unavoidable and end-to-end TLS cannot meet deployment needs | Forward secrecy, authenticated key packages, client/service authentication, response authentication, replay/idempotency, evolving PQ suite status | **Research only; static-recipient HPKE is not an acceptable final construction.** Reassess only through a new standards-based design and independent review. |
+| Bespoke interactive session protocol | Theoretical fallback if mature standards cannot meet a demonstrated requirement | Highest design and implementation burden; transcript, identity, downgrade, replay, state rollback, concurrency and key confirmation risks | **Not authorized.** Do not implement without external protocol design review. |
+| TLS-terminating L7 intermediary with backend re-encryption | A distinct deployment trust model | Intermediary can read/modify plaintext; backend TLS does not restore client-to-destination confidentiality | **Not equivalent to the reference profile.** Requires an explicit trust-boundary decision and a separately reviewed construction if end-to-end payload confidentiality remains mandatory. |
 
 ## 4. Current engineering direction
 
