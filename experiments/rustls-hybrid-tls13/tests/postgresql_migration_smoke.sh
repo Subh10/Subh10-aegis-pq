@@ -228,7 +228,7 @@ SELECT count(*) FROM aegis_authority.tool_provider_attempts
 ROLLBACK;
 SQL
 
-if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL' | grep -qx 0
 BEGIN;
 SET LOCAL ROLE aegis_tenant_test;
 SET LOCAL aegis.tenant_id = 'tenant-b';
@@ -236,10 +236,19 @@ SELECT count(*) FROM aegis_authority.tool_provider_attempts
  WHERE execution_id = '00000000-0000-4000-8000-000000000001';
 ROLLBACK;
 SQL
-then
-  echo "ERROR: provider attempt ledger leaked across tenant boundary" >&2
-  exit 1
-fi
+
+# A second valid execution isolates provider-key uniqueness from the execution FK.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.tool_execution_intents (
+ tenant_id, execution_id, agent_id, grant_id, grant_version,
+ principal_type, principal_subject_id, operation_id, idempotency_key,
+ request_digest, intent, status
+) VALUES (
+ 'tenant-a', '00000000-0000-4000-8000-000000000005', 'agent-a', 'grant-a', 1,
+ 'human', 'human:operator-a', 'list', 'smoke-idempotency-key-0002',
+ decode(repeat('cd', 32), 'hex'), '{"resource":"app:crm"}'::jsonb, 'pending'
+);
+SQL
 
 # Provider idempotency key uniqueness is scoped to tenant/provider/environment/account.
 if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
