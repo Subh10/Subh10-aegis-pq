@@ -230,3 +230,63 @@ fn tls13_hybrid_mtls_rejects_untrusted_client_certificate() {
     assert_client_authentication_rejected(true, false);
 }
 
+/// A trusted certificate is still rejected when its SAN does not match the
+/// server name requested by the client. Trust-chain validation is not identity
+/// validation by itself.
+#[test]
+fn tls13_hybrid_client_rejects_trusted_server_certificate_with_wrong_san() {
+    let server_identity =
+        rcgen::generate_simple_self_signed(vec!["not-localhost.invalid".to_owned()])
+            .expect("generate wrong-SAN server identity");
+    let server_certificate: CertificateDer<'static> = server_identity.cert.der().clone();
+    let server_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        server_identity.key_pair.serialize_der(),
+    ));
+
+    let mut roots = RootCertStore::empty();
+    roots.add(server_certificate.clone()).expect("trust wrong-SAN certificate");
+
+    let provider = hybrid_provider();
+    let client_config = ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 client versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let server_config = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 server versions")
+        .with_no_client_auth()
+        .with_single_cert(vec![server_certificate], server_private_key)
+        .expect("configure wrong-SAN server certificate");
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind wrong-SAN server");
+    let address = listener.local_addr().expect("wrong-SAN server address");
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept wrong-SAN client");
+        let mut connection =
+            ServerConnection::new(Arc::new(server_config)).expect("create TLS server");
+        while connection.is_handshaking() {
+            if connection.complete_io(&mut stream).is_err() {
+                return;
+            }
+        }
+        // The client must abort after detecting the SAN mismatch.
+        panic!("server handshake unexpectedly completed despite client SAN rejection");
+    });
+
+    let mut stream = TcpStream::connect(address).expect("connect wrong-SAN client");
+    let server_name = ServerName::try_from("localhost".to_owned()).expect("expected server name");
+    let mut connection =
+        ClientConnection::new(Arc::new(client_config), server_name).expect("create TLS client");
+    let mut rejected = false;
+    while connection.is_handshaking() {
+        if connection.complete_io(&mut stream).is_err() {
+            rejected = true;
+            break;
+        }
+    }
+    drop(stream);
+    server.join().expect("join wrong-SAN server");
+    assert!(rejected, "client accepted a trusted certificate with the wrong SAN");
+}
+
