@@ -16,14 +16,14 @@ use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
 };
 
-fn provider_with_group(group: rustls::crypto::SupportedKxGroup) -> Arc<rustls::crypto::CryptoProvider> {
+fn provider_with_group(group: &'static dyn rustls::crypto::SupportedKxGroup) -> Arc<rustls::crypto::CryptoProvider> {
     let mut provider = aws_lc_rs::default_provider();
     provider.kx_groups = vec![group];
     Arc::new(provider)
 }
 
 fn run_rejected_negotiation(
-    client_group: rustls::crypto::SupportedKxGroup,
+    client_group: &'static dyn rustls::crypto::SupportedKxGroup,
     client_versions: &[&'static rustls::SupportedProtocolVersion],
 ) {
     let server_identity =
