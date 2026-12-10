@@ -40,9 +40,14 @@ release and verifies that the TLS 1.3 group is available before running tests.
   interoperability coverage across platforms or deployments.
 - This test is not an RFC 10024 conformance claim, FIPS validation,
   certification, independent cryptographic review, or production approval.
-- The exact hybrid group and wire behavior must be independently checked
-  against a second TLS implementation and the applicable standards text
-  before any production decision.
+- The applicable standard is RFC 10024: X25519MLKEM768 is TLS Supported Group
+  codepoint 0x11EC; its client key share is 1216 bytes (1184-byte ML-KEM-768
+  encapsulation key followed by a 32-byte X25519 ephemeral share), and the
+  combined shared secret is 64 bytes (ML-KEM secret followed by X25519 secret).
+  The OpenSSL/Rustls test confirms negotiated group selection, but does not
+  yet capture and independently parse the raw ClientHello/ServerHello bytes
+  or verify those share lengths and concatenation order. That wire-level check
+  remains an acceptance gate before any production decision.
 
 The experiment must remain isolated until the review and acceptance gates in
 PRs #35 and #36 are satisfied.
