@@ -351,6 +351,15 @@ mod tests {
             let mut connection = ServerConnection::new(Arc::new(server_config))
                 .expect("create Rustls server connection");
             finish_server_handshake(&mut connection, &mut recording);
+            // OpenSSL s_client treats an abrupt TCP close as an error even after a
+            // successful TLS 1.3 handshake. Send the protocol-level close_notify
+            // so this interoperability test also has a clean TLS shutdown.
+            connection.send_close_notify();
+            while connection.wants_write() {
+                connection
+                    .write_tls(&mut recording)
+                    .expect("write TLS close_notify to OpenSSL client");
+            }
             (
                 format!(
                     "{:?}",
