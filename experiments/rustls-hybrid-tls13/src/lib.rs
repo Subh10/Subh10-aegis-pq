@@ -188,7 +188,23 @@ mod tests {
             pos += 4;
             assert!(pos + share_len <= ext.len(), "truncated client key share");
             if group == 0x11EC {
+                assert!(!found, "duplicate X25519MLKEM768 client key share");
                 assert_eq!(share_len, 1216, "RFC 10024 client key share must be 1216 bytes");
+
+                // RFC 10024 encodes the client share as the 1,184-byte
+                // ML-KEM-768 encapsulation key followed by a 32-byte X25519
+                // ephemeral public share. Check the actual split, not only
+                // the concatenated length. The ML-KEM bytes remain opaque here:
+                // this parser does not validate their polynomial encoding.
+                let mlkem_encapsulation_key = &ext[pos..pos + 1184];
+                let x25519_ephemeral_share = &ext[pos + 1184..pos + 1216];
+                assert_eq!(mlkem_encapsulation_key.len(), 1184);
+                assert_eq!(x25519_ephemeral_share.len(), 32);
+                assert_ne!(
+                    x25519_ephemeral_share,
+                    &[0u8; 32],
+                    "generated X25519 client public share must not be all zero"
+                );
                 found = true;
             }
             pos += share_len;
@@ -206,6 +222,21 @@ mod tests {
         assert_eq!(group, 0x11EC, "ServerHello selected unexpected group");
         assert_eq!(share_len, 1120, "RFC 10024 server key share must be 1120 bytes");
         assert_eq!(ext.len(), 4 + share_len, "invalid ServerHello key_share length");
+
+        // RFC 10024 encodes the server share as the 1,088-byte ML-KEM-768
+        // ciphertext followed by a 32-byte X25519 ephemeral public share.
+        // The ciphertext is checked as an opaque, correctly bounded component;
+        // this does not independently validate its cryptographic contents.
+        let server_share = &ext[4..];
+        let mlkem_ciphertext = &server_share[..1088];
+        let x25519_ephemeral_share = &server_share[1088..1120];
+        assert_eq!(mlkem_ciphertext.len(), 1088);
+        assert_eq!(x25519_ephemeral_share.len(), 32);
+        assert_ne!(
+            x25519_ephemeral_share,
+            &[0u8; 32],
+            "generated X25519 server public share must not be all zero"
+        );
     }
 
     #[test]
