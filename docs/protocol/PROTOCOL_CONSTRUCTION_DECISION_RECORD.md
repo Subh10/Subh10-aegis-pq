@@ -485,7 +485,24 @@ The project owner asked the maintainers to recommend and apply defaults rather t
 
 These are selected policy defaults for the reference design, not evidence that a real deployment currently supports mTLS, OAuth/OIDC, automated PKI, or detached verification. The concrete client classes, token issuer, PKI provider, trust roots, key custody, certificate lifetime, revocation propagation and operational SLOs must be mapped to the actual deployment before production implementation.
 
-### 20.7 Deployment-specific decisions still open
+
+### 20.7 Provider-neutral workload identity profile (2026-12-11)
+
+**Selected reference-profile convention: exact DNS Subject Alternative Name (SAN).** For internal workload mTLS, identify a workload using one exact, fully qualified DNS SAN under the deployment owner's governed internal workload namespace. Use the naming shape `<service>.<environment>.<workload-domain>` (for example, a deployment-defined production namespace), with no wildcard matching and no Common Name fallback. The literal domain and naming registry are deployment-owned and are not selected here.
+
+The verifier must:
+1. Validate the certificate chain to the trust anchors explicitly configured for the target environment.
+2. Match the expected workload DNS SAN exactly against the server-side workload registry; do not accept a name supplied only by the peer, request body, or forwarding header.
+3. Enforce environment separation using both the expected SAN namespace and environment-scoped trust/authorization policy. A staging identity must not authenticate to production even if a certificate chains to a generally trusted CA.
+4. Map the validated workload identity to a server-side principal and allowed service roles. Tenant, audience, operation, and resource authorization remain separate policy inputs; do not overload DNS names as authorization claims.
+5. Reject wildcard SANs, ambiguous/multiple identity matches, unregistered names, wrong-environment names, and certificates lacking the required DNS SAN.
+
+**Why DNS SAN rather than a custom URI-SAN scheme:** DNS SAN is an established X.509 service-identity mechanism and avoids inventing an AEGIS-specific URI namespace or implying SPIFFE/SPIRE adoption. URI SAN may be reconsidered only if the selected workload-identity provider and consumer ecosystem require it and a separate profile is reviewed.
+
+This is a provider-neutral reference convention, not a production PKI selection or proof that the current harness implements certificate-to-principal mapping. The exact workload domain, registry source, issuer, trust roots, certificate issuance authorization, and deployment-specific exception policy remain open.
+
+
+### 20.8 Deployment-specific decisions still open
 
 1. Identify the actual workload-identity/PKI provider and trust-root governance, or select a managed/manual alternative.
 2. Inventory internal, public and partner client classes; map each to the defaults above and identify exceptions.
