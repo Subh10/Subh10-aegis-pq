@@ -229,3 +229,18 @@ References checked 2026-12-10:
 **Important scope boundary:** The actual target deployment topology has not yet been confirmed by the project owner. This is an engineering default for the lab/reference architecture, not a claim that every deployment can use pass-through or that a real gateway has been tested. Document TLS-terminating L7 gateways as a separate compatibility case. If termination is required, the gateway becomes a plaintext trust boundary; do not describe gateway-to-backend re-encryption as end-to-end confidentiality. Reassess the architecture and obtain independent review before selecting a different construction.
 
 **Next test sequence:** (1) create an isolated pinned Rustls client/server harness using the `aws-lc-rs` provider; (2) explicitly require and programmatically assert X25519MLKEM768; (3) verify RFC 10024 wire interoperability against a second implementation; (4) place a non-terminating TCP/L4 forwarding hop between the endpoints and demonstrate that the TLS session remains end-to-end; (5) separately document that an L7 TLS-terminating proxy is outside this pass-through security profile. This lab test will not establish compatibility with the owner's still-unconfirmed production topology.
+
+
+## 12. Authentication decision alignment (2026-12-10)
+
+This assessment is subordinate to the controlling [Protocol Construction Decision Record](https://github.com/Subh10/Subh10-aegis-pq/blob/docs/protocol-construction-decision-record/docs/protocol/PROTOCOL_CONSTRUCTION_DECISION_RECORD.md), Sections 12–14.
+
+- The mandatory forward-secrecy decision rules out static-recipient HPKE as the final construction. PR #37 remains isolated interoperability research only.
+- The preferred reference profile remains end-to-end TLS 1.3 with RFC 10024 X25519MLKEM768, only when opaque pass-through allows TLS to terminate at the destination service. The actual owner deployment topology remains unconfirmed.
+- TLS server identity must be established by validated certificate path and expected service identity. mTLS is needed when client identity is to be authenticated at the TLS layer; otherwise a separately reviewed application credential must be bound to the request.
+- Hybrid key agreement does not imply post-quantum certificate signatures. The certificate/signature migration profile and trust-root lifecycle remain open.
+- For any future envelope, a service recipient key package must be independently authenticated, audience/service/environment-bound, fresh, versioned, anti-rollback, rotatable, and disableable. ML-KEM encapsulation or an unauthenticated directory lookup is not authentication.
+- A synchronous response on the same authenticated TLS connection relies on TLS channel integrity plus strict server-side request binding. The experiment's semantic response verifier is test-only and is not cryptographic response authentication.
+- A response stored, queued, forwarded, or verified outside the original TLS channel requires a standard, independently verifiable signature container/profile and a key bound to the expected service identity. No bespoke signature/MAC format or algorithm is selected here.
+
+These are design constraints, not implementation claims. The signature profile, certificate/key operations, actual gateway topology, durable idempotency design, and independent cryptographic review remain open. No production protocol or wire format is authorized.
