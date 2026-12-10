@@ -124,3 +124,63 @@ These decisions require workload, jurisdiction, threat-model, and deployment evi
 - A consequential tool call is denied unless AEGIS-PQ independently authorizes it; duplicate and ambiguous submissions follow the durable idempotency profile.
 - Provider outage, timeout, and disallowed-region scenarios fail safely without unauthorized fallback.
 - Evaluation results, limitations, and reviewer sign-off are recorded before any production claim.
+
+
+## 11. Corrected product references: Corma and Twenty
+
+The intended references are the official products at [corma.ai](https://www.corma.ai/) and [twenty.com](https://twenty.com/). They represent two complementary product patterns, not merely examples of vertical foundation models.
+
+### Corma-inspired capability: SaaS, identity, and IT governance
+
+Corma's public product positioning centers on SaaS/application discovery and management, license/spend visibility, identity and access governance, access reviews, provisioning/deprovisioning, and IT workflow automation. AEGIS-PQ can support an analogous vertical agent suite:
+
+- **SaaS asset intelligence agent:** discover connected applications, owners, accounts, licenses, usage signals, contracts, and shadow-IT evidence from authorized connectors.
+- **License and procurement agent:** identify unused/duplicate seats, upcoming renewals, spend anomalies, and negotiation opportunities; recommend rather than autonomously commit spend.
+- **Identity governance agent:** assemble access-review evidence, detect orphaned/non-human identities, and recommend least-privilege changes.
+- **Joiner/mover/leaver agent:** orchestrate approved onboarding, role changes, and offboarding across connected systems.
+- **IT workflow agent:** coordinate tickets, approvals, notifications, and connector actions with a complete audit trail.
+
+Provisioning, access revocation, role changes, and procurement actions are consequential. Each must use a typed connector action, explicit policy evaluation, approval where configured, durable idempotency, and reconciliation. Browser automation, if ever added, must be treated as a high-risk connector with constrained sessions and verifiable action evidence—not as a policy bypass.
+
+### Twenty-inspired capability: extensible business application and CRM platform
+
+Twenty's public product positioning emphasizes an open-source, customizable CRM/application foundation: configurable objects and fields, relationships, views, workflows, permissions, APIs, and AI agents that operate within the application's permission model. AEGIS-PQ can support an analogous application/agent platform:
+
+- **Composable business objects:** tenant-defined entities, fields, relationships, and lifecycle rules with schema versioning.
+- **Operational workspaces:** CRM, accounts, contacts, opportunities, projects, support cases, vendors, and other domain modules built on shared primitives.
+- **Workflow builder:** event, schedule, webhook, and human-triggered workflows with typed steps and explicit side-effect declarations.
+- **AI workspace agents:** answer questions, summarize records, enrich data, draft communications, and execute approved multi-step workflows.
+- **Extensibility:** versioned APIs, webhooks, and MCP tools with scoped identity, object/field/record permissions, and auditability.
+
+Do not assume Twenty's code or license is part of AEGIS-PQ. Reuse, integration, or forking would require a separate technical, license, security, and maintenance review. The architectural inspiration is its extensible application model and permission-aware agent experience.
+
+### Combined AEGIS-PQ product thesis
+
+The combined product direction is an **AI-native enterprise operations and governance platform**:
+
+1. A configurable business data/application layer (Twenty-inspired).
+2. A SaaS, identity, license, and IT governance vertical (Corma-inspired).
+3. A shared agent/workflow runtime that can operate across both.
+4. AEGIS-PQ as the independent identity, authorization, approval, durable-execution, and audit control plane.
+5. Optional frontier/specialist model providers and retrieval backends behind governed interfaces.
+
+The moat should not be described as owning a single "frontier vertical model." It should be the combination of governed enterprise context, high-quality domain workflows, connector coverage, reliable execution, and measurable outcomes. Domain-specific models can be added where evaluation shows a material advantage over general models plus retrieval and tools.
+
+### Recommended first vertical slice
+
+Start with **SaaS access governance and employee lifecycle automation**, because it exercises both reference patterns and the AEGIS-PQ authority layer:
+
+- Read-only discovery of applications, users, groups, entitlements, license assignments, and owners.
+- Explainable recommendations for unused licenses, excessive access, and orphaned identities.
+- Approval workflow for access grants/removals and joiner/mover/leaver events.
+- Connector execution with least-privilege credentials, idempotency, reconciliation, and evidence.
+- A Twenty-style configurable workspace for employees, applications, access grants, reviews, requests, and workflow runs.
+
+The initial slice should not autonomously revoke production access or purchase/cancel licenses. Those actions remain approval-gated until connector-specific guarantees, recovery behavior, and operational controls are validated.
+
+### Official product references checked
+
+- Corma: https://www.corma.ai/ — SaaS management, identity/access governance, license management, provisioning, and IT workflow automation.
+- Twenty: https://twenty.com/ — open-source extensible CRM/application foundation, configurable data model, workflows, permissions, APIs, and AI agents.
+
+This section corrects the product references and narrows the first implementation target. It remains a proposed architecture; it does not claim feature parity with either product or that these integrations have been implemented.
