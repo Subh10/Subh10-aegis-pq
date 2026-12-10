@@ -177,3 +177,8 @@ The mTLS harness now exercises a trust-store replacement scenario using independ
 
 
 The harness also tests a configured overlap snapshot in which both the old and replacement client trust anchors are accepted. Combined with the replacement-only test, this checks the intended sequence at the verifier-configuration level: old and new accepted during overlap, then only new accepted after removal of the old anchor. It does not test live verifier reload, propagation timing across replicas, automated rotation, or a production overlap duration.
+
+
+### Emergency trust-set removal test
+
+The harness adds a negative mTLS test in which a compromised client identity is removed from the configured trust-anchor set while a separate surviving identity remains trusted. The compromised identity must fail authentication. This models a verifier configuration update only; it is not a CRL/OCSP revocation test, does not measure live reload or propagation latency, and does not define emergency response procedures or production revocation semantics.
