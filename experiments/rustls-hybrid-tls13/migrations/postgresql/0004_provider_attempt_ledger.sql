@@ -25,7 +25,7 @@ CREATE TABLE aegis_authority.tool_provider_attempts (
       REFERENCES aegis_authority.tool_execution_intents (tenant_id, execution_id)
       ON UPDATE RESTRICT ON DELETE RESTRICT,
     CHECK (retry_deadline > created_at),
-    CHECK (provider_reference IS NULL OR left(provider_reference, 3) = 'pi_'),
+    CHECK (provider_reference IS NULL OR left(provider_reference, 3) = 'pi_')
 );
 
 CREATE INDEX tool_provider_attempts_reconcile_idx
