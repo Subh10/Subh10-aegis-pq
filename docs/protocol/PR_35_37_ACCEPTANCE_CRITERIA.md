@@ -150,3 +150,19 @@ For PR #36 acceptance, keep the following OPEN until owner/deployment evidence e
 - Run representative deployment tests for wrong identity/issuer, expiry, rotation, revocation propagation, emergency disablement, provider outage, and cross-environment substitution.
 
 Local trust-store snapshot tests do not close live revocation or distributed propagation gates. This documentation update is not production approval and does not authorize merging PR #36 or any related PR. Independent cryptographic/protocol review remains mandatory.
+
+
+## Detached-response authentication gate update (2026-12-11)
+
+PR #36 Section 16 now separates same-channel TLS response protection from detached/asynchronous response authentication. The detached profile remains **OPEN / NOT SELECTED**.
+
+Acceptance gates still open:
+
+- Compare COSE_Sign1 and JWS against the actual client/server ecosystem, serialization/canonicalization behavior, detached-payload needs, key-discovery model, interoperability, and PQ-signature migration requirements.
+- Define a versioned signed payload binding service issuer, audience, freshness, response ID, request ID/digest, tenant/principal, operation/resource, terminal status, result digest, and content/schema type.
+- Define authenticated signing-key distribution, algorithm allowlist, verification policy, rotation/retirement, compromise disablement, and historical verification.
+- Test malformed/ambiguous encodings, algorithm confusion, wrong issuer/audience/identity, altered payloads, expiry/clock skew, replay, key rotation, and independent implementation interoperability.
+- Keep same-channel synchronous response validation distinct: TLS channel authentication plus application request binding is not a portable detached signature.
+- Do not select a signature algorithm or implement a proprietary envelope before standards and independent review.
+
+The existing in-memory response verifier remains test-only semantic correspondence; it is not cryptographic signature verification. No production implementation or merge authorization is granted. Independent cryptographic/protocol review remains mandatory.
