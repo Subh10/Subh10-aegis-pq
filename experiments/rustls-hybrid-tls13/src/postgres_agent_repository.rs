@@ -325,3 +325,127 @@ async fn insert_audit(
     Ok(())
 }
 
+
+
+#[cfg(test)]
+mod postgres_repository_tests {
+    use super::*;
+    use sqlx::postgres::PgPoolOptions;
+
+    async fn test_pool() -> Option<PgPool> {
+        let url = match std::env::var("DATABASE_URL") {
+            Ok(url) => url,
+            Err(_) => {
+                eprintln!("skipping PostgreSQL repository test: DATABASE_URL is unset");
+                return None;
+            }
+        };
+        Some(PgPoolOptions::new().max_connections(5).connect(&url).await.expect("connect to disposable PostgreSQL"))
+    }
+
+    fn new_agent(agent_id: &str, binding_id: &str) -> NewAgent {
+        let now = Utc::now();
+        NewAgent {
+            agent_id: agent_id.to_owned(),
+            display_name: "Repository integration test agent".to_owned(),
+            purpose: "Verify transactional PostgreSQL repository behavior".to_owned(),
+            agent_type: "security_operations".to_owned(),
+            environment: "test".to_owned(),
+            owner_subject_id: "human:owner".to_owned(),
+            model_policy_id: "model-policy:test".to_owned(),
+            binding_id: binding_id.to_owned(),
+            binding_principal_type: "human".to_owned(),
+            binding_subject_id: "human:operator".to_owned(),
+            binding_not_before: now - chrono::Duration::minutes(1),
+            binding_expires_at: now + chrono::Duration::hours(1),
+        }
+    }
+
+    #[tokio::test]
+    async fn postgres_repository_registers_authorizes_and_revokes_transactionally() {
+        let Some(pool) = test_pool().await else { return };
+        let repo = PostgresAgentRepository::new(pool.clone());
+        let suffix = uuid::Uuid::new_v4().to_string();
+        let tenant = format!("tenant-{suffix}");
+        let agent_id = format!("agent-{suffix}");
+        let binding_id = format!("binding-{suffix}");
+        let grant_id = format!("grant-{suffix}");
+        let actor = TenantAdministrator::from_verified_context(
+            tenant.clone(),
+            "human:admin".to_owned(),
+        ).expect("valid test administrator context");
+
+        repo.register_agent(&actor, &new_agent(&agent_id, &binding_id))
+            .await.expect("register agent and binding atomically");
+
+        sqlx::query("UPDATE aegis_authority.agents SET status = 'active' WHERE tenant_id = $1 AND agent_id = $2")
+            .bind(&tenant).bind(&agent_id).execute(&pool).await.expect("activate test fixture");
+
+        let now = Utc::now();
+        repo.add_tool_grant(&actor, &agent_id, &NewToolGrant {
+            grant_id: grant_id.clone(),
+            grant_version: 1,
+            tool_id: "inventory.read".to_owned(),
+            operation_id: "list".to_owned(),
+            schema_version: 1,
+            side_effect_class: "read".to_owned(),
+            resource_ids: vec!["app:crm".to_owned()],
+            not_before: now - chrono::Duration::minutes(1),
+            expires_at: now + chrono::Duration::hours(1),
+        }).await.expect("persist tool grant");
+
+        let request = ToolAuthorization {
+            tenant_id: tenant.clone(),
+            agent_id: agent_id.clone(),
+            principal_type: "human".to_owned(),
+            subject_id: "human:operator".to_owned(),
+            environment: "test".to_owned(),
+            tool_id: "inventory.read".to_owned(),
+            operation_id: "list".to_owned(),
+            schema_version: 1,
+            side_effect_class: "read".to_owned(),
+            resource_id: "app:crm".to_owned(),
+        };
+        assert!(repo.is_tool_call_authorized(&request).await.expect("authorization query"));
+
+        let mut cross_tenant = request.clone();
+        cross_tenant.tenant_id = format!("other-{suffix}");
+        assert!(!repo.is_tool_call_authorized(&cross_tenant).await.expect("cross-tenant deny"));
+
+        assert!(repo.revoke_tool_grant(&actor, &agent_id, &grant_id).await.expect("revoke grant"));
+        assert!(!repo.is_tool_call_authorized(&request).await.expect("revocation observed"));
+
+        let audit_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM aegis_authority.agent_audit_events WHERE tenant_id = $1 AND agent_id = $2"
+        ).bind(&tenant).bind(&agent_id).fetch_one(&pool).await.expect("count audit events");
+        assert_eq!(audit_count, 3, "registration, grant creation, and grant revocation must each be audited");
+
+        sqlx::query("DELETE FROM aegis_authority.agent_audit_events WHERE tenant_id = $1")
+            .bind(&tenant).execute(&pool).await.err();
+        // Test rows are tenant-unique. Leave append-only audit evidence intact;
+        // disposable CI PostgreSQL is dropped at the end of the job.
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn postgres_repository_rolls_back_agent_when_binding_insert_fails() {
+        let Some(pool) = test_pool().await else { return };
+        let repo = PostgresAgentRepository::new(pool.clone());
+        let suffix = uuid::Uuid::new_v4().to_string();
+        let tenant = format!("tenant-rollback-{suffix}");
+        let agent_id = format!("agent-rollback-{suffix}");
+        let actor = TenantAdministrator::from_verified_context(
+            tenant.clone(),
+            "human:admin".to_owned(),
+        ).expect("valid test administrator context");
+        let mut invalid = new_agent(&agent_id, &format!("binding-{suffix}"));
+        invalid.display_name = String::new(); // DB CHECK fails after the INSERT is attempted.
+
+        assert!(repo.register_agent(&actor, &invalid).await.is_err());
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM aegis_authority.agents WHERE tenant_id = $1 AND agent_id = $2"
+        ).bind(&tenant).bind(&agent_id).fetch_one(&pool).await.expect("check rollback");
+        assert_eq!(count, 0, "agent row must roll back when registration transaction fails");
+        pool.close().await;
+    }
+}
