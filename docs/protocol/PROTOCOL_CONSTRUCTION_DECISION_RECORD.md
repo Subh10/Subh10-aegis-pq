@@ -384,3 +384,21 @@ Each downstream provider must be classified by its actual idempotency and status
 Required production evidence includes database uniqueness and transaction semantics, durable outbox, multi-worker fencing, provider-specific key semantics, failure-injection tests for every crash window, reconciliation operations, and independent review. The experimental Rust Mutex<HashMap> model is single-process and test-only; it does not satisfy these requirements.
 
 **Status: OPEN.** Database/provider choices, canonicalization, retention, reconciliation policy, and deployment-specific failure tests remain unselected or unverified. No production implementation or merge authorization is granted.
+
+## 18. Owner confirmation: opaque TLS pass-through reference architecture (2026-12-11)
+
+The project owner has explicitly agreed with the recommendation to use **opaque TLS pass-through as the AEGIS-PQ reference architecture**. This confirms the reference-architecture choice; it does **not** confirm that the owner's actual production gateway, ingress, service mesh, load balancer, or client ecosystem supports that topology.
+
+### Confirmed reference profile
+
+- The client and destination application service are the TLS 1.3 endpoints.
+- Intermediaries route the encrypted TLS connection opaquely and do not terminate the protected TLS session or receive its application plaintext.
+- Evaluate RFC 10024 X25519MLKEM768 as the required hybrid key-exchange profile where both endpoint TLS implementations correctly support and negotiate it; do not silently fall back to classical-only key exchange in the strict profile.
+- The destination service validates the client/service identity according to the separately specified TLS and application authentication policy.
+- TLS-terminating L7 gateways are a distinct deployment trust model. Backend re-encryption does not restore client-to-destination confidentiality and must not be represented as equivalent to pass-through.
+
+### Still-open deployment acceptance gate
+
+The actual production topology and gateway compatibility remain **OPEN / NOT VERIFIED**. Before production approval, identify the real gateway and ingress path, establish whether it can pass the client TLS session through without termination, verify destination-side TLS termination, and run an integration test through that actual path. If the environment requires L7 termination, pause this reference-profile deployment and reopen architecture assessment rather than silently treating backend TLS as equivalent.
+
+This owner confirmation does not close service identity/certificate lifecycle, detached-response authentication, durable idempotency/provider reconciliation, or independent cryptographic/protocol review gates. It does not authorize production implementation, merging, or a production security claim.
