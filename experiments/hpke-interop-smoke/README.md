@@ -1,48 +1,52 @@
-# AEGIS-PQ experimental HPKE vector harness
+# AEGIS-PQ experimental HPKE interoperability harness
 
-**Experimental only — not a protocol implementation.**
+**Experimental research only — not a protocol implementation and not the selected AEGIS-PQ construction.**
 
-This standalone Rust crate is outside the root Cargo workspace. It does not alter AEGIS-PQ's production/default dependency graph, public APIs, or wire behavior.
+This standalone Rust crate is outside the root Cargo workspace. It must remain isolated from the production/default dependency graph, public APIs, and wire behavior. The controlling protocol decision requires forward secrecy and therefore rejects static-recipient HPKE as the final construction. See the [protocol decision record](https://github.com/Subh10/Subh10-aegis-pq/blob/docs/protocol-construction-decision-record/docs/protocol/PROTOCOL_CONSTRUCTION_DECISION_RECORD.md).
 
-## Current coverage
+## Current pinned candidate and result
 
-The harness pins RustCrypto `hpke = 0.15.2` and matches `ml-kem = 0.3.4`. It includes:
+The candidate pins RustCrypto `hpke = 0.15.2` and `ml-kem = 0.3.4`. The vector source is pinned to `hpkewg/hpke-pq` commit `6433c8fce0b8b749dfc86c1095081a88698ccfab`; the manifest records the vector file size and Git blob identity. The candidate's committed Cargo.lock and CI `--locked` execution are required for reproducibility.
 
-- Pure ML-KEM-768 / HKDF-SHA-256 / AES-128-GCM (vector index 1).
-- Pure ML-KEM-1024 / HKDF-SHA-384 / AES-256-GCM (vector index 2).
-- ML-KEM-768 + P-256 / HKDF-SHA-256 / AES-128-GCM (vector index 3).
-- Base-mode round trips; altered-AAD, altered-`info`, and modified-ciphertext rejection checks.
-- Additional candidate smoke tests for X-Wing / HKDF-SHA-256 / ChaCha20-Poly1305 and ML-KEM-1024 + P-384 / HKDF-SHA-384 / AES-256-GCM. These are round-trip smoke tests, not yet deterministic vector matches.
+Latest recorded candidate workflow: [run 48427640877](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48427640877), candidate commit `1b2d184626a302840896972b19bcf38b8d88dd09`.
 
-Each of the five deterministic vector tests compares recipient key derivation, KEM shared secret, encapsulated key, ten ciphertexts, ten receiver-opened plaintexts, and five exporter outputs. The vector nonce field's 12-byte length is checked; nonce bytes, HPKE key, base nonce, and exporter secret are not independently compared.
+- Candidate harness: **23 passed, 0 failed**.
+- Candidate deterministic vector comparisons: **11/13 passed**.
+- Unsupported candidate vectors: index 0 (ML-KEM-512; no `MlKem512` type in the pinned candidate API) and index 9 (X448; no X448 KEM implementation in the pinned candidate).
+- Separate pinned working-group reference verifier: **13/13 passed**. This is a result for the reference implementation only, not the candidate.
 
-**Last successful CI result for the five-vector harness:** run [48365355052](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48365355052), commit `7c71dbda7f93fc0d97b41affe9d3edab14da3639`: 11 tests passed, 0 failed. The subsequent ML-KEM-512 index-0 probe failed to compile because `hpke 0.15.2` does not export `MlKem512`; that unsupported probe has now been removed. The corrected harness is awaiting fresh CI. The pinned vector file's byte length and Git blob identity were verified before tests.
+The candidate matches the supported vector outputs, including the X25519 private-key serialization after applying RFC 7748 scalar clamping. The exact comparison scope and per-vector classification are in [INTEROP_VECTOR_MANIFEST.md](INTEROP_VECTOR_MANIFEST.md). These results apply only to the pinned vectors and implementation versions.
 
-This is **5 of 13 vectors**, not complete vector-suite conformance. For the hybrid vector, the candidate consumes the first 64 bytes of the vector's 160-byte `ikmE` input; exact encapsulated-key, shared-secret, ciphertext, and exporter comparisons pass. The remaining 96 bytes are not consumed by this candidate's RNG path.
+## What the experiment establishes—and does not
 
-## Draft-version limitation
+It provides reproducible candidate smoke tests, exact comparisons for 11 supported vectors, negative AAD/info/ciphertext checks, and a separately pinned reference-verifier result.
 
-RustCrypto `hpke 0.15.2` documentation describes pure PQ support against draft-04 and its hybrid implementation is based on separate hybrid drafts. Passing these five exact vectors is evidence for those cases only; it does not establish complete draft-05 conformance or general interoperability across all registered suites.
+It does **not** establish:
+- full draft-05 conformance or support for all 13 vectors;
+- sender/client/service authentication (HPKE Base mode is unauthenticated);
+- authenticated service-key distribution or a trusted key directory;
+- forward secrecy against later compromise of a static recipient private key;
+- response authentication or request/response binding;
+- replay protection, durable idempotency, or exactly-once external side effects;
+- a stable production wire format, FIPS validation/certification, or independent security approval.
 
-Base mode is intentionally unauthenticated: successful decryption does not establish sender identity. These tests do not implement client/service authentication, response binding, replay prevention, idempotency, forward secrecy, or a service-key directory.
+The reference verifier's 13/13 result must never be described as 13/13 candidate support. Do not add an unsupported suite by ad hoc cryptographic patching merely to increase the vector count.
 
-## Reproduce locally
-
-Fetch and verify the pinned vector file as the workflow does, then run:
+## Reproduce
 
 ```sh
 HPKE_PQ_VECTOR_PATH=/absolute/path/to/test-vectors.json \
   cargo test --manifest-path experiments/hpke-interop-smoke/Cargo.toml --locked
 ```
 
-CI currently generates and uploads the experiment lockfile and dependency graph. The lockfile is not yet committed; dependency resolution is captured as an artifact, not fixed in the repository. Latest artifact: `16314417623` (SHA-256 `502378d16c5dc4c0ab100ff7a8c70b94bab783c9394cd76b19e90f3edcb4fff2`).
+Use the workflow's immutable vector source and verify its recorded size/hash before execution. Inspect the committed lockfile and resolved dependency graph; do not regenerate dependencies during a locked validation run.
 
-## Next gates
+## Acceptance gates
 
-1. Commit and review the exact generated lockfile from artifact `16314417623`; switch CI to `--locked` without regenerating.
-2. Account for all 13 vectors: reproduce supported cases and enumerate unsupported suites.
-3. Add malformed-key, wrong-suite/context, modified-ciphertext, and negative-input tests.
-4. Cross-check against the separately pinned working-group reference implementation.
-5. Have an independent cryptographic reviewer inspect the vector methodology and implementation.
+1. Current PR-head workflow passes with `--locked`; the committed lockfile and dependency graph are reviewed.
+2. The manifest records every vector's candidate support status and the independent reference result separately.
+3. Candidate tests fail closed for altered AAD, altered `info`, modified ciphertext, wrong recipient key, and unsupported suite/context.
+4. Test methodology and exact vector comparisons receive independent cryptographic review.
+5. The experiment remains isolated and is not promoted to a production protocol or wire format.
 
-No production protocol behavior, stable wire format, FIPS validation, certification, independent security audit, or production readiness is claimed.
+**Disposition:** keep this PR draft-only and research-only. Its vector results do not override the mandatory forward-secrecy requirement or close the service-key distribution and response-authentication gates.
