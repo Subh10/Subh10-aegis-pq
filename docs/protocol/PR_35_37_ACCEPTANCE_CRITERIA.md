@@ -134,3 +134,19 @@ Current PR head: `efcf65d222a12534f8834086a4a153cad7d51938`. All seven associate
 - **Independent cryptographic/protocol review:** OPEN and mandatory.
 - **CI:** PR #35 updated head checks now pass; PR #37's seven associated checks pass; PR #36's latest docs-only head has no returned workflow run.
 - **Merge authorization:** none. Keep PRs #35–#37 draft-only until the OPEN gates and independent-review requirement are resolved.
+
+
+
+## Provider-neutral identity lifecycle gate update (2026-12-11)
+
+PR #36 Section 15 now records provider-neutral requirements for workload identity and certificate lifecycle. The provider remains **OPEN / NOT SELECTED**; no assumption is made that the deployment uses SPIFFE/SPIRE, a cloud private CA, or internal PKI.
+
+For PR #36 acceptance, keep the following OPEN until owner/deployment evidence exists:
+
+- Identify the authoritative workload identity provider or explicitly selected alternative, trust roots, service identity format, and certificate-to-principal mapping.
+- Define issuance, private-key custody, renewal, expiry, rotation overlap, retirement, and trusted-clock behavior.
+- Select and test revocation/emergency disablement, including propagation bounds across replicas and behavior with stale/unavailable status.
+- Define mTLS client identity requirements or a separately reviewed application credential binding.
+- Run representative deployment tests for wrong identity/issuer, expiry, rotation, revocation propagation, emergency disablement, provider outage, and cross-environment substitution.
+
+Local trust-store snapshot tests do not close live revocation or distributed propagation gates. This documentation update is not production approval and does not authorize merging PR #36 or any related PR. Independent cryptographic/protocol review remains mandatory.
