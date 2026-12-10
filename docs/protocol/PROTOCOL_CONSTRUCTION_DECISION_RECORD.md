@@ -240,3 +240,67 @@ A valid TLS channel or response signature proves properties about the channel or
 - Independent cryptographic/protocol review and remediation.
 
 These are implementation and deployment gates, not reasons to invent cryptographic mechanisms in this documentation change. No production protocol, service-key directory, key package, response signer, or cryptographic verifier is implemented or approved by this record.
+
+
+
+## 15. Provider-neutral workload identity and certificate lifecycle requirements (2026-12-11)
+
+**Provider status: OPEN / NOT SELECTED.** No deployment owner confirmation has been supplied that the target environment uses SPIFFE/SPIRE, a cloud private CA, an internal PKI, or another workload-identity provider. This section records requirements only; it does not select a vendor, trust root, certificate profile, or production identity architecture.
+
+### 15.1 Service identity and trust configuration
+
+Before production implementation, the deployment owner must document:
+
+- The authoritative workload identity namespace and exact service identity format for each client and destination service.
+- How a workload identity is bound to a private key and certificate, and how that binding is protected against export, substitution, or unauthorized issuance.
+- The configured trust anchors and intermediate issuers, how they are provisioned to clients, and how trust configuration changes are authenticated and audited.
+- The required certificate name constraints and service-identity matching rules (for example, exact DNS SAN or a specifically defined URI SAN); do not rely on Common Name fallback or caller-supplied identity strings.
+- The mapping from a validated certificate identity to tenant, workload, and application principal, including authorization policy ownership. A valid certificate authenticates an identity; it does not itself authorize business operations.
+- Environment and audience separation so development, staging, and production identities and credentials cannot be substituted across environments.
+
+### 15.2 Issuance, renewal, rotation, and expiry
+
+The selected provider and consuming TLS stacks must have documented and tested behavior for:
+
+- Authenticated workload enrollment and issuance, including proof that the requester is entitled to the requested service identity.
+- Private-key generation, storage, access control, backup policy (if any), and destruction; prefer non-exportable or hardware-backed custody where supported by the deployment.
+- Certificate lifetime, renewal thresholds, retry behavior, clock-skew tolerance, and trusted time source.
+- Planned rotation with an explicit old/new trust overlap window, in-flight connection behavior, and a deterministic retirement point for the old credential.
+- Failure behavior when renewal fails or a certificate expires; fail closed for new authenticated connections rather than silently accepting an expired identity.
+- Audit records for issuance, renewal, rotation, trust changes, and administrative actions without logging private key material or protected payloads.
+
+### 15.3 Revocation and emergency disablement
+
+The deployment owner must select and test an explicit revocation/disablement model appropriate to the TLS stacks and operating environment. The design must state whether it relies on CRL, OCSP, short-lived certificates with bounded expiry, provider-native workload revocation, or a documented combination. Do not assume that deleting a certificate from an issuance system immediately invalidates copies already trusted by running services.
+
+Required evidence includes:
+
+- Maximum revocation/disablement propagation time to every client and service replica.
+- Behavior during unavailable or stale revocation information, including whether the system fails closed and under what bounded availability exception, if any.
+- Emergency removal of a compromised identity or trust anchor, including distribution, acknowledgement, audit, and rollback protection.
+- Tests proving that a disabled or retired identity is rejected after the documented propagation bound, while unaffected identities continue to work.
+- Procedures for suspected private-key compromise, issuer compromise, and recovery/re-issuance.
+
+### 15.4 mTLS and application-principal binding
+
+If client identity is established at the TLS layer, require mTLS and validate the client certificate against the configured trust and identity policy. The application must derive the authenticated principal from the verified TLS peer identity or a separately reviewed credential binding; it must not trust identity, tenant, or role fields supplied only in the request body or untrusted headers. Document how identity is propagated across any trusted internal boundary and prevent spoofing of forwarded identity metadata.
+
+If mTLS is not used, the alternative application credential and its binding to the protected request remain an explicit design decision requiring separate review. Do not treat server-authenticated TLS alone as proof of client identity.
+
+### 15.5 Acceptance tests and evidence
+
+Before production approval, provide reproducible tests and operational evidence for:
+
+1. Valid chain and expected service identity accepted; wrong SAN/URI identity, wrong issuer, unknown root, expired certificate, and malformed chain rejected.
+2. Client certificate authentication and certificate-to-principal mapping, including wrong tenant/service and unauthorized identity rejection.
+3. Trust-root and leaf-certificate rotation with overlap, retirement, and in-flight connection behavior.
+4. Revocation/disablement propagation across all replicas within the declared bound; stale or unavailable revocation state follows the documented policy.
+5. Emergency identity disablement and compromised-issuer response, including audit and recovery.
+6. Renewal failure, clock skew, expiry, provider outage, and restart behavior.
+7. No cross-environment identity substitution and no trust of spoofed forwarded identity headers.
+
+These tests must run against the selected provider and representative deployment topology; local trust-store snapshot tests alone do not establish live revocation or distributed propagation.
+
+### 15.6 Exit gate
+
+This gate remains **OPEN** until the deployment owner identifies the target workload-identity/PKI provider or explicitly chooses a managed/manual alternative, supplies the trust and lifecycle configuration, and provides evidence from the real deployment path. Provider-neutral requirements do not authorize production code. Independent cryptographic/protocol review remains mandatory, and PRs #35–#38 remain draft-only.
