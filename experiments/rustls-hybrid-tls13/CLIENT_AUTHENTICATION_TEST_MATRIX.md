@@ -6,7 +6,7 @@
 
 - Internal service-to-service callers use TLS 1.3 mutual TLS (mTLS) by default.
 - Public and third-party callers are not universally required to present client certificates. They use a separately specified standards-based client authentication mechanism, such as OAuth 2.0 / OpenID Connect where appropriate.
-- Every authenticated caller is mapped server-side to an application principal. Authorization is deny-by-default and evaluated for each operation and resource.
+- Internal workload identity uses one exact DNS Subject Alternative Name (SAN) under the deployment-defined namespace, with the naming shape `<service>.<environment>.<workload-domain>`; no wildcard or Common Name fallback. Environment-scoped trust and authorization policy must also prevent cross-environment use. This is a provider-neutral reference convention, not a production PKI selection.\n- Every authenticated caller is mapped server-side to an application principal. Authorization is deny-by-default and evaluated for each operation and resource.
 - The destination service always validates its own server identity using explicitly provisioned trust anchors and the expected service identity.
 - Same-connection synchronous responses rely on the authenticated TLS channel plus application-level request/response binding. Detached signatures are reserved for responses that leave that channel.
 - These defaults do not select a PKI vendor, token issuer, trust root, signature algorithm, or production deployment.
@@ -32,7 +32,7 @@
 | MTLS-02 | No client certificate where mTLS is required | Handshake fails | Implemented in `tests/mtls.rs`; current-head workflow runs the mTLS suite |
 | MTLS-03 | Client certificate from unknown issuer | Handshake fails | Implemented in `tests/mtls.rs`; current-head workflow runs the mTLS suite |
 | MTLS-04 | Expired client certificate | Handshake fails | Implemented in `tests/mtls.rs`; current-head workflow runs the mTLS suite |
-| MTLS-05 | Valid certificate for wrong workload identity / wrong environment | Handshake or identity authorization fails | Not implemented: requires an explicitly selected DNS-SAN or URI-SAN identity profile and environment-binding rules; do not invent either in this generic TLS harness |
+| MTLS-05 | Valid certificate with an unregistered exact DNS SAN, wrong workload name, wildcard SAN, or wrong environment namespace | TLS chain may validate, but identity mapping/authorization denies | Profile selected in PR #36; mapping test not yet implemented. Keep TLS chain validation distinct from application identity authorization |
 | MTLS-06 | Certificate valid but principal lacks permission for operation/resource | Authentication may succeed; authorization denies | Application-policy test required; TLS success must not imply authorization |
 | MTLS-07 | Spoofed identity in forwarded header or request body | Ignored/rejected; validated TLS identity remains authoritative | Add application-layer test |
 | MTLS-08 | Trust-set rotation with old/new overlap | Both accepted only during configured overlap | Snapshot trust-set coverage exists in `tests/mtls.rs`; live bundle reload/propagation remains open |
@@ -73,7 +73,7 @@ No detached response signer/verifier should be implemented until an actual out-o
 ## 6. Execution order and evidence rules
 
 1. Re-run all existing TLS, mTLS, destination-identity, downgrade and resumption tests on the current PR #38 head. Record exact workflow run and commit.
-2. The current harness already contains negative tests for an untrusted destination issuer, missing/untrusted/expired client certificates, trust-set overlap/retirement, and emergency removal. Do not duplicate them. Workload identity/environment mapping remains a separate application-policy gate until the exact DNS-SAN or URI-SAN identity profile and environment-binding rules are selected.
+2. The current harness already contains negative tests for an untrusted destination issuer, missing/untrusted/expired client certificates, trust-set overlap/retirement, and emergency removal. Do not duplicate them. Implement MTLS-05 as a separate application-policy mapping test using the exact DNS-SAN reference convention selected in PR #36; do not claim that TLS chain validation alone authorizes a workload.
 3. Keep token issuer, OAuth/OIDC validation, tenant mapping and application authorization as explicitly separate API integration gates; do not simulate them as TLS guarantees.
 4. Add trust-bundle tamper/rollback and lifecycle tests only when the bundle format and reload contract are specified.
 5. Keep detached-signature tests as a future gate unless the product confirms an out-of-channel response consumer.
@@ -81,4 +81,4 @@ No detached response signer/verifier should be implemented until an actual out-o
 
 ## 7. Non-goals and production gates
 
-The harness does not yet test workload identity/environment mapping from a selected SAN profile; that profile is intentionally not invented here. This matrix does not prove production PKI enrollment, certificate custody, revocation propagation, token issuer configuration, API authorization correctness, durable idempotency, detached response authentication, gateway compatibility, or cryptographic protocol security. Production use still requires deployment-specific configuration, operational SLOs, negative integration tests, and independent cryptographic/protocol review.
+The harness does not yet test workload identity/environment mapping from the selected exact DNS-SAN reference profile. This matrix does not prove production PKI enrollment, certificate custody, revocation propagation, token issuer configuration, API authorization correctness, durable idempotency, detached response authentication, gateway compatibility, or cryptographic protocol security. Production use still requires deployment-specific configuration, operational SLOs, negative integration tests, and independent cryptographic/protocol review.
