@@ -46,12 +46,14 @@ release and verifies that the TLS 1.3 group is available before running tests.
   combined shared secret is 64 bytes (ML-KEM secret followed by X25519 secret).
   The OpenSSL/Rustls test captures the TLS records at the Rustls server and
   parses the plaintext ClientHello and ServerHello key_share extensions. It
-  asserts group 0x11EC, a 1216-byte client share (ML-KEM encapsulation key
-  first, then X25519 share), and a 1120-byte server share (ML-KEM ciphertext
-  first, then X25519 share). This checks the on-wire group and lengths, not
-  the cryptographic contents of each component. The 64-byte combined shared
+  asserts group 0x11EC and the 1216-byte client and 1120-byte server share
+  lengths. RFC 10024 defines the component encodings and order within those
+  fixed-length shares; this parser does not independently identify or validate
+  each component boundary/content. A successful OpenSSL-to-Rustls handshake
+  provides cross-implementation interoperability evidence, but is not a
+  standalone byte-level proof of component order. The 64-byte combined shared
   secret is internal to the key schedule and is not transmitted on the wire;
-  its component order is therefore not proven by packet capture.
+  its component order cannot be established by packet capture.
 
 The experiment must remain isolated until the review and acceptance gates in
 PRs #35 and #36 are satisfied.
