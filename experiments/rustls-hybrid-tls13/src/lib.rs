@@ -68,7 +68,7 @@ mod tests {
         }
     }
 
-    fn finish_server_handshake(connection: &mut ServerConnection, stream: &mut TcpStream) {
+    fn finish_server_handshake<S: Read + Write>(connection: &mut ServerConnection, stream: &mut S) {
         while connection.is_handshaking() {
             connection.complete_io(stream).expect("server TLS handshake");
         }
