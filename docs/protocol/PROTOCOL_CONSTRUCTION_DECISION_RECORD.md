@@ -22,7 +22,7 @@ The owner-selected reference topology is opaque end-to-end TLS pass-through: the
 6. **Do not claim metadata confidentiality.** Routing fields, sizes, timing, and any explicitly exposed headers may remain visible.
 7. **Fail closed.** Unknown suite identifiers, unsupported versions, malformed frames, failed authentication, missing replay state, and untrusted key packages must not fall back to weaker protection.
 8. **No production implementation before the construction, key trust model, replay model, and independent review gate are satisfied.**
-9. **Application-layer payload protection is a confirmed product requirement** for deployments where TLS terminates before the destination application service; endpoint TLS alone does not satisfy that deployment profile.
+9. **TLS-terminating deployments are a separate trust model.** If a gateway terminates TLS before the destination application service, that gateway can access plaintext; the selected opaque pass-through TLS reference profile does not satisfy client-to-destination confidentiality in that topology. Any such deployment requires a separate, standards-based application-layer protection assessment and independent review before implementation.
 
 ## 3. Candidate construction paths
 
