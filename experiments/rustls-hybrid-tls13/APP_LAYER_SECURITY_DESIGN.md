@@ -169,3 +169,5 @@ The TLS harness now adds a negative case where the client trusts a server certif
 
 This remains a narrow test-harness check. It does not define production certificate issuance, identity-to-principal mapping, revocation, expiry policy, rotation overlap, or emergency revocation. Expiry and rotation require additional explicit tests and a deployment-specific trust lifecycle; they remain open acceptance gates.
 
+The harness also includes a negative mTLS case for an expired client certificate that is otherwise explicitly present in the server's trust store. This exercises certificate validity-time rejection independently of the untrusted-issuer case. It does not establish a production certificate lifetime, clock-synchronization, revocation, or renewal policy.
+
