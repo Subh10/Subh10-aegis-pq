@@ -304,3 +304,70 @@ These tests must run against the selected provider and representative deployment
 ### 15.6 Exit gate
 
 This gate remains **OPEN** until the deployment owner identifies the target workload-identity/PKI provider or explicitly chooses a managed/manual alternative, supplies the trust and lifecycle configuration, and provides evidence from the real deployment path. Provider-neutral requirements do not authorize production code. Independent cryptographic/protocol review remains mandatory, and PRs #35–#38 remain draft-only.
+
+
+## 16. Response authentication: live-channel and detached-response profiles (2026-12-11)
+
+### 16.1 Two distinct consumption cases
+
+**A. Synchronous response on the original TLS connection.** When the client receives the response on the same authenticated TLS 1.3 connection that carried the request, TLS record authentication protects the response in transit and binds it to that live channel. The application must still verify semantic correspondence to the outstanding request: authenticated service identity, request/trace identifier, tenant and principal, operation/resource, request digest, response status, and expected response schema. This is channel protection plus application request binding; it is not a portable, independently verifiable signature over the response.
+
+**B. Detached, asynchronous, stored, forwarded, or later-verified response.** If a response is consumed outside the original live TLS channel, TLS record authentication no longer accompanies the response. The response must carry an independently verifiable digital signature under a reviewed standard container/profile. A plain response digest, a server-name string, a bearer token, or a MAC whose key is shared with the verifier is not a substitute for public-key-verifiable response authentication.
+
+### 16.2 Candidate standard containers — no selection yet
+
+The standards evaluation should compare at least:
+
+- **COSE_Sign1** with deterministic/canonical CBOR encoding and a tightly profiled protected-header and payload schema; and
+- **JWS** using a precisely specified serialization and detached/unencoded-payload policy where required by the use case.
+
+Neither option is selected by this record. Selection must be based on the actual client/server language and library ecosystem, detached-payload support, canonicalization and parser behavior, key-discovery model, interoperability, operational key custody, and the required classical-to-post-quantum signature migration path. Do not create a proprietary signature envelope or invent an algorithm identifier. Do not assume that a hybrid KEM group provides post-quantum signature authentication.
+
+### 16.3 Minimum signed semantics
+
+The eventual profile must define a versioned, unambiguous payload schema and cryptographically cover all security-relevant fields, including at minimum:
+
+- profile/type and schema version;
+- signing service identity (issuer) and intended audience;
+- issued-at and expiry/freshness information;
+- unique response identifier;
+- original request identifier and request digest;
+- tenant and authenticated principal (or an explicitly defined privacy-preserving binding);
+- operation and resource;
+- terminal response status and result/body digest;
+- content type and any schema or encoding identifier needed to interpret the result.
+
+The profile must define exact byte-level signing input and serialization rules. It must prevent cross-service, cross-audience, cross-tenant, cross-operation, cross-environment, and cross-protocol substitution. Sensitive fields should not be duplicated into the signed object without a privacy/data-minimization review.
+
+### 16.4 Verification and key-management requirements
+
+The verifier must:
+
+- use a configured algorithm allowlist and reject the none algorithm, unknown algorithms, unsupported critical parameters, malformed encodings, ambiguous duplicate fields, and algorithm/key-type confusion;
+- validate the signing key's authenticated association with the expected service identity, audience, environment, and validity period; an untrusted key ID or key URL is only a lookup hint, never a trust anchor;
+- verify the signature over the exact canonical/profile-defined bytes before accepting any claims;
+- enforce audience, issuer, request binding, tenant/principal, operation/resource, status, expiry, and bounded clock skew;
+- apply durable replay/duplicate policy to the response identifier and request binding where the application requires one;
+- keep signature verification separate from authorization and from durable side-effect/idempotency handling.
+
+The signing-key lifecycle must define authenticated key publication/distribution, activation, overlap, rotation, retirement, compromise response, revocation/disablement propagation, and historical verification policy. Long-lived stored responses require an explicit policy for verifying signatures after key rotation or expiry; do not silently accept retired or compromised keys merely to preserve historical verifiability.
+
+### 16.5 Signature algorithm and PQ migration gate
+
+The signature algorithm and profile remain **OPEN**. The design must separately assess current interoperable classical signature options and a standards-based post-quantum signature migration path, including exact standard status, library support, key/signature sizes, performance, hardware/provider support, certificate/key distribution, and mixed-version negotiation. Do not claim post-quantum authentication until the selected signature scheme and complete identity/key-distribution path provide it and have been independently reviewed.
+
+### 16.6 Required negative and interoperability tests
+
+Before production approval, test at least:
+
+1. Valid signature and matching service/audience/request accepted.
+2. Modified payload, signature, protected header, request digest, result digest, status, or identity rejected.
+3. Wrong issuer, audience, tenant, principal, operation, resource, environment, key ID, key type, or algorithm rejected.
+4. Unknown/critical header, duplicate/ambiguous field, malformed or non-canonical encoding, unsupported profile version, and algorithm-confusion attempts rejected.
+5. Expired/not-yet-valid signature, excessive clock skew, replayed response ID, stale request binding, and duplicate delivery follow explicit policy.
+6. Key rotation overlap, retirement, compromised-key disablement, stale key metadata, and historical verification follow the documented lifecycle policy.
+7. Independent implementation interoperability using committed test vectors and exact serialization fixtures.
+
+### 16.7 Exit gate
+
+The response-authentication profile, container, schema, signature algorithm, key-discovery model, and historical verification policy remain **OPEN / NOT SELECTED**. This section authorizes design evaluation only, not production implementation. The current in-memory response verifier remains a test-only semantic correspondence model and does not implement cryptographic response authentication. Independent cryptographic/protocol review remains mandatory.
