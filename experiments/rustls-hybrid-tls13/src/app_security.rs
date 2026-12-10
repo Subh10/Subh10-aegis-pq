@@ -1,0 +1,234 @@
+//! Test-only application authorization/idempotency model.
+//!
+//! This is an executable contract sketch, not production middleware or a
+//! durable exactly-once side-effect implementation. The in-memory mutex only
+//! models atomic behavior within one process.
+
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Mutex,
+};
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(super) struct Principal {
+    pub tenant: String,
+    pub subject: String,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Request {
+    pub principal: Principal,
+    pub operation: String,
+    pub resource: String,
+    pub idempotency_key: String,
+    pub request_digest: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum Reject {
+    Unauthorized,
+    IdempotencyKeyConflict,
+}
+
+#[derive(Default)]
+pub(super) struct Policy {
+    allowed: HashSet<(String, String, String, String)>,
+}
+
+impl Policy {
+    pub fn allow(
+        &mut self,
+        tenant: &str,
+        subject: &str,
+        operation: &str,
+        resource: &str,
+    ) {
+        self.allowed.insert((
+            tenant.to_owned(),
+            subject.to_owned(),
+            operation.to_owned(),
+            resource.to_owned(),
+        ));
+    }
+
+    fn permits(&self, request: &Request) -> bool {
+        self.allowed.contains(&(
+            request.principal.tenant.clone(),
+            request.principal.subject.clone(),
+            request.operation.clone(),
+            request.resource.clone(),
+        ))
+    }
+}
+
+#[derive(Default)]
+pub(super) struct IdempotencyStore {
+    // Key scope includes tenant, authenticated subject, operation and key.
+    // Production storage must be durable and shared by all workers.
+    entries: Mutex<HashMap<(String, String, String, String), (String, Vec<u8>)>>,
+}
+
+impl IdempotencyStore {
+    pub fn execute<F>(
+        &self,
+        policy: &Policy,
+        request: &Request,
+        effect: F,
+    ) -> Result<Vec<u8>, Reject>
+    where
+        F: FnOnce() -> Vec<u8>,
+    {
+        // Authorize every attempt, including retries, before returning a
+        // previously stored result.
+        if !policy.permits(request) {
+            return Err(Reject::Unauthorized);
+        }
+
+        let key = (
+            request.principal.tenant.clone(),
+            request.principal.subject.clone(),
+            request.operation.clone(),
+            request.idempotency_key.clone(),
+        );
+        let mut entries = self.entries.lock().expect("idempotency lock");
+
+        if let Some((existing_digest, response)) = entries.get(&key) {
+            if existing_digest != &request.request_digest {
+                return Err(Reject::IdempotencyKeyConflict);
+            }
+            return Ok(response.clone());
+        }
+
+        // The lock makes this toy model single-process atomic. Never hold a
+        // database transaction/lock across an unbounded remote side effect
+        // in production; use a durable state machine and reconciliation.
+        let response = effect();
+        entries.insert(key, (request.request_digest.clone(), response.clone()));
+        Ok(response)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::thread;
+
+    fn request(tenant: &str, subject: &str, key: &str, digest: &str) -> Request {
+        Request {
+            principal: Principal {
+                tenant: tenant.to_owned(),
+                subject: subject.to_owned(),
+            },
+            operation: "invoice.pay".to_owned(),
+            resource: "invoice-42".to_owned(),
+            idempotency_key: key.to_owned(),
+            request_digest: digest.to_owned(),
+        }
+    }
+
+    fn allowed_policy() -> Policy {
+        let mut policy = Policy::default();
+        policy.allow("tenant-a", "service-a", "invoice.pay", "invoice-42");
+        policy
+    }
+
+    #[test]
+    fn denies_unknown_principal_and_does_not_run_effect() {
+        let store = IdempotencyStore::default();
+        let policy = allowed_policy();
+        let calls = AtomicUsize::new(0);
+        let result = store.execute(
+            &policy,
+            &request("tenant-a", "unknown-service", "key-1", "digest-a"),
+            || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                b"paid".to_vec()
+            },
+        );
+        assert_eq!(result, Err(Reject::Unauthorized));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn denies_cross_tenant_resource_access() {
+        let store = IdempotencyStore::default();
+        let policy = allowed_policy();
+        let result = store.execute(
+            &policy,
+            &request("tenant-b", "service-a", "key-1", "digest-a"),
+            || b"paid".to_vec(),
+        );
+        assert_eq!(result, Err(Reject::Unauthorized));
+    }
+
+    #[test]
+    fn same_key_and_digest_returns_original_result_without_repeating_effect() {
+        let store = IdempotencyStore::default();
+        let policy = allowed_policy();
+        let calls = AtomicUsize::new(0);
+        let req = request("tenant-a", "service-a", "key-1", "digest-a");
+
+        let first = store.execute(&policy, &req, || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            b"payment-result-1".to_vec()
+        });
+        let retry = store.execute(&policy, &req, || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            b"payment-result-2".to_vec()
+        });
+
+        assert_eq!(first, Ok(b"payment-result-1".to_vec()));
+        assert_eq!(retry, first);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn rejects_same_key_with_different_request_digest() {
+        let store = IdempotencyStore::default();
+        let policy = allowed_policy();
+        let first = request("tenant-a", "service-a", "key-1", "digest-a");
+        let changed = request("tenant-a", "service-a", "key-1", "digest-b");
+
+        assert_eq!(
+            store.execute(&policy, &first, || b"committed".to_vec()),
+            Ok(b"committed".to_vec())
+        );
+        assert_eq!(
+            store.execute(&policy, &changed, || b"must-not-run".to_vec()),
+            Err(Reject::IdempotencyKeyConflict)
+        );
+    }
+
+    #[test]
+    fn concurrent_duplicate_requests_commit_one_in_process_effect() {
+        let store = Arc::new(IdempotencyStore::default());
+        let policy = Arc::new(allowed_policy());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut workers = Vec::new();
+
+        for _ in 0..8 {
+            let store = Arc::clone(&store);
+            let policy = Arc::clone(&policy);
+            let calls = Arc::clone(&calls);
+            workers.push(thread::spawn(move || {
+                store.execute(
+                    &policy,
+                    &request("tenant-a", "service-a", "key-concurrent", "digest-a"),
+                    || {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        b"stable-result".to_vec()
+                    },
+                )
+            }));
+        }
+
+        for worker in workers {
+            assert_eq!(worker.join().expect("join worker"), Ok(b"stable-result".to_vec()));
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+}
