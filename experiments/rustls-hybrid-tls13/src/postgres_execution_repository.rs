@@ -197,3 +197,69 @@ impl PostgresExecutionRepository {
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Duration, Utc};
+    use sqlx::postgres::PgPoolOptions;
+
+    async fn pool() -> Option<PgPool> {
+        let url = std::env::var("DATABASE_URL").ok()?;
+        Some(PgPoolOptions::new().max_connections(5).connect(&url).await.expect("connect disposable PostgreSQL"))
+    }
+
+    #[tokio::test]
+    async fn durable_intent_is_idempotent_and_claim_is_tenant_scoped() {
+        let Some(pool) = pool().await else { return };
+        let repo = PostgresExecutionRepository::new(pool.clone());
+        let suffix = Uuid::new_v4().to_string();
+        let tenant = format!("tenant-{suffix}");
+        let agent = format!("agent-{suffix}");
+        let binding = format!("binding-{suffix}");
+        let grant = format!("grant-{suffix}");
+        let principal = VerifiedExecutionPrincipal::from_verified_context(
+            tenant.clone(), "human".into(), format!("human:operator-{suffix}")
+        ).expect("verified test principal");
+
+        let mut tx = pool.begin().await.expect("begin fixture");
+        set_tenant(&mut tx, &tenant).await.expect("set fixture tenant");
+        sqlx::query("INSERT INTO aegis_authority.agents (tenant_id,agent_id,display_name,purpose,owner_subject_id,agent_type,environment,status,model_policy_id) VALUES ($1,$2,'Execution test','Test durable execution','owner','test','test','active','model-policy:test')")
+            .bind(&tenant).bind(&agent).execute(&mut *tx).await.expect("insert agent");
+        sqlx::query("INSERT INTO aegis_authority.agent_invocation_bindings (tenant_id,agent_id,binding_id,principal_type,subject_id,environment,not_before,expires_at,created_by) VALUES ($1,$2,$3,'human',$4,'test',$5,$6,'test-admin')")
+            .bind(&tenant).bind(&agent).bind(&binding).bind(&principal.subject_id)
+            .bind(Utc::now()-Duration::minutes(1)).bind(Utc::now()+Duration::hours(1))
+            .execute(&mut *tx).await.expect("insert binding");
+        sqlx::query("INSERT INTO aegis_authority.tool_grants (tenant_id,agent_id,grant_id,grant_version,tool_id,operation_id,schema_version,side_effect_class,resource_scope,constraints,not_before,expires_at,created_by) VALUES ($1,$2,$3,1,'inventory.read','list',1,'read',$4,'{}'::jsonb,$5,$6,'test-admin')")
+            .bind(&tenant).bind(&agent).bind(&grant).bind(serde_json::json!({"ids":["app:crm"]}))
+            .bind(Utc::now()-Duration::minutes(1)).bind(Utc::now()+Duration::hours(1))
+            .execute(&mut *tx).await.expect("insert grant");
+        tx.commit().await.expect("commit fixture");
+
+        let request = NewExecutionIntent {
+            agent_id: agent.clone(), grant_id: grant, operation_id: "list".into(),
+            resource_id: "app:crm".into(), idempotency_key: format!("idem-key-{suffix}"),
+            request_digest: [7u8; 32], intent: serde_json::json!({"resource":"app:crm"}),
+        };
+        let first = repo.create_intent(&principal, &request).await.expect("create intent");
+        assert!(!first.already_existed);
+        let retry = repo.create_intent(&principal, &request).await.expect("idempotent retry");
+        assert!(retry.already_existed);
+        assert_eq!(first.execution_id, retry.execution_id);
+
+        let mut changed = request.clone();
+        changed.request_digest = [8u8; 32];
+        assert!(matches!(
+            repo.create_intent(&principal, &changed).await,
+            Err(CreateExecutionError::IdempotencyConflict)
+        ));
+
+        let claim = repo.claim_one(&tenant, "worker-a", 30).await.expect("claim work")
+            .expect("one pending intent");
+        assert_eq!(claim.execution_id, first.execution_id);
+        assert_eq!(claim.fencing_token, 1);
+        assert!(repo.claim_one(&tenant, "worker-b", 30).await.expect("no duplicate claim").is_none());
+        assert!(repo.claim_one(&format!("other-{suffix}"), "worker-c", 30).await.expect("cross-tenant claim denied").is_none());
+    }
+}
