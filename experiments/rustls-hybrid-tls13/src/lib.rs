@@ -5,6 +5,7 @@
 //! byte-forwarding TCP proxy. The proxy does not terminate TLS.
 
 pub mod postgres_agent_repository;
+pub mod postgres_execution_repository;
 pub mod tool_execution;
 
 #[cfg(test)]
