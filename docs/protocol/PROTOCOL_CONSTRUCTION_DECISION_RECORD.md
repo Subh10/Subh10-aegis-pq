@@ -33,17 +33,16 @@ The target deployment requirement has been confirmed: protected API payloads mus
 | Interactive session protocol built from KEM + KDF + AEAD | Could address session freshness and bidirectional key confirmation if rigorously specified | Highest design and implementation burden; transcript, identity, downgrade, replay, state rollback, concurrency and key confirmation risks | Do not pursue unless standard constructions cannot meet requirements and an external protocol design review approves the proposal |
 | TLS/application security without AEGIS-PQ envelope | Appropriate where endpoint TLS is genuinely end-to-end | Does not protect payload from TLS-terminating intermediaries | Valid deployment profile; do not add unnecessary custom cryptography |
 
-## 4. Provisional direction
+## 4. Current engineering direction
 
-The next engineering task is a standards and interoperability evaluation, not handshake implementation. Because application-layer payload confidentiality across TLS-terminating intermediaries is required, the HPKE-based application-envelope path is the primary candidate to evaluate. This is a candidate selection for evaluation only, not approval of HPKE, a particular PQ suite, or a production protocol.
+The maintainer has selected **opaque TLS pass-through as the reference architecture and first integration-test target**. This is a reference/lab decision, not confirmation that the actual production gateway supports it. The actual production topology remains an explicit owner/deployment verification gate.
 
-- First determine whether the deployment can terminate TLS 1.3 at the actual destination service. If yes, prefer standard transport security and avoid a second protocol layer unless a documented requirement remains.
-- Where TLS termination by an intermediary is unavoidable, evaluate an HPKE-based application envelope against the requirements below. Do not assume RFC 9180's classical base/auth modes automatically provide a post-quantum authenticated protocol. The exact PQ KEM/KDF/AEAD suite and its standards status must be pinned and independently assessed.
-- Require authenticated, versioned recipient key packages with explicit service identity, key identifier, validity/rotation rules, and a defined trust bootstrap. HPKE base mode alone does not authenticate the sender.
-- Define how the destination authenticates and authorizes the caller, and how the caller authenticates the response. Encryption to a service key is not a substitute for caller identity.
-- Explicitly decide whether forward secrecy is required. If required, reject static-recipient envelope designs that cannot meet it; do not imply that a static KEM key provides it.
-- Specify replay prevention and idempotency separately from AEAD integrity. Define durable replay state, expiry, concurrency behavior, and restart/rollback handling.
-- Keep protocol metadata minimal and documented. Assess compatibility with WAF inspection, rate limiting, tracing, logging, and incident response before adoption.
+- Keep TLS 1.3 end-to-end between the client and destination application service, using the RFC 10024 X25519MLKEM768 profile where the selected TLS implementations support and correctly negotiate it.
+- Intermediaries in this profile route the encrypted connection without terminating TLS or receiving protected application plaintext. A local TCP proxy test demonstrates pass-through mechanics only; a real production gateway integration test remains open.
+- Do not treat an L7 TLS-terminating gateway plus backend re-encryption as equivalent. Such a gateway is inside the plaintext trust boundary and does not satisfy client-to-destination confidentiality.
+- Keep HPKE work isolated research only. Static-recipient HPKE does not satisfy mandatory forward secrecy. Reopen application-layer envelope research only if the actual deployment makes pass-through infeasible and a new construction can meet forward secrecy and authentication requirements under independent review.
+- Retain the service identity, client authentication, response authentication, authorization, replay/idempotency, and certificate/key lifecycle requirements in Sections 12–13. Do not conflate transport confidentiality with these controls.
+- No protocol implementation, production dependency, or production security claim is authorized by this reference-architecture decision.
 
 ## 5. Mandatory acceptance criteria before implementation
 
