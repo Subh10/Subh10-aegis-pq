@@ -166,3 +166,7 @@ Acceptance gates still open:
 - Do not select a signature algorithm or implement a proprietary envelope before standards and independent review.
 
 The existing in-memory response verifier remains test-only semantic correspondence; it is not cryptographic signature verification. No production implementation or merge authorization is granted. Independent cryptographic/protocol review remains mandatory.
+
+## Owner confirmation update (2026-12-11)
+
+The owner has agreed to opaque TLS pass-through as the AEGIS-PQ reference architecture. This closes the owner-choice question for the **reference architecture only**. It does not establish that the actual production gateway supports pass-through. The actual gateway/ingress topology, endpoint TLS stacks, and real-path compatibility test remain OPEN. A TLS-terminating L7 intermediary remains a separate plaintext trust boundary; backend re-encryption is not equivalent to end-to-end client-to-destination confidentiality. Independent cryptographic/protocol review remains mandatory, and no PR merge or production approval is authorized by this update.
