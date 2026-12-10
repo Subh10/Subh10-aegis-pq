@@ -13,9 +13,7 @@ BEGIN
         'tool_grants',
         'agent_audit_events',
         'tool_execution_intents',
-        'tool_execution_lease_events',
-        'tool_provider_attempts',
-        'tool_provider_observations'
+        'tool_execution_lease_events'
     ]
     LOOP
         EXECUTE format(
