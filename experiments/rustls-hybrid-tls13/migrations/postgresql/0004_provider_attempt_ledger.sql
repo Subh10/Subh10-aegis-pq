@@ -25,7 +25,7 @@ CREATE TABLE aegis_authority.tool_provider_attempts (
       REFERENCES aegis_authority.tool_execution_intents (tenant_id, execution_id)
       ON UPDATE RESTRICT ON DELETE RESTRICT,
     CHECK (retry_deadline > created_at),
-    CHECK (provider_reference IS NULL OR provider_reference LIKE 'pi\_%' ESCAPE '\\')
+    CHECK (provider_reference IS NULL OR left(provider_reference, 3) = 'pi_'),
 );
 
 CREATE INDEX tool_provider_attempts_reconcile_idx
@@ -62,7 +62,7 @@ CREATE TRIGGER provider_observations_no_update
  BEFORE UPDATE OR DELETE ON aegis_authority.tool_provider_observations
  FOR EACH ROW EXECUTE FUNCTION aegis_authority.reject_provider_observation_mutation();
 
-DO $
+DO $rls$
 DECLARE
     table_name text;
 BEGIN
@@ -78,6 +78,6 @@ BEGIN
         );
     END LOOP;
 END;
-$;
+$rls$;
 
 COMMIT;
