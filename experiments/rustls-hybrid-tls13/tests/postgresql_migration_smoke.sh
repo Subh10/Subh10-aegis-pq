@@ -6,6 +6,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0001_agent_authority.sql"
 
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$MIGRATION"
+EXECUTION_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0002_durable_tool_execution.sql"
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$EXECUTION_MIGRATION"
 
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
 INSERT INTO aegis_authority.agents (
@@ -84,4 +86,73 @@ psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align --command="
     AND (SELECT count(*) FROM aegis_authority.agent_audit_events WHERE event_id='event-a' AND reason_code='test_smoke') = 1;
 " | grep -qx t
 
-echo "PostgreSQL migration smoke checks passed."
+# Durable intent: persist an exact semantic digest and scoped idempotency key.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.tool_execution_intents (
+ tenant_id, execution_id, agent_id, grant_id, grant_version,
+ principal_type, principal_subject_id, operation_id, idempotency_key,
+ request_digest, intent, status, lease_owner, lease_expires_at, fencing_token
+) VALUES (
+ 'tenant-a', '00000000-0000-4000-8000-000000000001', 'agent-a', 'grant-a', 1,
+ 'human', 'human:operator-a', 'list', 'smoke-idempotency-key-0001',
+ decode(repeat('ab', 32), 'hex'), '{"resource":"app:crm"}'::jsonb,
+ 'leased', 'worker-a', clock_timestamp() + interval '30 seconds', 1
+);
+
+INSERT INTO aegis_authority.tool_execution_lease_events (
+ event_id, tenant_id, execution_id, fencing_token, lease_owner, event_type
+) VALUES (
+ '00000000-0000-4000-8000-000000000002',
+ 'tenant-a', '00000000-0000-4000-8000-000000000001', 1, 'worker-a', 'acquired'
+);
+
+-- A stale fencing token must not update the current lease.
+DO $
+DECLARE changed integer;
+BEGIN
+ UPDATE aegis_authority.tool_execution_intents
+ SET updated_at = clock_timestamp()
+ WHERE tenant_id = 'tenant-a'
+   AND execution_id = '00000000-0000-4000-8000-000000000001'
+   AND fencing_token = 0;
+ GET DIAGNOSTICS changed = ROW_COUNT;
+ IF changed <> 0 THEN RAISE EXCEPTION 'stale fencing token unexpectedly updated execution'; END IF;
+END;
+$;
+
+-- The idempotency uniqueness scope must reject a duplicate key even with a new execution ID.
+DO $
+BEGIN
+ BEGIN
+  INSERT INTO aegis_authority.tool_execution_intents (
+   tenant_id, execution_id, agent_id, grant_id, grant_version,
+   principal_type, principal_subject_id, operation_id, idempotency_key,
+   request_digest, intent, status
+  ) VALUES (
+   'tenant-a', '00000000-0000-4000-8000-000000000003', 'agent-a', 'grant-a', 1,
+   'human', 'human:operator-a', 'list', 'smoke-idempotency-key-0001',
+   decode(repeat('cd', 32), 'hex'), '{"resource":"app:crm"}'::jsonb, 'pending'
+  );
+  RAISE EXCEPTION 'duplicate idempotency key unexpectedly succeeded';
+ EXCEPTION WHEN unique_violation THEN
+  NULL;
+ END;
+END;
+$;
+
+-- Lease event history must remain append-only.
+DO $
+BEGIN
+ BEGIN
+  UPDATE aegis_authority.tool_execution_lease_events
+  SET event_type = 'fenced'
+  WHERE event_id = '00000000-0000-4000-8000-000000000002';
+  RAISE EXCEPTION 'lease event UPDATE unexpectedly succeeded';
+ EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'execution lease events are append-only' THEN RAISE; END IF;
+ END;
+END;
+$;
+SQL
+
+echo "PostgreSQL migration and durable execution schema smoke checks passed."
