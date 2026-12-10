@@ -33,12 +33,29 @@ mod tests {
             let mut downstream_reader = downstream.try_clone().expect("clone downstream");
             let mut upstream_reader = upstream.try_clone().expect("clone upstream");
 
+            // The test closes the client immediately after the handshake. A
+            // peer may therefore reset either half of the proxy connection;
+            // treat that as normal teardown, but surface all other I/O errors.
             let forward = thread::spawn(move || {
-                io::copy(&mut downstream_reader, &mut upstream)
-                    .expect("forward client bytes");
+                match io::copy(&mut downstream_reader, &mut upstream) {
+                    Ok(_) => {}
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe
+                        ) => {}
+                    Err(error) => panic!("forward client bytes: {error}"),
+                }
             });
-            io::copy(&mut upstream_reader, &mut downstream)
-                .expect("forward server bytes");
+            match io::copy(&mut upstream_reader, &mut downstream) {
+                Ok(_) => {}
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe
+                    ) => {}
+                Err(error) => panic!("forward server bytes: {error}"),
+            }
             forward.join().expect("join client-to-server forwarder");
         })
     }
