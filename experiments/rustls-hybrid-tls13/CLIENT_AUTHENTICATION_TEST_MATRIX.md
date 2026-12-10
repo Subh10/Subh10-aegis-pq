@@ -26,17 +26,17 @@
 |---|---|---|---|
 | TLS-ID-01 | Trusted destination certificate with exact expected service identity | Handshake succeeds | Existing positive harness coverage; current-head rerun required |
 | TLS-ID-02 | Wrong destination DNS SAN / URI identity | Handshake fails | HAProxy negative test previously passed; rerun on current head |
-| TLS-ID-03 | Unknown destination issuer or untrusted root | Handshake fails | Added in `tests/mtls.rs`; current-head CI evidence pending |
+| TLS-ID-03 | Unknown destination issuer or untrusted root | Handshake fails | Implemented in `tests/mtls.rs`; covered by the current-head TLS experiment workflow |
 | TLS-ID-04 | Expired destination certificate | Handshake fails | Existing negative test reported in historical run; current-head rerun required |
 | MTLS-01 | Internal workload with trusted client certificate and authorized identity | Handshake succeeds; application principal is derived from validated identity | Existing mTLS harness coverage; current-head rerun required |
-| MTLS-02 | No client certificate where mTLS is required | Handshake fails | Add/confirm dedicated test |
-| MTLS-03 | Client certificate from unknown issuer | Handshake fails | Existing negative mTLS coverage reported; current-head rerun required |
-| MTLS-04 | Expired client certificate | Handshake fails | Existing negative mTLS coverage reported; current-head rerun required |
-| MTLS-05 | Valid certificate for wrong workload identity / wrong environment | Handshake or identity authorization fails | Add explicit identity/environment mapping test |
+| MTLS-02 | No client certificate where mTLS is required | Handshake fails | Implemented in `tests/mtls.rs`; current-head workflow runs the mTLS suite |
+| MTLS-03 | Client certificate from unknown issuer | Handshake fails | Implemented in `tests/mtls.rs`; current-head workflow runs the mTLS suite |
+| MTLS-04 | Expired client certificate | Handshake fails | Implemented in `tests/mtls.rs`; current-head workflow runs the mTLS suite |
+| MTLS-05 | Valid certificate for wrong workload identity / wrong environment | Handshake or identity authorization fails | Not implemented: requires an explicitly selected DNS-SAN or URI-SAN identity profile and environment-binding rules; do not invent either in this generic TLS harness |
 | MTLS-06 | Certificate valid but principal lacks permission for operation/resource | Authentication may succeed; authorization denies | Application-policy test required; TLS success must not imply authorization |
 | MTLS-07 | Spoofed identity in forwarded header or request body | Ignored/rejected; validated TLS identity remains authoritative | Add application-layer test |
-| MTLS-08 | Trust bundle rotation with old/new overlap | Both accepted only during configured overlap | Existing snapshot coverage reported; live reload/propagation remains open |
-| MTLS-09 | Retired or emergency-disabled client identity | Rejected after disablement takes effect | Add lifecycle/disablement test; define propagation bound |
+| MTLS-08 | Trust-set rotation with old/new overlap | Both accepted only during configured overlap | Snapshot trust-set coverage exists in `tests/mtls.rs`; live bundle reload/propagation remains open |
+| MTLS-09 | Retired or emergency-disabled client identity | Rejected after disablement takes effect | Snapshot emergency-removal coverage exists in `tests/mtls.rs`; runtime disablement and propagation bounds remain open |
 | MTLS-10 | Tampered, rolled-back, stale or wrong-environment trust bundle | Rejected; no silent trust expansion | Add trust-bundle integrity/rollback tests |
 
 ## 4. Public and partner client authentication tests
@@ -73,7 +73,7 @@ No detached response signer/verifier should be implemented until an actual out-o
 ## 6. Execution order and evidence rules
 
 1. Re-run all existing TLS, mTLS, destination-identity, downgrade and resumption tests on the current PR #38 head. Record exact workflow run and commit.
-2. Add only isolated negative tests that fit the current Rustls harness. Missing and untrusted client-certificate cases already exist; an untrusted destination issuer test has now been added. Workload identity/environment mapping remains a separate application-policy gate until the exact DNS-SAN or URI-SAN identity profile and environment-binding rules are selected.
+2. The current harness already contains negative tests for an untrusted destination issuer, missing/untrusted/expired client certificates, trust-set overlap/retirement, and emergency removal. Do not duplicate them. Workload identity/environment mapping remains a separate application-policy gate until the exact DNS-SAN or URI-SAN identity profile and environment-binding rules are selected.
 3. Keep token issuer, OAuth/OIDC validation, tenant mapping and application authorization as explicitly separate API integration gates; do not simulate them as TLS guarantees.
 4. Add trust-bundle tamper/rollback and lifecycle tests only when the bundle format and reload contract are specified.
 5. Keep detached-signature tests as a future gate unless the product confirms an out-of-channel response consumer.
