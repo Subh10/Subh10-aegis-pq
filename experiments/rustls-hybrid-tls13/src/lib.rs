@@ -6,6 +6,7 @@
 
 pub mod postgres_agent_repository;
 pub mod postgres_execution_repository;
+pub mod provider_reconciliation;
 pub mod tool_execution;
 
 #[cfg(test)]
