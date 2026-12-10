@@ -402,3 +402,17 @@ The project owner has explicitly agreed with the recommendation to use **opaque 
 The actual production topology and gateway compatibility remain **OPEN / NOT VERIFIED**. Before production approval, identify the real gateway and ingress path, establish whether it can pass the client TLS session through without termination, verify destination-side TLS termination, and run an integration test through that actual path. If the environment requires L7 termination, pause this reference-profile deployment and reopen architecture assessment rather than silently treating backend TLS as equivalent.
 
 This owner confirmation does not close service identity/certificate lifecycle, detached-response authentication, durable idempotency/provider reconciliation, or independent cryptographic/protocol review gates. It does not authorize production implementation, merging, or a production security claim.
+
+## 19. Proposed first gateway candidate: HAProxy TCP mode (2026-12-11)
+
+**Recommendation:** Use HAProxy in Layer 4 `mode tcp` as the first reference-gateway candidate for the pass-through integration experiment. This is a practical, vendor-neutral lab candidate, not a production vendor/platform selection and not evidence that any deployment has been tested.
+
+The first profile is deliberately a single-destination TCP forwarder. The client and destination application service remain the TLS 1.3 endpoints; HAProxy forwards the TLS byte stream and holds no endpoint certificate or private key. Do not configure frontend TLS termination, backend TLS re-encryption, HTTP mode, or HTTP-layer routing in this profile. The HAProxy configuration and test plan are maintained at `experiments/rustls-hybrid-tls13/haproxy/README.md` in PR #38.
+
+**Why this candidate:** HAProxy's official configuration manual distinguishes Layer 4 TCP mode, which forwards bidirectional traffic, from Layer 7 HTTP mode, which processes HTTP requests and responses. TCP mode is therefore a straightforward first test of the agreed opaque pass-through topology. Official reference: https://www.haproxy.com/documentation/haproxy-configuration-manual/new/latest/.
+
+**Required validation before treating the candidate as accepted:** pin the exact HAProxy binary/container version and digest; run the Rustls hybrid TLS client/server through HAProxy; assert TLS 1.3 and X25519MLKEM768 at the endpoints; validate the destination service certificate/name; capture and compare traffic on both sides; test negative certificate, backend, and unsupported-group cases; record reproducible logs and CI evidence. A TCP health check alone is not TLS or application health evidence.
+
+**Trade-offs:** the initial profile does not provide HTTP path routing, WAF inspection, HTTP header mutation, or application-layer observability at the gateway. If these become requirements, evaluate them without terminating the protected TLS session or explicitly reopen the trust-boundary decision. SNI-based routing, if needed, is a separate follow-up and must not expose application plaintext.
+
+**Status: PROPOSED / NOT RUN.** No HAProxy integration test has yet been executed; the actual deployment platform, HAProxy version, high-availability model, service discovery, operational ownership, and production suitability remain OPEN. This candidate does not close the actual-topology gate or independent cryptographic/protocol review requirement.
