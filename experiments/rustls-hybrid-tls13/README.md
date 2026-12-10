@@ -5,17 +5,45 @@ interoperability/architecture experiment, not production AEGIS-PQ code.
 
 ## Scope
 
-The integration test pins Rustls 0.23.48 and selects the AWS-LC crypto
-provider with **only** X25519MLKEM768 in its key-exchange group list. It
-runs a local TLS 1.3 client/server handshake through a TCP byte-forwarding
-proxy. Both TLS peers assert the negotiated group, so a classical fallback
-cannot silently pass this test.
+The harness pins Rustls 0.23.48 and selects the AWS-LC crypto provider with
+**only** X25519MLKEM768 in its key-exchange group list. It exercises:
+
+- Rustls-to-Rustls TLS 1.3 through a local opaque TCP byte-forwarding proxy.
+- OpenSSL 3.5.9 `s_client` to a Rustls TLS 1.3 server.
+- Positive mutual TLS, plus rejection of a missing and an untrusted client
+  certificate.
+- Rejection of a classical-only client and a TLS 1.2-only client.
+- TLS 1.3 session resumption, with the second connection explicitly required
+  to report Rustls `HandshakeKind::Resumed`. 0-RTT is not enabled or sent.
 
 The proxy forwards encrypted TCP bytes and does not possess TLS keys or
 terminate the TLS session. This demonstrates the mechanics of a blind
 pass-through topology in a local test; it does not prove deployment gateway
 compatibility or that a real intermediary cannot access plaintext through
 other channels.
+
+## RFC 10024 wire-format checks
+
+The OpenSSL-to-Rustls test captures the plaintext ClientHello and ServerHello
+handshake records at the Rustls server and parses their `key_share`
+extensions. It checks:
+
+- The negotiated group identifier is `0x11EC` (X25519MLKEM768).
+- The ClientHello share is 1,216 bytes: 1,184 bytes for the ML-KEM-768
+  encapsulation key followed by 32 bytes for the X25519 ephemeral public share.
+- The ServerHello share is 1,120 bytes: 1,088 bytes for the ML-KEM-768
+  ciphertext followed by 32 bytes for the X25519 ephemeral public share.
+- The extension/vector lengths and absence of trailing bytes are consistent
+  with the parsed structures.
+
+The parser checks the byte boundaries and lengths; it treats the ML-KEM and
+X25519 component bytes as opaque. It does not validate ML-KEM polynomial or
+ciphertext semantics, independently establish the cryptographic derivation
+or order of the combined 64-byte shared secret, or perform the RFC-required
+all-zero check on the *derived X25519 shared secret*. That check is performed
+inside the TLS implementation and is not observable from these public-key
+shares. A successful OpenSSL/Rustls handshake is interoperability evidence,
+not a complete RFC 10024 conformance proof.
 
 ## Run
 
@@ -24,36 +52,22 @@ From this directory:
     cargo test
 
 The cross-implementation test requires OpenSSL 3.5.9 (or a compatible
-OpenSSL 3.5.x build) on `PATH`. Set `OPENSSL_BIN` to its executable when it is
-not on `PATH`. The GitHub Actions workflow builds the pinned OpenSSL 3.5.9
+OpenSSL 3.5.x build) on `PATH`. Set `OPENSSL_BIN` to its executable when it
+is not on `PATH`. The GitHub Actions workflow builds the pinned OpenSSL 3.5.9
 release and verifies that the TLS 1.3 group is available before running tests.
 
 ## Explicit non-goals and limitations
 
-- No application protocol, authorization, replay/idempotency, or payload
-  framing is implemented.
-- No mutual TLS/client identity is tested; the fixture authenticates the
-  local test server with a generated self-signed certificate.
-- No TLS termination gateway, WAF, load balancer, production certificate
-  lifecycle, resumption, 0-RTT, or downgrade behavior is tested. The
-  OpenSSL/Rustls test is a focused local handshake check, not broad
-  interoperability coverage across platforms or deployments.
-- This test is not an RFC 10024 conformance claim, FIPS validation,
-  certification, independent cryptographic review, or production approval.
-- The applicable standard is RFC 10024: X25519MLKEM768 is TLS Supported Group
-  codepoint 0x11EC; its client key share is 1216 bytes (1184-byte ML-KEM-768
-  encapsulation key followed by a 32-byte X25519 ephemeral share), and the
-  combined shared secret is 64 bytes (ML-KEM secret followed by X25519 secret).
-  The OpenSSL/Rustls test captures the TLS records at the Rustls server and
-  parses the plaintext ClientHello and ServerHello key_share extensions. It
-  asserts group 0x11EC and the 1216-byte client and 1120-byte server share
-  lengths. RFC 10024 defines the component encodings and order within those
-  fixed-length shares; this parser does not independently identify or validate
-  each component boundary/content. A successful OpenSSL-to-Rustls handshake
-  provides cross-implementation interoperability evidence, but is not a
-  standalone byte-level proof of component order. The 64-byte combined shared
-  secret is internal to the key schedule and is not transmitted on the wire;
-  its component order cannot be established by packet capture.
+- No application protocol, authorization, response authentication/binding,
+  replay/idempotency, or payload framing is implemented.
+- The mTLS fixtures use ephemeral self-signed certificates; they do not
+  define production PKI, identity lifecycle, revocation, rotation, or policy.
+- No 0-RTT early data is enabled or tested. Replay safety has not been
+  established, so 0-RTT remains disabled for this experiment.
+- No real gateway, WAF, load balancer, production topology, or deployment
+  compatibility has been tested.
+- This is not FIPS validation/certification, independent cryptographic review,
+  broad RFC 10024 conformance, or production approval.
 
 The experiment must remain isolated until the review and acceptance gates in
 PRs #35 and #36 are satisfied.
