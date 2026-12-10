@@ -79,11 +79,24 @@ This owner decision does not close service identity/certificate lifecycle, detac
 | Candidate gateway selected for first lab experiment | PASS | HAProxy TCP mode proposed as the first candidate; this is not production vendor selection. |
 | Minimal TCP-only configuration documented | PASS | Configuration template has no frontend TLS certificate/key, no `ssl` termination, no HTTP mode, and no backend TLS re-encryption. |
 | Exact HAProxy version/image digest pinned | PARTIAL — CI resolves digest | Workflow pulls the haproxy:3.2-alpine version line, records its immutable repository digest, and runs the container by digest. Preserve the run log; a source-pinned digest is not yet committed. |
-| Rustls client → HAProxy → destination TLS server integration | PENDING CI | A dedicated test mode now routes the Rustls client only through HAProxy to the Rustls destination and asserts the negotiated group at both endpoints. Mark PASS only after the new workflow run succeeds. |
-| TLS 1.3 and X25519MLKEM768 asserted at both endpoints | OPEN | Programmatic negotiated-group evidence; fail closed on mismatch. |
-| Destination certificate and service-name validation | OPEN | Positive and negative identity tests through the gateway. |
+| Rustls client → HAProxy → destination TLS server integration | PASS — lab | Workflow run [48642964028](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48642964028), commit `81ac255118508a7982cc8e1850baba7ede39630e`, completed successfully. The client connects only to HAProxy; the Rustls destination binds the backend; both endpoints assert the hybrid group. |
+| TLS 1.3 and X25519MLKEM768 asserted at both endpoints | PASS — lab | Dedicated integration step passed in run `48642964028`; both endpoint test assertions require the hybrid group. |
+| Destination certificate and service-name validation | PASS — negative lab case | Wrong destination SAN rejection through HAProxy passed in run `48642964028`. Production trust roots, revocation and lifecycle remain OPEN. |
 | Byte-stream/handshake pass-through evidence | OPEN | Captures on both sides plus endpoint logs; explain any transport-level segmentation differences. |
-| Negative gateway/backend tests | OPEN | Invalid destination identity, unavailable backend, unsupported required group, and termination-misconfiguration cases. |
+| Negative gateway/backend tests | PASS — tested cases | Classical-only peer rejection, wrong destination SAN rejection, and unavailable backend fail-closed steps all passed in run `48642964028`. TLS-termination misconfiguration and broader gateway matrix remain OPEN. |
 | Production suitability and operational design | OPEN | Deployment platform, HA/failover, service discovery, limits, health checks, logging, ownership and threat review. |
 
-**Current status: NOT RUN.** A configuration template is not test evidence. No HAProxy runtime or integration workflow has been executed by this documentation change. Independent cryptographic/protocol review remains mandatory; this candidate gate does not authorize production deployment or PR merge.
+**Current status: LAB INTEGRATION PASS; PRODUCTION SUITABILITY OPEN.** The successful workflow run `48642964028` executed HAProxy TCP pass-through using a resolved immutable image digest and passed the positive hybrid handshake plus the three dedicated negative cases. This proves only the isolated lab topology and tested cases. Actual production gateway compatibility, HA/failover, service discovery, operational ownership, broader TLS-termination misconfiguration coverage, and independent cryptographic/protocol review remain OPEN. This does not authorize production deployment or PR merge.
+
+
+## Current-head HAProxy evidence (2026-12-11)
+
+Workflow run [48642964028](https://github.com/Subh10/Subh10-aegis-pq/actions/runs/48642964028) completed successfully on commit `81ac255118508a7982cc8e1850baba7ede39630e`. The job's individual steps passed for:
+- Starting HAProxy TCP pass-through using the resolved immutable image digest.
+- Rustls hybrid TLS integration through HAProxy.
+- Rejecting a classical-only peer without hybrid fallback.
+- Rejecting a wrong destination SAN.
+- Failing closed when the HAProxy backend is unavailable.
+- Capturing HAProxy logs and running the remaining isolated test suite.
+
+The result supersedes the earlier historical evidence snapshot for the gateway-specific test cases. It remains experimental evidence and does not establish production topology compatibility or independent cryptographic review.
