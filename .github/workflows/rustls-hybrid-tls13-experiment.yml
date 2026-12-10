@@ -43,7 +43,55 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: experiments/rustls-hybrid-tls13
-      - name: Run isolated integration tests
+      - name: Start HAProxy TCP pass-through using resolved immutable image digest
+        run: |
+          docker pull haproxy:3.2-alpine
+          IMAGE_REF="$(docker image inspect haproxy:3.2-alpine --format '{{index .RepoDigests 0}}')"
+          test -n "$IMAGE_REF"
+          echo "HAProxy image: $IMAGE_REF"
+          docker image inspect "$IMAGE_REF" --format 'Image ID: {{.Id}}'
+          cat > "$RUNNER_TEMP/aegis-haproxy.cfg" <<'HAPROXY'
+          global
+              log stdout format raw local0
+          defaults
+              log global
+              mode tcp
+              option tcplog
+              timeout connect 5s
+              timeout client 60s
+              timeout server 60s
+          frontend aegis_tls_passthrough
+              bind 127.0.0.1:19443
+              mode tcp
+              default_backend aegis_tls_destination
+          backend aegis_tls_destination
+              mode tcp
+              server destination 127.0.0.1:18443
+          HAPROXY
+          docker run --detach --name aegis-haproxy --network host \
+            --volume "$RUNNER_TEMP/aegis-haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" \
+            "$IMAGE_REF" -f /usr/local/etc/haproxy/haproxy.cfg
+          for attempt in $(seq 1 20); do
+            if docker exec aegis-haproxy haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg; then
+              break
+            fi
+            sleep 1
+          done
+          docker logs aegis-haproxy
+      - name: Run isolated integration tests through HAProxy
+        working-directory: experiments/rustls-hybrid-tls13
+        env:
+          OPENSSL_BIN: ${{ runner.temp }}/openssl-install/bin/openssl
+          AEGIS_HAPROXY_BACKEND_ADDR: 127.0.0.1:18443
+          AEGIS_HAPROXY_FRONTEND_ADDR: 127.0.0.1:19443
+        run: cargo test --verbose tls13_hybrid_handshake_succeeds_through_opaque_tcp_proxy -- --exact tests::tls13_hybrid_handshake_succeeds_through_opaque_tcp_proxy --nocapture
+      - name: Capture HAProxy logs
+        if: always()
+        run: |
+          docker logs aegis-haproxy || true
+          docker rm --force aegis-haproxy || true
+      - name: Run remaining isolated integration tests
+
         working-directory: experiments/rustls-hybrid-tls13
         env:
           OPENSSL_BIN: ${{ runner.temp }}/openssl-install/bin/openssl
