@@ -70,7 +70,7 @@ fn tls13_hybrid_handshake_authenticates_both_peers_with_mtls() {
         .with_client_auth_cert(vec![client_certificate], client_private_key)
         .expect("configure client certificate");
 
-    let client_verifier = WebPkiClientVerifier::builder(Arc::new(client_roots))
+    let client_verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(client_roots), provider.clone())
         .build()
         .expect("build client certificate verifier");
     let server_config = ServerConfig::builder_with_provider(provider)
@@ -179,7 +179,7 @@ fn assert_client_authentication_rejected(present_client_certificate: bool, trust
         client_builder.with_no_client_auth()
     };
 
-    let client_verifier = WebPkiClientVerifier::builder(Arc::new(client_roots))
+    let client_verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(client_roots), provider.clone())
         .build()
         .expect("build mandatory client certificate verifier");
     let server_config = ServerConfig::builder_with_provider(provider)
@@ -319,7 +319,7 @@ fn client_identity_is_accepted(
         .with_root_certificates(server_roots)
         .with_client_auth_cert(vec![presented_certificate], presented_private_key)
         .expect("configure presented rotation-test identity");
-    let verifier = WebPkiClientVerifier::builder(Arc::new(client_roots))
+    let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(client_roots), provider.clone())
         .build()
         .expect("build rotated client verifier");
     let server_config = ServerConfig::builder_with_provider(provider)
@@ -486,7 +486,7 @@ fn tls13_hybrid_mtls_rejects_expired_client_certificate() {
         .with_client_auth_cert(vec![client_der], client_private_key)
         .expect("configure expired client certificate");
 
-    let verifier = WebPkiClientVerifier::builder(Arc::new(client_roots))
+    let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(client_roots), provider.clone())
         .build()
         .expect("build client verifier");
     let server_config = ServerConfig::builder_with_provider(provider)
