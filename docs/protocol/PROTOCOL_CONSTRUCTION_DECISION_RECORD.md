@@ -1,7 +1,7 @@
 # AEGIS-PQ Protocol Construction Decision Record
 
-**Status:** Draft — architecture decision pending  
-**Scope:** API-first end-to-end payload protection across TLS-terminating intermediaries  
+**Status:** Draft — reference architecture selected; production profile and deployment gates remain open  
+**Scope:** API-first end-to-end protection using opaque TLS pass-through as the selected reference topology; TLS-terminating deployments require a separate architecture decision  
 **Related:** `docs/protocol/HPKE_CONSTRUCTION_ASSESSMENT.md`, protocol requirements and threat-model documents  
 **Decision owner:** AEGIS-PQ maintainers  
 **Security status:** Not independently reviewed; not approved for production
@@ -10,7 +10,7 @@
 
 AEGIS-PQ currently provides ML-KEM-768, HKDF-SHA-256 derivation, and AES-256-GCM-SIV as separate opt-in primitives. These primitives are not, by themselves, a secure end-to-end protocol. In particular, an ML-KEM public key does not authenticate its owner, and a KEM shared secret does not define peer identity, transcript binding, key confirmation, replay handling, or response authentication.
 
-The target deployment requirement has been confirmed: protected API payloads must remain confidential after passing through TLS-terminating gateways, reverse proxies, load balancers, or service meshes, so that only the destination application service can decrypt them. TLS 1.3 remains the mandatory transport baseline. Intermediaries may route using explicitly permitted metadata but must not receive protected payload plaintext.
+The owner-selected reference topology is opaque end-to-end TLS pass-through: the client and destination application service are the TLS endpoints, and intermediaries route the encrypted connection without terminating that session or receiving its application plaintext. TLS 1.3 remains mandatory. A deployment that terminates TLS at an L7 gateway is a distinct trust model; ordinary backend re-encryption does not preserve client-to-destination confidentiality. If the actual deployment requires L7 termination, pause this reference profile and perform a separate standards-based architecture assessment rather than assuming this TLS design satisfies that requirement.
 
 ## 2. Constraints that are already decided
 
