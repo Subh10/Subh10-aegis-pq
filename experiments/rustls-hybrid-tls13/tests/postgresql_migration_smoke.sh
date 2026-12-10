@@ -52,13 +52,13 @@ SQL
 # Exercise RLS as a non-owner role; table owners/superusers bypass RLS unless FORCE is set,
 # so this explicitly switches to a least-privilege role.
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
-DO $
+DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aegis_tenant_test') THEN
         CREATE ROLE aegis_tenant_test NOLOGIN;
     END IF;
 END;
-$;
+$$;
 GRANT USAGE ON SCHEMA aegis_authority TO aegis_tenant_test;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA aegis_authority TO aegis_tenant_test;
 SQL
@@ -147,7 +147,7 @@ INSERT INTO aegis_authority.tool_execution_lease_events (
 );
 
 -- A stale fencing token must not update the current lease.
-DO $
+DO $$
 DECLARE changed integer;
 BEGIN
  UPDATE aegis_authority.tool_execution_intents
@@ -158,10 +158,10 @@ BEGIN
  GET DIAGNOSTICS changed = ROW_COUNT;
  IF changed <> 0 THEN RAISE EXCEPTION 'stale fencing token unexpectedly updated execution'; END IF;
 END;
-$;
+$$;
 
 -- The idempotency uniqueness scope must reject a duplicate key even with a new execution ID.
-DO $
+DO $$
 BEGIN
  BEGIN
   INSERT INTO aegis_authority.tool_execution_intents (
@@ -178,10 +178,10 @@ BEGIN
   NULL;
  END;
 END;
-$;
+$$;
 
 -- Lease event history must remain append-only.
-DO $
+DO $$
 BEGIN
  BEGIN
   UPDATE aegis_authority.tool_execution_lease_events
@@ -192,7 +192,7 @@ BEGIN
   IF SQLERRM <> 'execution lease events are append-only' THEN RAISE; END IF;
  END;
 END;
-$;
+$$;
 SQL
 
 echo "PostgreSQL migration and durable execution schema smoke checks passed."
