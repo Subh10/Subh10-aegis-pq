@@ -91,6 +91,11 @@ jobs:
           AEGIS_HAPROXY_BACKEND_ADDR: 127.0.0.1:18443
           AEGIS_HAPROXY_FRONTEND_ADDR: 127.0.0.1:19443
         run: cargo test --test gateway_negative -- --nocapture
+      - name: Verify unavailable HAProxy backend fails closed
+        working-directory: experiments/rustls-hybrid-tls13
+        env:
+          AEGIS_HAPROXY_FRONTEND_ADDR: 127.0.0.1:19443
+        run: cargo test --test gateway_unavailable_backend -- --nocapture
       - name: Capture HAProxy logs
         if: always()
         run: |
