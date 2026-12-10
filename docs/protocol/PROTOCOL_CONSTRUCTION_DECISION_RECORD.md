@@ -130,3 +130,25 @@ If an L7 intermediary must decrypt or modify the request, this TLS construction 
 - Obtain independent cryptographic/protocol review before production implementation or security claims.
 
 This decision updates the earlier open question in Sections 4 and 7: forward secrecy is no longer undecided. The exact production profile and deployment feasibility remain subject to the acceptance gates above.
+
+
+## 10. Rust TLS stack feasibility finding (2026-12-10)
+
+**Feasibility status: a credible Rust implementation candidate exists; AEGIS-PQ integration is not yet demonstrated.**
+
+The current AEGIS-PQ workspace does not depend on Rustls or another TLS implementation. Rustls 0.23.48 (released 2026-12-03) exposes `X25519MLKEM768` through the `aws-lc-rs` provider, and its release notes state that this provider prefers the hybrid group by default regardless of the `prefer-post-quantum` feature. The `ring` provider does not supply this hybrid group. Custom crypto-provider configuration can alter the supported groups and their preference order, so defaults must not be treated as an enforceable security policy.
+
+RFC 10024 assigns the group code point `0x11EC`. Rustls source documentation still links to the earlier hybrid TLS draft; therefore the library capability is a promising starting point, not proof of exact RFC 10024 wire conformance. A pinned interoperability test against a second implementation is required.
+
+### Chosen next engineering gate (no production code authorized)
+
+1. Build an isolated client/server integration harness using a pinned Rustls 0.23.48+ `aws-lc-rs` provider and a committed Cargo.lock.
+2. Explicitly configure the required hybrid group and fail closed if the negotiated group is not `X25519MLKEM768`; record the negotiated group programmatically.
+3. Verify final RFC 10024 code point/encoding (`0x11EC`) using packet or handshake evidence and a second independent implementation.
+4. Test server certificate validation, optional mutual TLS, handshake failures, unsupported groups and downgrade attempts.
+5. Evaluate session resumption and ticket-key lifecycle; disable TLS 1.3 0-RTT for sensitive/non-idempotent requests unless separately protected against replay.
+6. Test the actual gateway path to prove that the TLS session remains opaque and terminates at the destination service.
+
+No AEGIS-PQ integration harness has yet been added or executed. The Rustls documentation establishes a library capability, not project support, interoperability, forward-secrecy validation, or production readiness. Do not add Rustls to the core workspace until the consuming deployment's TLS ownership and gateway topology are known.
+
+References: [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html); [Rustls 0.23.48 release notes](https://github.com/rustls/rustls/releases); [Rustls aws-lc-rs key-exchange API](https://docs.rs/rustls/0.23.48/rustls/crypto/aws_lc_rs/kx_group/index.html); [Rustls CryptoProvider API](https://docs.rs/rustls/0.23.48/rustls/crypto/struct.CryptoProvider.html).
