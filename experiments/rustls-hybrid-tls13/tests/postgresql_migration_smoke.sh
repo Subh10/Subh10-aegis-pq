@@ -52,13 +52,7 @@ SQL
 # Exercise RLS as a non-owner role; table owners/superusers bypass RLS unless FORCE is set,
 # so this explicitly switches to a least-privilege role.
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aegis_tenant_test') THEN
-        CREATE ROLE aegis_tenant_test NOLOGIN;
-    END IF;
-END;
-$$;
+CREATE ROLE aegis_tenant_test NOLOGIN;
 GRANT USAGE ON SCHEMA aegis_authority TO aegis_tenant_test;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA aegis_authority TO aegis_tenant_test;
 SQL
