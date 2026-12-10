@@ -232,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn tls13_hybrid_handshake_succeeds_through_opaque_tcp_proxy() {
+    fn tls13_hybrid_handshake_succeeds_through_configured_passthrough_gateway() {
         let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
             .expect("generate test certificate");
         let certificate: CertificateDer<'static> = certified.cert.der().clone();
