@@ -175,10 +175,16 @@ The harness also includes a negative mTLS case for an expired client certificate
 
 The mTLS harness now exercises a trust-store replacement scenario using independent ephemeral client identities: after the verifier is configured to trust only the replacement identity, the replacement identity must complete mTLS and the retired identity must be rejected. This models replacement of the configured trust set, not a production CA hierarchy or live trust-store reload. It does not establish overlap-window policy, certificate revocation (CRL/OCSP), automated issuance/renewal, emergency disablement, distributed verifier propagation, or identity-to-principal mapping. Those remain deployment-specific design and review gates.
 
-
 The harness also tests a configured overlap snapshot in which both the old and replacement client trust anchors are accepted. Combined with the replacement-only test, this checks the intended sequence at the verifier-configuration level: old and new accepted during overlap, then only new accepted after removal of the old anchor. It does not test live verifier reload, propagation timing across replicas, automated rotation, or a production overlap duration.
-
 
 ### Emergency trust-set removal test
 
 The harness adds a negative mTLS test in which a compromised client identity is removed from the configured trust-anchor set while a separate surviving identity remains trusted. The compromised identity must fail authentication. This models a verifier configuration update only; it is not a CRL/OCSP revocation test, does not measure live reload or propagation latency, and does not define emergency response procedures or production revocation semantics.
+
+### Expired server certificate test
+
+The harness now includes a negative TLS 1.3 case where the client explicitly trusts the server certificate's issuer, but the server leaf certificate is outside its validity period. The client must reject the handshake, and the server-side handshake must not complete. The test is named `tls13_hybrid_client_rejects_trusted_expired_server_certificate`.
+
+GitHub Actions verified this test on commit `b5e1e093f93e2077b771edf7d4a8c1aa6a8f4080`: the dedicated test reported `1 passed; 0 failed`. On that same commit, the Rustls workflow completed successfully; the app-security suite reported 14 passed, the downgrade suite 2 passed, the mTLS suite 8 passed, and the session-resumption test passed.
+
+This is a harness-level WebPKI validity-time check only. It does not define production certificate lifetime, trusted-clock requirements, revocation, automated renewal, trust-store reload, or distributed emergency response behavior.
