@@ -295,7 +295,7 @@ fn tls13_hybrid_client_rejects_trusted_server_certificate_with_wrong_san() {
 fn client_identity_is_accepted(
     presented_certificate: CertificateDer<'static>,
     presented_private_key: PrivateKeyDer<'static>,
-    trusted_certificate: CertificateDer<'static>,
+    trusted_certificates: Vec<CertificateDer<'static>>,
 ) -> bool {
     let server_identity =
         rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
@@ -308,7 +308,9 @@ fn client_identity_is_accepted(
     let mut server_roots = RootCertStore::empty();
     server_roots.add(server_certificate.clone()).expect("trust server certificate");
     let mut client_roots = RootCertStore::empty();
-    client_roots.add(trusted_certificate).expect("add current client trust anchor");
+    for trusted_certificate in trusted_certificates {
+        client_roots.add(trusted_certificate).expect("add configured client trust anchor");
+    }
 
     let provider = hybrid_provider();
     let client_config = ClientConfig::builder_with_provider(provider.clone())
@@ -374,15 +376,48 @@ fn tls13_hybrid_mtls_trust_rotation_accepts_new_and_rejects_retired_identity() {
     assert!(client_identity_is_accepted(
         new_certificate.clone(),
         new_private_key,
-        new_certificate.clone(),
+        vec![new_certificate.clone()],
     ));
     assert!(!client_identity_is_accepted(
         old_certificate.clone(),
         PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
             old_identity.key_pair.serialize_der(),
         )),
-        new_certificate,
+        vec![new_certificate],
     ));
+}
+
+/// During a planned overlap window, both trust anchors are accepted. Once the
+/// old anchor is removed, the retired identity is rejected (covered by the
+/// replacement test above). This is a configuration snapshot test, not a
+/// live-reload or distributed propagation test.
+#[test]
+fn tls13_hybrid_mtls_trust_rotation_accepts_both_identities_during_overlap() {
+    let old_identity = rcgen::generate_simple_self_signed(vec!["aegis-client-old".to_owned()])
+        .expect("generate old overlap identity");
+    let old_certificate: CertificateDer<'static> = old_identity.cert.der().clone();
+    let old_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        old_identity.key_pair.serialize_der(),
+    ));
+
+    let new_identity = rcgen::generate_simple_self_signed(vec!["aegis-client-new".to_owned()])
+        .expect("generate new overlap identity");
+    let new_certificate: CertificateDer<'static> = new_identity.cert.der().clone();
+    let new_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        new_identity.key_pair.serialize_der(),
+    ));
+    let overlap_trust = vec![old_certificate.clone(), new_certificate.clone()];
+
+    assert!(client_identity_is_accepted(
+        old_certificate,
+        old_private_key,
+        overlap_trust.clone(),
+    ), "old identity should remain accepted during the overlap window");
+    assert!(client_identity_is_accepted(
+        new_certificate,
+        new_private_key,
+        overlap_trust,
+    ), "replacement identity should be accepted during the overlap window");
 }
 
 /// An expired client certificate must fail WebPKI validation even when its
