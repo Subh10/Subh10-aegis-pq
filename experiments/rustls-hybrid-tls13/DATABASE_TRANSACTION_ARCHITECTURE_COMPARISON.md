@@ -1,12 +1,12 @@
 # Database and transaction architecture comparison for durable idempotency
 
-**Status:** Maintainer recommendation for owner/deployment mapping. This is an architecture comparison, not a database selection, migration, implementation, benchmark, or production approval.
+**Status:** Owner-approved dual-database support direction (2026-12-11). This is an architecture decision for the reference design, not a deployment selection, migration, implementation, benchmark, or production approval.
 
 **Related:** DURABLE_IDEMPOTENCY_REFERENCE_PROFILE.md; APP_LAYER_SECURITY_DESIGN.md Sections 9–11.
 
 ## 1. Recommendation
 
-Use **PostgreSQL as the preferred reference implementation candidate** for the first durable idempotency prototype, provided the target deployment can operate it reliably. Keep the design portable enough for MySQL/InnoDB if an existing supported production estate makes that the lower-risk operational choice.
+Support **both PostgreSQL and MySQL/InnoDB** as first-class database targets. Use PostgreSQL as the initial reference implementation and conformance baseline; provide a MySQL/InnoDB implementation with equivalent transaction, uniqueness, locking, fencing, durability, and recovery guarantees. The project must test both engines rather than assume SQL or isolation behavior is interchangeable. The eventual deployment may operate either or both, according to its environment.
 
 Do not use SQLite as the authoritative multi-worker production store for consequential operations unless the deployment is deliberately constrained to a single-host/single-writer architecture and its locking, backup, and recovery limits are explicitly accepted. SQLite remains useful for unit tests and local development, not as evidence of distributed concurrency safety.
 
@@ -29,8 +29,8 @@ The authoritative store must provide:
 
 | Candidate | Strengths for this workload | Risks / conditions | Disposition |
 |---|---|---|---|
-| PostgreSQL | Mature ACID transactions, unique constraints, row locking, conditional updates, SKIP LOCKED worker-claim patterns, transactional outbox in ordinary tables, strong constraint/index features | Must choose isolation and retry behavior carefully; failover/replication durability depends on deployment configuration; operational ownership still required | **Preferred prototype candidate**, conditional on deployment fit |
-| MySQL with InnoDB | Mature transactions, unique constraints, row-level locking, conditional updates, broad managed-service availability; viable transactional outbox | Must verify exact isolation/locking behavior, engine/table configuration, replication/failover acknowledgement and duplicate-key handling; avoid assumptions based on non-InnoDB tables | **Strong alternative**, especially if already operated by the target environment |
+| PostgreSQL | Mature ACID transactions, unique constraints, row locking, conditional updates, SKIP LOCKED worker-claim patterns, transactional outbox in ordinary tables, strong constraint/index features | Must choose isolation and retry behavior carefully; failover/replication durability depends on deployment configuration; operational ownership still required | **First reference implementation and conformance baseline** |
+| MySQL with InnoDB | Mature transactions, unique constraints, row-level locking, conditional updates, broad managed-service availability; viable transactional outbox | Must verify exact isolation/locking behavior, engine/table configuration, replication/failover acknowledgement and duplicate-key handling; avoid assumptions based on non-InnoDB tables | **First-class supported target**, with independent conformance tests |
 | SQLite | Simple embedded setup, transactional semantics useful for local tests and single-process development | Single-writer characteristics and file/host coupling make it a poor default for independent multi-host workers and high-availability failover; WAL does not turn it into a distributed database | **Local/test use only by default**; production exception requires explicit single-host constraints and review |
 
 This comparison is qualitative. It is not a benchmark or claim that one database is inherently secure. The selected version, configuration, storage, replication mode, and operational practices determine the actual guarantees.
@@ -123,6 +123,6 @@ Use separate processes and independent database connections. In-memory locks, mo
 
 ## 9. Exit status
 
-**Recommendation:** PostgreSQL is the first prototype candidate; MySQL/InnoDB is an acceptable alternative when it matches the actual operated environment; SQLite is for local/test use by default.
+**Owner-approved direction (2026-12-11):** AEGIS-PQ should support both PostgreSQL and MySQL/InnoDB. PostgreSQL is the first reference implementation and conformance baseline; MySQL/InnoDB is a first-class supported target, not a fallback with weaker guarantees. SQLite remains local/test use by default.
 
-**Status: DATABASE NOT SELECTED.** Selection requires owner confirmation against the actual deployment and operational constraints. Implementation acceptance requires engine/version-specific schema, multi-connection/multi-process failure tests, failover/recovery evidence, provider reconciliation tests, and independent application-security review.
+**Deployment status: NO PRODUCTION DATABASE OR VERSION SELECTED.** Supporting both does not mean both must be deployed in every installation. Each engine/version/configuration must independently pass the same behavioral and failure conformance suite. Before production use, record the actual deployment choice(s), operational owner, durability/failover settings, and engine versions. Implementation acceptance requires engine-specific schema and transaction logic, multi-connection/multi-process failure tests on both engines, failover/recovery evidence, provider reconciliation tests, and independent application-security review.
