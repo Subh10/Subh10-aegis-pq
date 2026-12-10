@@ -78,8 +78,8 @@ This owner decision does not close service identity/certificate lifecycle, detac
 | Reference architecture owner decision | PASS | Owner agreed to opaque TLS pass-through as the reference architecture. |
 | Candidate gateway selected for first lab experiment | PASS | HAProxy TCP mode proposed as the first candidate; this is not production vendor selection. |
 | Minimal TCP-only configuration documented | PASS | Configuration template has no frontend TLS certificate/key, no `ssl` termination, no HTTP mode, and no backend TLS re-encryption. |
-| Exact HAProxy version/image digest pinned | OPEN | Record immutable version and digest. |
-| Rustls client → HAProxy → destination TLS server integration | OPEN | Run the actual harness through HAProxy and retain logs. |
+| Exact HAProxy version/image digest pinned | PARTIAL — CI resolves digest | Workflow pulls the haproxy:3.2-alpine version line, records its immutable repository digest, and runs the container by digest. Preserve the run log; a source-pinned digest is not yet committed. |
+| Rustls client → HAProxy → destination TLS server integration | PENDING CI | A dedicated test mode now routes the Rustls client only through HAProxy to the Rustls destination and asserts the negotiated group at both endpoints. Mark PASS only after the new workflow run succeeds. |
 | TLS 1.3 and X25519MLKEM768 asserted at both endpoints | OPEN | Programmatic negotiated-group evidence; fail closed on mismatch. |
 | Destination certificate and service-name validation | OPEN | Positive and negative identity tests through the gateway. |
 | Byte-stream/handshake pass-through evidence | OPEN | Captures on both sides plus endpoint logs; explain any transport-level segmentation differences. |
