@@ -345,7 +345,11 @@ fn client_identity_is_accepted(
     let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
     let mut connection =
         ClientConnection::new(Arc::new(client_config), server_name).expect("create rotation-test TLS client");
-    let _ = connection.complete_io(&mut stream);
+    while connection.is_handshaking() {
+        if connection.complete_io(&mut stream).is_err() {
+            break;
+        }
+    }
     drop(stream);
     server.join().expect("join rotation-test server")
 }
