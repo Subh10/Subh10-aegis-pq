@@ -152,3 +152,12 @@ RFC 10024 assigns the group code point `0x11EC`. Rustls source documentation sti
 No AEGIS-PQ integration harness has yet been added or executed. The Rustls documentation establishes a library capability, not project support, interoperability, forward-secrecy validation, or production readiness. Do not add Rustls to the core workspace until the consuming deployment's TLS ownership and gateway topology are known.
 
 References: [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html); [Rustls 0.23.48 release notes](https://github.com/rustls/rustls/releases); [Rustls aws-lc-rs key-exchange API](https://docs.rs/rustls/0.23.48/rustls/crypto/aws_lc_rs/kx_group/index.html); [Rustls CryptoProvider API](https://docs.rs/rustls/0.23.48/rustls/crypto/struct.CryptoProvider.html).
+
+
+## 11. Deployment-topology decision and reference test profile (2026-12-10)
+
+**Decision:** Use opaque gateway pass-through as the preferred AEGIS-PQ reference deployment and first TLS integration-test topology. The gateway routes the TLS connection without terminating it; the destination service is the TLS endpoint and holds the endpoint private key. The intended security property is that the intermediary cannot read or modify the protected application plaintext.
+
+**Important scope boundary:** The actual target deployment topology has not yet been confirmed by the project owner. This is an engineering default for the lab/reference architecture, not a claim that every deployment can use pass-through or that a real gateway has been tested. Document TLS-terminating L7 gateways as a separate compatibility case. If termination is required, the gateway becomes a plaintext trust boundary; do not describe gateway-to-backend re-encryption as end-to-end confidentiality. Reassess the architecture and obtain independent review before selecting a different construction.
+
+**Next test sequence:** (1) create an isolated pinned Rustls client/server harness using the `aws-lc-rs` provider; (2) explicitly require and programmatically assert X25519MLKEM768; (3) verify RFC 10024 wire interoperability against a second implementation; (4) place a non-terminating TCP/L4 forwarding hop between the endpoints and demonstrate that the TLS session remains end-to-end; (5) separately document that an L7 TLS-terminating proxy is outside this pass-through security profile. This lab test will not establish compatibility with the owner's still-unconfirmed production topology.
