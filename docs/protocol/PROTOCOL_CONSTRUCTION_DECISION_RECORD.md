@@ -470,4 +470,18 @@ Before production implementation, create profile fixtures and negative tests for
 4. If detached signatures are required, confirm the intended consumer ecosystem before selecting COSE_Sign1 versus JWS and a signature algorithm.
 5. Set operational bounds for certificate/signing-key rotation, revocation/disablement propagation, clock skew, response expiry, and historical verification.
 
+
+### 20.6 Recommended owner defaults for the next decision review (proposals, not decisions)
+
+To make the remaining owner choices concrete, the following defaults are recommended for review. They are **not recorded as owner-approved decisions**:
+
+- **Workload-to-workload authentication:** require mTLS by default for internal service-to-service callers where certificate lifecycle can be operated reliably. For public or third-party client classes, retain a separately specified client authentication mechanism (for example, OAuth/OIDC) and map it server-side to an application principal; do not impose mTLS universally where client certificate management is not feasible.
+- **Service certificate lifecycle:** use short-lived workload certificates, automated renewal with a bounded overlap window, explicit trust-anchor governance, and a tested emergency disablement/revocation procedure. Select concrete lifetime and propagation SLOs only after the deployment and PKI provider are known.
+- **Response signatures:** do not add detached signatures to ordinary synchronous responses that are consumed only over the original authenticated TLS connection. Require a detached-signature profile only for a documented use case involving persistence, forwarding, queues, or verification outside that connection.
+- **Detached format:** if that use case exists, prototype COSE_Sign1 first and compare it with JWS using actual consumer libraries and cross-implementation fixtures. This is a format evaluation order, not a format selection.
+- **Algorithm:** keep the signature algorithm unselected until the standards status, implementation ecosystem, PQ migration requirement, and independent review are evaluated. Do not create a custom hybrid signature.
+- **Operations:** define measurable certificate renewal, revocation/disablement propagation, clock-skew, expiry, and historical-verification limits with the service owner; do not invent numeric SLOs before the target environment is known.
+
+**Next gate:** confirm the client classes and whether any response leaves the original TLS connection. Those two facts determine whether mTLS is required for each caller class and whether detached response signing is needed at all. Provider selection and numeric lifecycle bounds follow once the deployment environment is identified.
+
 **Status:** Service-key distribution requirements are specified, but provider and trust roots are not selected. Same-channel response authentication is the recommended baseline. COSE_Sign1 is a candidate only for detached responses; signature algorithm and authenticated key publication remain open. No production service-key directory, signer, verifier, or protocol implementation is authorized. Independent cryptographic/protocol review remains a hard gate.
