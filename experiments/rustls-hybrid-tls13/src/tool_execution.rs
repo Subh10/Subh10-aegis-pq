@@ -128,3 +128,112 @@ impl AuthorizedToolExecutor {
         dispatch().await.map_err(ToolExecutionError::Dispatch)
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::postgres_agent_repository::{
+        NewAgent, NewToolGrant, TenantAdministrator,
+    };
+    use chrono::{Duration, Utc};
+    use sqlx::postgres::PgPoolOptions;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    #[tokio::test]
+    async fn execution_gate_dispatches_only_after_persisted_authorization() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping execution-gate integration test: DATABASE_URL is unset");
+            return;
+        };
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&database_url)
+            .await
+            .expect("connect disposable PostgreSQL");
+        let suffix = uuid::Uuid::new_v4().to_string();
+        let tenant = format!("exec-tenant-{suffix}");
+        let agent_id = format!("exec-agent-{suffix}");
+        let binding_id = format!("exec-binding-{suffix}");
+        let grant_id = format!("exec-grant-{suffix}");
+        let admin = TenantAdministrator::from_verified_context(
+            tenant.clone(), "human:admin".to_owned()
+        ).expect("test admin context");
+        let repository = PostgresAgentRepository::new(pool.clone());
+        let now = Utc::now();
+
+        repository.register_agent(&admin, &NewAgent {
+            agent_id: agent_id.clone(),
+            display_name: "Execution boundary test".to_owned(),
+            purpose: "Verify dispatch is behind persisted authorization".to_owned(),
+            agent_type: "security_operations".to_owned(),
+            environment: "test".to_owned(),
+            owner_subject_id: "human:owner".to_owned(),
+            model_policy_id: "model-policy:test".to_owned(),
+            binding_id,
+            binding_principal_type: "human".to_owned(),
+            binding_subject_id: "human:operator".to_owned(),
+            binding_not_before: now - Duration::minutes(1),
+            binding_expires_at: now + Duration::hours(1),
+        }).await.expect("register test agent and binding");
+
+        sqlx::query(
+            "UPDATE aegis_authority.agents SET status = 'active' WHERE tenant_id = $1 AND agent_id = $2"
+        ).bind(&tenant).bind(&agent_id).execute(&pool).await.expect("activate test fixture");
+
+        repository.add_tool_grant(&admin, &agent_id, &NewToolGrant {
+            grant_id,
+            grant_version: 1,
+            tool_id: "inventory.read".to_owned(),
+            operation_id: "list".to_owned(),
+            schema_version: 1,
+            side_effect_class: "read".to_owned(),
+            resource_ids: vec!["app:crm".to_owned()],
+            not_before: now - Duration::minutes(1),
+            expires_at: now + Duration::hours(1),
+        }).await.expect("create test grant");
+
+        let executor = AuthorizedToolExecutor::new(repository);
+        let actor = VerifiedInvocationActor::from_verified_authentication(
+            tenant.clone(),
+            "human:operator".to_owned(),
+            "human".to_owned(),
+            "test".to_owned(),
+        ).expect("verified test actor");
+        let invocation = ToolInvocation {
+            agent_id,
+            tool_id: "inventory.read".to_owned(),
+            operation_id: "list".to_owned(),
+            schema_version: 1,
+            side_effect_class: "read".to_owned(),
+            resource_id: "app:crm".to_owned(),
+        };
+        let dispatched = Arc::new(AtomicBool::new(false));
+        let dispatched_on_success = Arc::clone(&dispatched);
+        let result = executor.execute(&actor, &invocation, move || async move {
+            dispatched_on_success.store(true, Ordering::SeqCst);
+            Ok::<_, &'static str>("dispatch accepted")
+        }).await.expect("authorized invocation dispatches");
+        assert_eq!(result, "dispatch accepted");
+        assert!(dispatched.load(Ordering::SeqCst));
+
+        let wrong_tenant_actor = VerifiedInvocationActor::from_verified_authentication(
+            format!("other-{suffix}"),
+            "human:operator".to_owned(),
+            "human".to_owned(),
+            "test".to_owned(),
+        ).expect("well-formed but non-matching actor");
+        let denied_dispatch = Arc::new(AtomicBool::new(false));
+        let denied_dispatch_probe = Arc::clone(&denied_dispatch);
+        let denied = executor.execute(&wrong_tenant_actor, &invocation, move || async move {
+            denied_dispatch_probe.store(true, Ordering::SeqCst);
+            Ok::<_, &'static str>("must not run")
+        }).await;
+        assert!(matches!(denied, Err(ToolExecutionError::Denied)));
+        assert!(!denied_dispatch.load(Ordering::SeqCst), "dispatcher must not run after authorization denial");
+        pool.close().await;
+    }
+}
