@@ -40,6 +40,12 @@ This is intentionally a single-destination TCP forwarding profile. It contains n
 
 The TCP health check above only checks backend TCP reachability; it does not prove TLS correctness, hybrid key negotiation, or application health.
 
+## Automated integration path
+
+The dedicated workflow .github/workflows/rustls-hybrid-tls13-experiment.yml now starts the official haproxy:3.2-alpine image, resolves and records its immutable repository digest, and runs the Rustls handshake test through a host-network TCP-only frontend. The test binds the Rustls destination at 127.0.0.1:18443 and connects the client only to HAProxy at 127.0.0.1:19443. The client validates the destination certificate for localhost, and both Rustls endpoints assert X25519MLKEM768.
+
+The digest is resolved at workflow execution time from the pulled version tag and used for the actual container run; retain the workflow log's digest for exact reproduction. This is a pinned-by-digest execution, not a preselected immutable digest committed to source control. A successful workflow run is still required before marking the integration gate passed.
+
 ## Required lab acceptance tests
 
 1. Start the pinned Rustls client and destination server from the existing harness, with the destination listening on the configured backend port.
