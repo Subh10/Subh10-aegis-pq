@@ -143,6 +143,29 @@ mod tests {
         panic!("TLS extension {wanted:#06x} not found");
     }
 
+
+    fn server_extension_value<'a>(body: &'a [u8], wanted: u16) -> &'a [u8] {
+        let mut pos = 2 + 32;
+        let session_id_len = body[pos] as usize;
+        pos += 1 + session_id_len;
+        pos += 2; // selected cipher suite
+        pos += 1; // legacy compression method
+        let extensions_len = u16::from_be_bytes([body[pos], body[pos + 1]]) as usize;
+        pos += 2;
+        let end = pos + extensions_len;
+        while pos + 4 <= end {
+            let kind = u16::from_be_bytes([body[pos], body[pos + 1]]);
+            let len = u16::from_be_bytes([body[pos + 2], body[pos + 3]]) as usize;
+            pos += 4;
+            assert!(pos + len <= end, "truncated ServerHello extension");
+            if kind == wanted {
+                return &body[pos..pos + len];
+            }
+            pos += len;
+        }
+        panic!("ServerHello extension {wanted:#06x} not found");
+    }
+
     fn parse_first_handshake(records: &[u8], expected_type: u8) -> Vec<u8> {
         let bytes = handshake_bytes(records);
         assert!(bytes.len() >= 4, "missing TLS handshake message");
@@ -176,7 +199,7 @@ mod tests {
 
     fn assert_server_key_share(records: &[u8]) {
         let hello = parse_first_handshake(records, 2);
-        let ext = extension_value(&hello, 0x0033);
+        let ext = server_extension_value(&hello, 0x0033);
         assert!(ext.len() >= 4, "truncated ServerHello key_share");
         let group = u16::from_be_bytes([ext[0], ext[1]]);
         let share_len = u16::from_be_bytes([ext[2], ext[3]]) as usize;
