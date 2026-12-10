@@ -112,4 +112,10 @@ jobs:
         working-directory: experiments/rustls-hybrid-tls13
         env:
           OPENSSL_BIN: ${{ runner.temp }}/openssl-install/bin/openssl
-        run: cargo test --verbose
+        # Gateway-specific tests run above with their required HAProxy env. Skip them here
+        # because this final broad suite intentionally runs without a live gateway.
+        run: >-
+          cargo test --verbose --
+          --skip classical_only_peer_is_rejected_without_hybrid_fallback_through_haproxy
+          --skip rejects_wrong_destination_name_through_haproxy_passthrough
+          --skip unavailable_backend_fails_closed_through_haproxy
