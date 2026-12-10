@@ -63,7 +63,13 @@ fn rejects_wrong_destination_name_through_haproxy_passthrough() {
         .expect("valid test server name");
     let mut client = ClientConnection::new(Arc::new(client_config), wrong_name)
         .expect("create TLS client connection");
-    let result = client.complete_io(&mut stream);
-    assert!(result.is_err(), "client unexpectedly accepted a trusted certificate with the wrong SAN");
+    let mut rejected = false;
+    while client.is_handshaking() {
+        if client.complete_io(&mut stream).is_err() {
+            rejected = true;
+            break;
+        }
+    }
+    assert!(rejected, "client unexpectedly accepted a trusted certificate with the wrong SAN");
     server.join().expect("join destination server");
 }
