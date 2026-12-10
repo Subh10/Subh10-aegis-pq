@@ -68,3 +68,22 @@ Production use requires separate completion of the OPEN application-security and
 **Production deployment compatibility: OPEN.** The actual gateway/ingress path and client TLS stacks have not been identified or tested. This criterion passes only after an integration test through the real deployment path proves that TLS terminates at the destination and the intermediary cannot access protected application plaintext. A TLS-terminating L7 gateway plus backend re-encryption is not equivalent and requires a separate architecture/trust-boundary decision.
 
 This owner decision does not close service identity/certificate lifecycle, detached-response authentication, durable idempotency/provider reconciliation, or independent cryptographic/protocol review. It does not authorize production implementation, PR merge, or production security claims.
+
+## HAProxy TCP pass-through candidate gate (2026-12-11)
+
+**Candidate:** HAProxy Layer 4 `mode tcp`, single destination. Configuration/test plan: [`haproxy/README.md`](haproxy/README.md).
+
+| Criterion | Status | Required evidence |
+|---|---|---|
+| Reference architecture owner decision | PASS | Owner agreed to opaque TLS pass-through as the reference architecture. |
+| Candidate gateway selected for first lab experiment | PASS | HAProxy TCP mode proposed as the first candidate; this is not production vendor selection. |
+| Minimal TCP-only configuration documented | PASS | Configuration template has no frontend TLS certificate/key, no `ssl` termination, no HTTP mode, and no backend TLS re-encryption. |
+| Exact HAProxy version/image digest pinned | OPEN | Record immutable version and digest. |
+| Rustls client → HAProxy → destination TLS server integration | OPEN | Run the actual harness through HAProxy and retain logs. |
+| TLS 1.3 and X25519MLKEM768 asserted at both endpoints | OPEN | Programmatic negotiated-group evidence; fail closed on mismatch. |
+| Destination certificate and service-name validation | OPEN | Positive and negative identity tests through the gateway. |
+| Byte-stream/handshake pass-through evidence | OPEN | Captures on both sides plus endpoint logs; explain any transport-level segmentation differences. |
+| Negative gateway/backend tests | OPEN | Invalid destination identity, unavailable backend, unsupported required group, and termination-misconfiguration cases. |
+| Production suitability and operational design | OPEN | Deployment platform, HA/failover, service discovery, limits, health checks, logging, ownership and threat review. |
+
+**Current status: NOT RUN.** A configuration template is not test evidence. No HAProxy runtime or integration workflow has been executed by this documentation change. Independent cryptographic/protocol review remains mandatory; this candidate gate does not authorize production deployment or PR merge.
