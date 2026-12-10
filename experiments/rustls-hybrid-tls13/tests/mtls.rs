@@ -1,0 +1,127 @@
+//! Focused mutual-TLS test for the isolated RFC 10024 TLS harness.
+//!
+//! This checks that TLS 1.3 client-certificate authentication can coexist
+//! with the explicitly selected X25519MLKEM768 key exchange. Test identities
+//! are ephemeral self-signed certificates; this is not a production PKI profile.
+
+use std::{
+    net::{TcpListener, TcpStream},
+    sync::Arc,
+    thread,
+};
+
+use rustls::{
+    ClientConfig, ClientConnection, RootCertStore, ServerConfig, ServerConnection,
+    crypto::aws_lc_rs,
+    pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
+    server::WebPkiClientVerifier,
+};
+
+fn hybrid_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    let mut provider = aws_lc_rs::default_provider();
+    provider.kx_groups = vec![aws_lc_rs::kx_group::X25519MLKEM768];
+    Arc::new(provider)
+}
+
+fn finish_client(connection: &mut ClientConnection, stream: &mut TcpStream) {
+    while connection.is_handshaking() {
+        connection.complete_io(stream).expect("client TLS handshake");
+    }
+}
+
+fn finish_server(connection: &mut ServerConnection, stream: &mut TcpStream) {
+    while connection.is_handshaking() {
+        connection.complete_io(stream).expect("server TLS handshake");
+    }
+}
+
+#[test]
+fn tls13_hybrid_handshake_authenticates_both_peers_with_mtls() {
+    let server_identity =
+        rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("generate test server identity");
+    let server_certificate: CertificateDer<'static> = server_identity.cert.der().clone();
+    let server_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        server_identity.key_pair.serialize_der(),
+    ));
+
+    let client_identity =
+        rcgen::generate_simple_self_signed(vec!["aegis-client".to_owned()])
+            .expect("generate test client identity");
+    let client_certificate: CertificateDer<'static> = client_identity.cert.der().clone();
+    let client_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        client_identity.key_pair.serialize_der(),
+    ));
+
+    let mut server_roots = RootCertStore::empty();
+    server_roots
+        .add(server_certificate.clone())
+        .expect("trust test server certificate");
+    let mut client_roots = RootCertStore::empty();
+    client_roots
+        .add(client_certificate.clone())
+        .expect("trust test client certificate");
+
+    let provider = hybrid_provider();
+    let client_config = ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 client versions")
+        .with_root_certificates(server_roots)
+        .with_client_auth_cert(vec![client_certificate], client_private_key)
+        .expect("configure client certificate");
+
+    let client_verifier = WebPkiClientVerifier::builder(Arc::new(client_roots))
+        .build()
+        .expect("build client certificate verifier");
+    let server_config = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 server versions")
+        .with_client_cert_verifier(client_verifier)
+        .with_single_cert(vec![server_certificate], server_private_key)
+        .expect("configure server certificate");
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind mTLS server");
+    let address = listener.local_addr().expect("mTLS server address");
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept mTLS client");
+        let mut connection =
+            ServerConnection::new(Arc::new(server_config)).expect("create TLS server");
+        finish_server(&mut connection, &mut stream);
+        assert!(
+            connection
+                .peer_certificates()
+                .is_some_and(|chain| !chain.is_empty()),
+            "server must authenticate a client certificate"
+        );
+        format!(
+            "{:?}",
+            connection
+                .negotiated_key_exchange_group()
+                .expect("server negotiated key exchange")
+                .name()
+        )
+    });
+
+    let mut stream = TcpStream::connect(address).expect("connect mTLS client");
+    let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+    let mut connection = ClientConnection::new(Arc::new(client_config), server_name)
+        .expect("create TLS client");
+    finish_client(&mut connection, &mut stream);
+    assert!(
+        connection
+            .peer_certificates()
+            .is_some_and(|chain| !chain.is_empty()),
+        "client must authenticate the server certificate"
+    );
+    let client_group = format!(
+        "{:?}",
+        connection
+            .negotiated_key_exchange_group()
+            .expect("client negotiated key exchange")
+            .name()
+    );
+    let server_group = server.join().expect("join mTLS server");
+
+    assert_eq!(client_group, "X25519MLKEM768");
+    assert_eq!(server_group, "X25519MLKEM768");
+}
