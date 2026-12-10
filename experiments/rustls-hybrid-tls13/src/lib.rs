@@ -395,3 +395,8 @@ mod tests {
     }
 
 }
+
+
+// Test-only application-layer authorization/idempotency contract model.
+#[cfg(test)]
+mod app_security;
