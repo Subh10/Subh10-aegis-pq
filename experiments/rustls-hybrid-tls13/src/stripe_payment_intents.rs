@@ -8,7 +8,6 @@ use std::fmt;
 use serde::Deserialize;
 
 const STRIPE_API: &str = "https://api.stripe.com";
-const DEFAULT_API_VERSION: &str = "2026-11-18.endive";
 
 #[derive(Clone)]
 pub struct StripeTestSecret(String);
@@ -111,7 +110,7 @@ struct PaymentIntentResponse {
 pub struct StripeTestAdapter<T> {
     transport: T,
     secret: StripeTestSecret,
-    api_version: String,
+    api_version: Option<String>,
 }
 
 impl<T: StripeTransport> StripeTestAdapter<T> {
@@ -119,7 +118,7 @@ impl<T: StripeTransport> StripeTestAdapter<T> {
         Self {
             transport,
             secret,
-            api_version: DEFAULT_API_VERSION.to_owned(),
+            api_version: None,
         }
     }
 
@@ -135,7 +134,7 @@ impl<T: StripeTransport> StripeTestAdapter<T> {
         {
             return Err(StripeAdapterError::InvalidApiVersion);
         }
-        self.api_version = version;
+        self.api_version = Some(version);
         Ok(self)
     }
 
@@ -186,9 +185,11 @@ impl<T: StripeTransport> StripeTestAdapter<T> {
     ) -> StripeHttpRequest {
         let mut headers = vec![
             ("Authorization".to_owned(), self.secret.authorization_header()),
-            ("Stripe-Version".to_owned(), self.api_version.clone()),
             ("Accept".to_owned(), "application/json".to_owned()),
         ];
+        if let Some(version) = &self.api_version {
+            headers.push(("Stripe-Version".to_owned(), version.clone()));
+        }
         if method == "POST" {
             headers.push((
                 "Content-Type".to_owned(),
