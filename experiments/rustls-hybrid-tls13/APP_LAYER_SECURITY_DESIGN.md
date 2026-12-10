@@ -86,3 +86,65 @@ TLS 1.3 early data is replayable by design. Keep 0-RTT disabled for all state-ch
 ## 8. Acceptance gates
 
 This design is not complete until the actual topology and trust boundaries are confirmed, principal mapping and authorization policy are specified, idempotency durability/recovery is designed for each side-effect boundary, response-binding requirements are agreed, negative tests pass, and independent security review findings are resolved. This document does not claim implementation, formal verification, or production readiness.
+
+
+## 9. Durable idempotency record and recovery contract
+
+The following is a storage-level contract to review before choosing a database or implementing a handler. It is illustrative, not a migration or executable schema.
+
+### Uniqueness and record scope
+
+A durable idempotency record should have a unique constraint over:
+
+`(tenant_id, principal_id, operation_id, idempotency_key)`
+
+Store at minimum:
+- canonicalization version and cryptographic request digest;
+- target/resource identity and operation version;
+- state, created/updated/expiry timestamps;
+- lease/owner token and lease expiry for work claims;
+- terminal response status and result digest (and a protected result reference if the result must be replayed);
+- downstream provider/reference ID and reconciliation status;
+- policy version and authorization/approval evidence identifiers.
+
+Never use the idempotency key as a bearer credential. Enforce tenant/principal scope from authenticated server context, not request-body fields. Protect records and stored results as sensitive data.
+
+### State machine
+
+Use explicit transitions, with compare-and-swap or row-version checks:
+
+- `PENDING`: key and request digest reserved; no terminal outcome yet.
+- `EXECUTING`: a worker owns a bounded lease and may attempt the downstream operation.
+- `COMMITTED`: authoritative success recorded; retries return the stored outcome.
+- `FAILED_FINAL`: definitive non-retryable failure recorded; retries return the same outcome.
+- `UNKNOWN`: downstream outcome is ambiguous (timeout, lost response, process crash); do not blindly execute again.
+- `RECONCILING`: a worker is querying the downstream provider or reconciling an outbox event.
+- `FAILED_RETRYABLE`: retry is allowed only when the downstream contract proves the previous attempt did not commit, or when the same provider idempotency key makes retry safe.
+
+A same-scope key with a different canonical request digest is a conflict, never a new operation. A same-digest retry observes the existing state: return the recorded terminal result, report pending/in-progress, or enter the defined reconciliation path. It must not create a second side effect.
+
+### Transaction and external side-effect boundary
+
+Within one database transaction:
+1. Insert or lock the scoped idempotency record under the unique constraint.
+2. Validate digest equality and current state.
+3. Persist the business intent and an outbox event atomically.
+4. Commit.
+
+A worker consumes the outbox event using a lease/claim protocol. For an external provider, pass a stable provider-side idempotency key when supported and persist the provider reference. Record the provider result and transition the operation to a terminal state transactionally. If the provider lacks idempotency or status lookup, a timeout after submission is an ambiguous `UNKNOWN` outcome requiring manual or provider-specific reconciliation—not an automatic repeat.
+
+This is at-least-once delivery with deduplication/reconciliation, not a universal exactly-once guarantee. Exactly-once effects cannot be assumed across an arbitrary external system and a local database without cooperation from that system.
+
+### Crash and concurrency cases to test
+
+- Two workers insert the same scoped key concurrently: the unique constraint yields one canonical record.
+- Worker crashes after reservation but before submission: lease expiry allows safe recovery.
+- Worker crashes after provider submission but before recording the result: mark/retain `UNKNOWN`; query provider or reuse provider idempotency key before any retry.
+- Worker crashes after result persistence: retry returns the terminal stored result.
+- Same key with altered digest: conflict, including during pending or reconciliation states.
+- Authorization is re-evaluated on retry; revoked permission does not reveal protected stored results.
+- Expired records follow an explicit retention/tombstone policy so key reuse cannot silently recreate a side effect inside the replay window.
+
+### Decisions still required
+
+Select the authoritative database and transaction model; define canonical request serialization; set key entropy, expiry, retention and clock-skew limits; choose provider idempotency/status APIs; specify lease recovery and operator escalation; define what result data may be retained; and test database failover, worker restart, concurrent requests, and ambiguous provider outcomes. These decisions depend on the actual application and gateway topology, which remains unconfirmed.
