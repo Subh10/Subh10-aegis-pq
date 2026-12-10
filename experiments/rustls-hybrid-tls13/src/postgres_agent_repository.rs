@@ -284,6 +284,7 @@ impl PostgresAgentRepository {
         grant_id: &str,
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
+        set_transaction_tenant(&mut tx, &actor.tenant_id).await?;
         let result = sqlx::query(
             r#"UPDATE aegis_authority.tool_grants
                SET revoked_at = clock_timestamp(), grant_version = grant_version + 1
