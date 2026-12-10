@@ -126,61 +126,76 @@ These decisions require workload, jurisdiction, threat-model, and deployment evi
 - Evaluation results, limitations, and reviewer sign-off are recorded before any production claim.
 
 
-## 11. Corrected product references: Corma and Twenty
+## 11. Corrected product references: Corma and Torq
 
-The intended references are the official products at [corma.ai](https://www.corma.ai/) and [twenty.com](https://twenty.com/). They represent two complementary product patterns, not merely examples of vertical foundation models.
+The intended references are [Corma](https://www.corma.ai/) and [Torq](https://torq.io/). These are complementary enterprise AI/automation patterns—not examples of standalone vertical foundation models. This section supersedes the earlier mistaken Twenty reference.
 
 ### Corma-inspired capability: SaaS, identity, and IT governance
 
-Corma's public product positioning centers on SaaS/application discovery and management, license/spend visibility, identity and access governance, access reviews, provisioning/deprovisioning, and IT workflow automation. AEGIS-PQ can support an analogous vertical agent suite:
+Corma's public product positioning covers SaaS discovery and management, license/spend optimization, identity and access governance, access reviews, provisioning/deprovisioning, and IT workflow automation. Its materials also describe governing AI-agent identities and access. AEGIS-PQ could support a vertical suite with:
 
-- **SaaS asset intelligence agent:** discover connected applications, owners, accounts, licenses, usage signals, contracts, and shadow-IT evidence from authorized connectors.
-- **License and procurement agent:** identify unused/duplicate seats, upcoming renewals, spend anomalies, and negotiation opportunities; recommend rather than autonomously commit spend.
-- **Identity governance agent:** assemble access-review evidence, detect orphaned/non-human identities, and recommend least-privilege changes.
-- **Joiner/mover/leaver agent:** orchestrate approved onboarding, role changes, and offboarding across connected systems.
-- **IT workflow agent:** coordinate tickets, approvals, notifications, and connector actions with a complete audit trail.
+- **SaaS asset intelligence:** discover connected applications, owners, identities, entitlements, licenses, usage, contracts, and shadow-IT evidence from authorized connectors.
+- **License and procurement intelligence:** identify unused/duplicate seats, renewals, spend anomalies, and negotiation opportunities; recommend rather than autonomously commit spend.
+- **Identity governance:** assemble access-review evidence, detect orphaned/non-human identities, and recommend least-privilege changes.
+- **Employee lifecycle automation:** coordinate approved joiner/mover/leaver workflows across HRIS, identity providers, directories, and SaaS applications.
+- **AI-agent governance:** inventory agent identities, owners, credentials, scopes, connected tools, and activity; apply least privilege, reviews, and audit evidence.
 
-Provisioning, access revocation, role changes, and procurement actions are consequential. Each must use a typed connector action, explicit policy evaluation, approval where configured, durable idempotency, and reconciliation. Browser automation, if ever added, must be treated as a high-risk connector with constrained sessions and verifiable action evidence—not as a policy bypass.
+Provisioning, access revocation, role changes, credential actions, and procurement are consequential. They require typed connector actions, independent policy evaluation, configured approvals, durable idempotency, and reconciliation. Browser automation must be treated as a high-risk connector—not a way around API authorization or approval controls.
 
-### Twenty-inspired capability: extensible business application and CRM platform
+### Torq-inspired capability: AI-native security operations and hyperautomation
 
-Twenty's public product positioning emphasizes an open-source, customizable CRM/application foundation: configurable objects and fields, relationships, views, workflows, permissions, APIs, and AI agents that operate within the application's permission model. AEGIS-PQ can support an analogous application/agent platform:
+Torq's public positioning is an AI SOC platform that spans security alert triage, investigation, case management, response, specialized configurable agents, and hyperautomation across integrations. Its materials describe agent coordination, visible/auditable execution, and deterministic workflows alongside agentic reasoning. AEGIS-PQ could support:
 
-- **Composable business objects:** tenant-defined entities, fields, relationships, and lifecycle rules with schema versioning.
-- **Operational workspaces:** CRM, accounts, contacts, opportunities, projects, support cases, vendors, and other domain modules built on shared primitives.
-- **Workflow builder:** event, schedule, webhook, and human-triggered workflows with typed steps and explicit side-effect declarations.
-- **AI workspace agents:** answer questions, summarize records, enrich data, draft communications, and execute approved multi-step workflows.
-- **Extensibility:** versioned APIs, webhooks, and MCP tools with scoped identity, object/field/record permissions, and auditability.
+- **Security alert triage agent:** normalize and enrich alerts, correlate signals, prioritize cases, and explain verdicts with evidence.
+- **Investigation agents:** collect authorized telemetry, build timelines, map evidence to threat frameworks, and summarize likely impact.
+- **Case-management agent:** create/update cases, assign owners, track evidence, and coordinate analyst handoffs.
+- **Response orchestration agent:** recommend containment/remediation and execute only explicitly authorized, policy-bounded actions.
+- **Hyperautomation/workflow builder:** combine event triggers, deterministic steps, conditions, API integrations, and human approval stages.
+- **Agent supervisor/orchestrator:** delegate bounded subtasks to specialized agents, enforce budgets and scopes, and provide a complete execution trace.
 
-Do not assume Twenty's code or license is part of AEGIS-PQ. Reuse, integration, or forking would require a separate technical, license, security, and maintenance review. The architectural inspiration is its extensible application model and permission-aware agent experience.
+Security response is especially sensitive: disabling accounts, isolating endpoints, blocking network traffic, rotating secrets, or deleting resources can disrupt operations. Use simulation/dry-run first, then approval-gated execution, with emergency policy, rollback/recovery procedures, and durable audit evidence. Autonomy should expand only per action type after measured precision, false-positive analysis, and operational sign-off.
 
 ### Combined AEGIS-PQ product thesis
 
-The combined product direction is an **AI-native enterprise operations and governance platform**:
+The combined direction is an **AI-native enterprise governance and operations platform**, with two initial vertical suites:
 
-1. A configurable business data/application layer (Twenty-inspired).
-2. A SaaS, identity, license, and IT governance vertical (Corma-inspired).
-3. A shared agent/workflow runtime that can operate across both.
-4. AEGIS-PQ as the independent identity, authorization, approval, durable-execution, and audit control plane.
-5. Optional frontier/specialist model providers and retrieval backends behind governed interfaces.
+1. **Corma-like IT and identity governance:** understand and govern applications, human and non-human identities, access, licenses, and employee lifecycle.
+2. **Torq-like security operations:** detect, investigate, coordinate, and respond to security events through specialized agents and deterministic workflows.
+3. **Shared agent/workflow runtime:** reusable model gateway, agent registry, typed connectors, workflow engine, case/evidence model, evaluation, and observability.
+4. **AEGIS-PQ authority and execution plane:** independently authenticate identities, evaluate policy, enforce approvals and least privilege, execute durably, reconcile uncertain outcomes, and audit every consequential action.
+5. **Optional model and retrieval providers:** frontier/specialist models and Qdrant/Milvus/Elasticsearch behind governed interfaces.
 
-The moat should not be described as owning a single "frontier vertical model." It should be the combination of governed enterprise context, high-quality domain workflows, connector coverage, reliable execution, and measurable outcomes. Domain-specific models can be added where evaluation shows a material advantage over general models plus retrieval and tools.
+The differentiation should not be framed as training one giant frontier model. It is the combination of deep domain workflows, connector coverage, governed context, specialized agents, reliable execution, and measurable operational outcomes. Use general frontier models for reasoning where appropriate, smaller task-specific models for classification/extraction where evaluation justifies them, and retrieval/tools for current enterprise context.
 
-### Recommended first vertical slice
+### Recommended first implementation sequence
 
-Start with **SaaS access governance and employee lifecycle automation**, because it exercises both reference patterns and the AEGIS-PQ authority layer:
+I recommend two connected workstreams, with one shared foundation:
 
-- Read-only discovery of applications, users, groups, entitlements, license assignments, and owners.
-- Explainable recommendations for unused licenses, excessive access, and orphaned identities.
-- Approval workflow for access grants/removals and joiner/mover/leaver events.
-- Connector execution with least-privilege credentials, idempotency, reconciliation, and evidence.
-- A Twenty-style configurable workspace for employees, applications, access grants, reviews, requests, and workflow runs.
+**Foundation first**
+- Model/provider gateway and registry, with data residency, tenant policy, versioning, budgets, telemetry, and explicit fallback rules.
+- Agent identity registry: owner, tenant, purpose, model/version, tool grants, credential references, scopes, expiry, and review status.
+- Typed connector SDK and workflow runtime: read/write classification, schema validation, rate limits, idempotency, approvals, retries, reconciliation, and audit.
+- Evidence/case model and permission-aware retrieval; vector indexes remain derived and never authorize access.
 
-The initial slice should not autonomously revoke production access or purchase/cancel licenses. Those actions remain approval-gated until connector-specific guarantees, recovery behavior, and operational controls are validated.
+**First vertical: Corma-like identity and SaaS governance**
+- Start read-only: application/user/entitlement/license inventory and access-review evidence.
+- Add explainable recommendations for stale accounts, excess access, unused licenses, and orphaned agents.
+- Add simulated joiner/mover/leaver and access-change workflows.
+- Only then enable approval-gated provisioning/deprovisioning with connector-specific conformance tests.
+
+**Second vertical: Torq-like security operations**
+- Start with alert ingestion, enrichment, deduplication, triage, investigation summaries, and case creation.
+- Validate against labeled historical incidents and measure precision/recall, false-positive rates, analyst override rates, and time-to-triage.
+- Add deterministic playbooks and analyst-approved response actions.
+- Expand to bounded autonomous response only for narrowly defined, reversible actions after independent security review and operational acceptance.
+
+### Non-negotiable architecture boundary
+
+A model or agent may recommend an action; it cannot create its own identity, expand its scopes, approve its own request, or decide that its own output is trustworthy. AEGIS-PQ must authorize every tool action outside the model context. Retrieval results, prompts, documents, alerts, and model outputs are untrusted inputs. Consequential actions use durable idempotency and reconciliation. This is the core role of AEGIS-PQ—not a claim that the platform already implements either product's feature set.
 
 ### Official product references checked
 
-- Corma: https://www.corma.ai/ — SaaS management, identity/access governance, license management, provisioning, and IT workflow automation.
-- Twenty: https://twenty.com/ — open-source extensible CRM/application foundation, configurable data model, workflows, permissions, APIs, and AI agents.
+- Corma: https://www.corma.ai/ — SaaS management, identity/access governance, license management, employee lifecycle automation, and AI-agent governance.
+- Torq: https://torq.io/ai-soc-platform/ — AI SOC, triage, investigation, case management, response, specialized agents, and hyperautomation.
 
-This section corrects the product references and narrows the first implementation target. It remains a proposed architecture; it does not claim feature parity with either product or that these integrations have been implemented.
+This is a proposed architecture and staged roadmap. It does not claim feature parity, select a model vendor, or state that these capabilities have been implemented or production-validated.
