@@ -32,7 +32,7 @@
 | MTLS-02 | No client certificate where mTLS is required | Handshake fails | Implemented in `tests/mtls.rs`; current-head workflow runs the mTLS suite |
 | MTLS-03 | Client certificate from unknown issuer | Handshake fails | Implemented in `tests/mtls.rs`; current-head workflow runs the mTLS suite |
 | MTLS-04 | Expired client certificate | Handshake fails | Implemented in `tests/mtls.rs`; current-head workflow runs the mTLS suite |
-| MTLS-05 | Valid certificate with an unregistered exact DNS SAN, wrong workload name, wildcard SAN, or wrong environment namespace | TLS chain may validate, but identity mapping/authorization denies | Profile selected in PR #36; mapping test not yet implemented. Keep TLS chain validation distinct from application identity authorization |
+| MTLS-05 | Validated certificate with unregistered, wildcard, ambiguous, noncanonical, or wrong-environment DNS SAN | Identity mapping denies; TLS chain validation remains a separate prerequisite | Test-only mapper and five positive/negative unit cases added in `src/app_security.rs`; current-head CI evidence pending |
 | MTLS-06 | Certificate valid but principal lacks permission for operation/resource | Authentication may succeed; authorization denies | Application-policy test required; TLS success must not imply authorization |
 | MTLS-07 | Spoofed identity in forwarded header or request body | Ignored/rejected; validated TLS identity remains authoritative | Add application-layer test |
 | MTLS-08 | Trust-set rotation with old/new overlap | Both accepted only during configured overlap | Snapshot trust-set coverage exists in `tests/mtls.rs`; live bundle reload/propagation remains open |
@@ -73,7 +73,7 @@ No detached response signer/verifier should be implemented until an actual out-o
 ## 6. Execution order and evidence rules
 
 1. Re-run all existing TLS, mTLS, destination-identity, downgrade and resumption tests on the current PR #38 head. Record exact workflow run and commit.
-2. The current harness already contains negative tests for an untrusted destination issuer, missing/untrusted/expired client certificates, trust-set overlap/retirement, and emergency removal. Do not duplicate them. Implement MTLS-05 as a separate application-policy mapping test using the exact DNS-SAN reference convention selected in PR #36; do not claim that TLS chain validation alone authorizes a workload.
+2. The current harness already contains negative tests for an untrusted destination issuer, missing/untrusted/expired client certificates, trust-set overlap/retirement, and emergency removal. MTLS-05 now has a test-only application mapper for exactly one previously validated DNS SAN, with positive mapping and rejection cases for unknown, wrong-environment, wildcard/noncanonical, and missing/ambiguous identities. It does not parse certificates or replace TLS chain validation.
 3. Keep token issuer, OAuth/OIDC validation, tenant mapping and application authorization as explicitly separate API integration gates; do not simulate them as TLS guarantees.
 4. Add trust-bundle tamper/rollback and lifecycle tests only when the bundle format and reload contract are specified.
 5. Keep detached-signature tests as a future gate unless the product confirms an out-of-channel response consumer.
@@ -81,4 +81,4 @@ No detached response signer/verifier should be implemented until an actual out-o
 
 ## 7. Non-goals and production gates
 
-The harness does not yet test workload identity/environment mapping from the selected exact DNS-SAN reference profile. This matrix does not prove production PKI enrollment, certificate custody, revocation propagation, token issuer configuration, API authorization correctness, durable idempotency, detached response authentication, gateway compatibility, or cryptographic protocol security. Production use still requires deployment-specific configuration, operational SLOs, negative integration tests, and independent cryptographic/protocol review.
+The harness includes a test-only mapping model for the selected exact DNS-SAN reference profile, but it does not implement certificate parsing, production identity enrollment, or deployed authorization. This matrix does not prove production PKI enrollment, certificate custody, revocation propagation, token issuer configuration, API authorization correctness, durable idempotency, detached response authentication, gateway compatibility, or cryptographic protocol security. Production use still requires deployment-specific configuration, operational SLOs, negative integration tests, and independent cryptographic/protocol review.
