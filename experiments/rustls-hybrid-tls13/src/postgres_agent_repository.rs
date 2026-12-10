@@ -439,7 +439,7 @@ mod postgres_repository_tests {
             "human:admin".to_owned(),
         ).expect("valid test administrator context");
         let mut invalid = new_agent(&agent_id, &format!("binding-{suffix}"));
-        invalid.display_name = String::new(); // DB CHECK fails after the INSERT is attempted.
+        invalid.binding_principal_type = "unrecognized".to_owned(); // Agent INSERT succeeds; binding CHECK fails.
 
         assert!(repo.register_agent(&actor, &invalid).await.is_err());
         let count: i64 = sqlx::query_scalar(
