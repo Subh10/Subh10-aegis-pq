@@ -84,7 +84,7 @@ jobs:
           OPENSSL_BIN: ${{ runner.temp }}/openssl-install/bin/openssl
           AEGIS_HAPROXY_BACKEND_ADDR: 127.0.0.1:18443
           AEGIS_HAPROXY_FRONTEND_ADDR: 127.0.0.1:19443
-        run: cargo test --verbose tls13_hybrid_handshake_succeeds_through_opaque_tcp_proxy -- --exact tests::tls13_hybrid_handshake_succeeds_through_opaque_tcp_proxy --nocapture
+        run: cargo test --verbose tests::tls13_hybrid_handshake_succeeds_through_configured_passthrough_gateway -- --exact --nocapture
       - name: Capture HAProxy logs
         if: always()
         run: |
