@@ -174,3 +174,31 @@ jobs:
         run: cargo test --workspace --features aegis-pq-core/ml-kem-eval
       - name: Test NIST ML-KEM vector suite on MSRV
         run: cargo test --workspace --features aegis-pq-core/ml-kem-nist-vectors
+
+  postgresql-contract:
+    name: PostgreSQL migrations, tenant isolation, provider ledger
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: aegis
+          POSTGRES_PASSWORD: aegis_test_only
+          POSTGRES_DB: aegis_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aegis -d aegis_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://aegis:aegis_test_only@localhost:5432/aegis_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply migrations and test tenant/provider-ledger contracts
+        run: bash experiments/rustls-hybrid-tls13/tests/postgresql_migration_smoke.sh
+      - name: Test persisted authorization contract
+        run: bash experiments/rustls-hybrid-tls13/tests/postgresql_authorization_contract.sh

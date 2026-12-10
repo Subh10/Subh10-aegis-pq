@@ -1,0 +1,446 @@
+//! Tenant-scoped durable execution intent and lease operations.
+//!
+//! This is a PostgreSQL reference repository only. It does not call external
+//! providers; dispatch remains disabled until provider fencing/reconciliation
+//! has been independently implemented and reviewed.
+
+use sqlx::{PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+async fn set_tenant(tx: &mut Transaction<'_, Postgres>, tenant_id: &str) -> Result<(), sqlx::Error> {
+    if tenant_id.trim().is_empty() {
+        return Err(sqlx::Error::Protocol("tenant context must be non-empty".into()));
+    }
+    sqlx::query("SELECT set_config('aegis.tenant_id', $1, true)")
+        .bind(tenant_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Principal constructed only after server-side authentication and tenant mapping.
+#[derive(Clone, Debug)]
+pub struct VerifiedExecutionPrincipal {
+    tenant_id: String,
+    principal_type: String,
+    subject_id: String,
+}
+
+impl VerifiedExecutionPrincipal {
+    pub(crate) fn from_verified_context(
+        tenant_id: String,
+        principal_type: String,
+        subject_id: String,
+    ) -> Result<Self, &'static str> {
+        if tenant_id.trim().is_empty()
+            || subject_id.trim().is_empty()
+            || !matches!(principal_type.as_str(), "human" | "agent" | "service")
+        {
+            return Err("invalid verified execution principal");
+        }
+        Ok(Self { tenant_id, principal_type, subject_id })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct NewExecutionIntent {
+    pub agent_id: String,
+    pub grant_id: String,
+    pub operation_id: String,
+    pub resource_id: String,
+    pub idempotency_key: String,
+    /// SHA-256 over versioned canonical semantic request bytes.
+    pub request_digest: [u8; 32],
+    /// Validated, secret-free semantic intent. Never pass raw model output.
+    pub intent: serde_json::Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CreatedExecution {
+    pub execution_id: Uuid,
+    pub grant_version: i64,
+    pub already_existed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClaimedExecution {
+    pub execution_id: Uuid,
+    pub fencing_token: i64,
+    pub lease_owner: String,
+}
+
+#[derive(Debug)]
+pub enum CreateExecutionError {
+    Database(sqlx::Error),
+    NotAuthorized,
+    IdempotencyConflict,
+    InvalidInput,
+}
+
+impl From<sqlx::Error> for CreateExecutionError {
+    fn from(value: sqlx::Error) -> Self { Self::Database(value) }
+}
+
+pub struct PostgresExecutionRepository {
+    pool: PgPool,
+}
+
+impl PostgresExecutionRepository {
+    pub fn new(pool: PgPool) -> Self { Self { pool } }
+
+    /// Revalidates persisted authority and durably reserves an idempotency key.
+    /// This method never performs network I/O.
+    pub async fn create_intent(
+        &self,
+        principal: &VerifiedExecutionPrincipal,
+        request: &NewExecutionIntent,
+    ) -> Result<CreatedExecution, CreateExecutionError> {
+        if request.agent_id.trim().is_empty()
+            || request.grant_id.trim().is_empty()
+            || request.operation_id.trim().is_empty()
+            || request.resource_id.trim().is_empty()
+            || !(22..=200).contains(&request.idempotency_key.len())
+            || !request.intent.is_object()
+            || request.intent.get("resource").and_then(serde_json::Value::as_str) != Some(request.resource_id.as_str())
+        {
+            return Err(CreateExecutionError::InvalidInput);
+        }
+
+        let mut tx = self.pool.begin().await?;
+        set_tenant(&mut tx, &principal.tenant_id).await?;
+
+        // Lock in the global order: agent, binding, grant. Revocation must use
+        // the same order when it is extended to cancel pending/leased intents.
+        let agent_row: Option<String> = sqlx::query_scalar(
+            "SELECT agent_id FROM aegis_authority.agents WHERE tenant_id=$1 AND agent_id=$2 AND status='active' AND (expires_at IS NULL OR expires_at > clock_timestamp()) FOR SHARE"
+        )
+        .bind(&principal.tenant_id).bind(&request.agent_id)
+        .fetch_optional(&mut *tx).await?;
+        let binding_row: Option<String> = sqlx::query_scalar(
+            "SELECT binding_id FROM aegis_authority.agent_invocation_bindings WHERE tenant_id=$1 AND agent_id=$2 AND principal_type=$3 AND subject_id=$4 AND not_before <= clock_timestamp() AND expires_at > clock_timestamp() AND revoked_at IS NULL FOR SHARE"
+        )
+        .bind(&principal.tenant_id).bind(&request.agent_id)
+        .bind(&principal.principal_type).bind(&principal.subject_id)
+        .fetch_optional(&mut *tx).await?;
+        let agent_ok = agent_row.is_some();
+        let binding_ok = binding_row.is_some();
+        let grant_version: Option<i64> = sqlx::query_scalar(
+            "SELECT grant_version FROM aegis_authority.tool_grants WHERE tenant_id=$1 AND agent_id=$2 AND grant_id=$3 AND operation_id=$4 AND resource_scope @> jsonb_build_object('ids', jsonb_build_array($5::text)) AND not_before <= clock_timestamp() AND expires_at > clock_timestamp() AND revoked_at IS NULL FOR SHARE"
+        )
+        .bind(&principal.tenant_id).bind(&request.agent_id).bind(&request.grant_id)
+        .bind(&request.operation_id).bind(&request.resource_id)
+        .fetch_optional(&mut *tx).await?;
+
+        if !agent_ok || !binding_ok || grant_version.is_none() {
+            tx.rollback().await?;
+            return Err(CreateExecutionError::NotAuthorized);
+        }
+        let grant_version = grant_version.expect("checked above");
+        let proposed_id = Uuid::new_v4();
+        let inserted: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO aegis_authority.tool_execution_intents (tenant_id, execution_id, agent_id, grant_id, grant_version, principal_type, principal_subject_id, operation_id, idempotency_key, request_digest, intent, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending') ON CONFLICT (tenant_id, principal_type, principal_subject_id, operation_id, idempotency_key) DO NOTHING RETURNING execution_id"
+        )
+        .bind(&principal.tenant_id).bind(proposed_id).bind(&request.agent_id)
+        .bind(&request.grant_id).bind(grant_version).bind(&principal.principal_type)
+        .bind(&principal.subject_id).bind(&request.operation_id).bind(&request.idempotency_key)
+        .bind(request.request_digest.as_slice()).bind(&request.intent)
+        .fetch_optional(&mut *tx).await?;
+
+        let result = if let Some(execution_id) = inserted {
+            CreatedExecution { execution_id, grant_version, already_existed: false }
+        } else {
+            let existing: (Uuid, Vec<u8>, i64) = sqlx::query_as(
+                "SELECT execution_id, request_digest, grant_version FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND principal_type=$2 AND principal_subject_id=$3 AND operation_id=$4 AND idempotency_key=$5"
+            )
+            .bind(&principal.tenant_id).bind(&principal.principal_type)
+            .bind(&principal.subject_id).bind(&request.operation_id).bind(&request.idempotency_key)
+            .fetch_one(&mut *tx).await?;
+            if existing.1.as_slice() != request.request_digest.as_slice() {
+                tx.rollback().await?;
+                return Err(CreateExecutionError::IdempotencyConflict);
+            }
+            CreatedExecution { execution_id: existing.0, grant_version: existing.2, already_existed: true }
+        };
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    /// Atomically claims one pending/expired pre-dispatch intent for this tenant.
+    /// The monotonically increasing token fences stale database writers.
+    pub async fn claim_one(
+        &self,
+        tenant_id: &str,
+        worker_id: &str,
+        lease_seconds: i64,
+    ) -> Result<Option<ClaimedExecution>, sqlx::Error> {
+        if tenant_id.trim().is_empty() || worker_id.trim().is_empty()
+            || !(1..=300).contains(&lease_seconds)
+        {
+            return Err(sqlx::Error::Protocol("invalid lease claim parameters".into()));
+        }
+        let mut tx = self.pool.begin().await?;
+        set_tenant(&mut tx, tenant_id).await?;
+        let claimed: Option<(Uuid, i64)> = sqlx::query_as(
+            "WITH candidate AS (SELECT tenant_id, execution_id FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND (status='pending' OR (status='leased' AND lease_expires_at <= clock_timestamp())) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) UPDATE aegis_authority.tool_execution_intents i SET status='leased', lease_owner=$2, lease_expires_at=clock_timestamp() + ($3 * interval '1 second'), fencing_token=i.fencing_token + 1, updated_at=clock_timestamp() FROM candidate c WHERE i.tenant_id=c.tenant_id AND i.execution_id=c.execution_id RETURNING i.execution_id, i.fencing_token"
+        )
+        .bind(tenant_id).bind(worker_id).bind(lease_seconds)
+        .fetch_optional(&mut *tx).await?;
+
+        if let Some((execution_id, token)) = claimed {
+            sqlx::query(
+                "INSERT INTO aegis_authority.tool_execution_lease_events (event_id, tenant_id, execution_id, fencing_token, lease_owner, event_type) VALUES ($1,$2,$3,$4,$5,'acquired')"
+            )
+            .bind(Uuid::new_v4()).bind(tenant_id).bind(execution_id).bind(token).bind(worker_id)
+            .execute(&mut *tx).await?;
+            tx.commit().await?;
+            Ok(Some(ClaimedExecution { execution_id, fencing_token: token, lease_owner: worker_id.to_owned() }))
+        } else {
+            tx.commit().await?;
+            Ok(None)
+        }
+    }
+
+    /// Extends a live pre-dispatch lease only for its current owner and fencing token.
+    /// An expired lease cannot be resurrected by its former worker.
+    pub async fn renew_lease(
+        &self,
+        tenant_id: &str,
+        claim: &ClaimedExecution,
+        lease_seconds: i64,
+    ) -> Result<bool, sqlx::Error> {
+        if tenant_id.trim().is_empty() || claim.lease_owner.trim().is_empty()
+            || !(1..=300).contains(&lease_seconds)
+        {
+            return Err(sqlx::Error::Protocol("invalid lease renewal parameters".into()));
+        }
+        let mut tx = self.pool.begin().await?;
+        set_tenant(&mut tx, tenant_id).await?;
+        let renewed: Option<Uuid> = sqlx::query_scalar(
+            "UPDATE aegis_authority.tool_execution_intents SET lease_expires_at=clock_timestamp() + ($5 * interval '1 second'), updated_at=clock_timestamp() WHERE tenant_id=$1 AND execution_id=$2 AND status='leased' AND lease_owner=$3 AND fencing_token=$4 AND lease_expires_at > clock_timestamp() RETURNING execution_id"
+        )
+        .bind(tenant_id).bind(claim.execution_id).bind(&claim.lease_owner)
+        .bind(claim.fencing_token).bind(lease_seconds)
+        .fetch_optional(&mut *tx).await?;
+        if renewed.is_some() {
+            sqlx::query(
+                "INSERT INTO aegis_authority.tool_execution_lease_events (event_id,tenant_id,execution_id,fencing_token,lease_owner,event_type) VALUES ($1,$2,$3,$4,$5,'renewed')"
+            )
+            .bind(Uuid::new_v4()).bind(tenant_id).bind(claim.execution_id)
+            .bind(claim.fencing_token).bind(&claim.lease_owner)
+            .execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(renewed.is_some())
+    }
+
+    /// Moves expired dispatch attempts to UNKNOWN rather than retrying them.
+    /// A worker crash or timeout cannot prove whether the external side effect
+    /// happened; provider-specific reconciliation must resolve these records.
+    pub async fn recover_expired_dispatches(
+        &self,
+        tenant_id: &str,
+        batch_size: i64,
+    ) -> Result<u64, sqlx::Error> {
+        if tenant_id.trim().is_empty() || !(1..=500).contains(&batch_size) {
+            return Err(sqlx::Error::Protocol("invalid recovery parameters".into()));
+        }
+        let mut tx = self.pool.begin().await?;
+        set_tenant(&mut tx, tenant_id).await?;
+        let recovered: Vec<(Uuid, i64, String)> = sqlx::query_as(
+            "WITH expired AS (SELECT tenant_id,execution_id,fencing_token,lease_owner FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND status='dispatching' AND lease_expires_at <= clock_timestamp() ORDER BY lease_expires_at FOR UPDATE SKIP LOCKED LIMIT $2), moved AS (UPDATE aegis_authority.tool_execution_intents i SET status='unknown',lease_owner=NULL,lease_expires_at=NULL,updated_at=clock_timestamp() FROM expired e WHERE i.tenant_id=e.tenant_id AND i.execution_id=e.execution_id RETURNING i.execution_id,e.fencing_token,e.lease_owner) SELECT execution_id,fencing_token,lease_owner FROM moved"
+        )
+        .bind(tenant_id).bind(batch_size)
+        .fetch_all(&mut *tx).await?;
+        for (execution_id, token, owner) in &recovered {
+            sqlx::query(
+                "INSERT INTO aegis_authority.tool_execution_lease_events (event_id,tenant_id,execution_id,fencing_token,lease_owner,event_type) VALUES ($1,$2,$3,$4,$5,'expired')"
+            )
+            .bind(Uuid::new_v4()).bind(tenant_id).bind(execution_id)
+            .bind(token).bind(owner)
+            .execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(recovered.len() as u64)
+    }
+
+    /// Revalidates the original verified principal and current persisted authority
+    /// immediately before changing a leased intent to dispatching. This only
+    /// records a durable boundary; it does not invoke a provider.
+    pub async fn begin_dispatch(
+        &self,
+        principal: &VerifiedExecutionPrincipal,
+        claim: &ClaimedExecution,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        set_tenant(&mut tx, &principal.tenant_id).await?;
+
+        let row: Option<(String, String, String, String, String, i64, String)> = sqlx::query_as(
+            "SELECT agent_id,grant_id,principal_type,principal_subject_id,operation_id,grant_version,COALESCE(intent->>'resource','') FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        )
+        .bind(&principal.tenant_id).bind(claim.execution_id)
+        .fetch_optional(&mut *tx).await?;
+        let Some((agent_id, grant_id, principal_type, subject_id, operation_id, grant_version, resource_id)) = row else {
+            tx.rollback().await?;
+            return Ok(false);
+        };
+        if principal_type != principal.principal_type || subject_id != principal.subject_id
+            || resource_id.is_empty()
+        {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        // Keep the authorization lock order consistent with intent creation:
+        // agent, invocation binding, grant, then conditional intent transition.
+        let agent: Option<String> = sqlx::query_scalar(
+            "SELECT agent_id FROM aegis_authority.agents WHERE tenant_id=$1 AND agent_id=$2 AND status='active' AND (expires_at IS NULL OR expires_at > clock_timestamp()) FOR SHARE"
+        )
+        .bind(&principal.tenant_id).bind(&agent_id)
+        .fetch_optional(&mut *tx).await?;
+        let binding: Option<String> = sqlx::query_scalar(
+            "SELECT binding_id FROM aegis_authority.agent_invocation_bindings WHERE tenant_id=$1 AND agent_id=$2 AND principal_type=$3 AND subject_id=$4 AND not_before <= clock_timestamp() AND expires_at > clock_timestamp() AND revoked_at IS NULL FOR SHARE"
+        )
+        .bind(&principal.tenant_id).bind(&agent_id)
+        .bind(&principal.principal_type).bind(&principal.subject_id)
+        .fetch_optional(&mut *tx).await?;
+        let grant: Option<i64> = sqlx::query_scalar(
+            "SELECT grant_version FROM aegis_authority.tool_grants WHERE tenant_id=$1 AND agent_id=$2 AND grant_id=$3 AND operation_id=$4 AND grant_version=$5 AND resource_scope @> jsonb_build_object('ids',jsonb_build_array($6::text)) AND not_before <= clock_timestamp() AND expires_at > clock_timestamp() AND revoked_at IS NULL FOR SHARE"
+        )
+        .bind(&principal.tenant_id).bind(&agent_id).bind(&grant_id)
+        .bind(&operation_id).bind(grant_version).bind(&resource_id)
+        .fetch_optional(&mut *tx).await?;
+        if agent.is_none() || binding.is_none() || grant.is_none() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        let transitioned: Option<Uuid> = sqlx::query_scalar(
+            "UPDATE aegis_authority.tool_execution_intents SET status='dispatching', dispatch_started_at=clock_timestamp(), updated_at=clock_timestamp() WHERE tenant_id=$1 AND execution_id=$2 AND status='leased' AND lease_owner=$3 AND fencing_token=$4 AND lease_expires_at > clock_timestamp() AND grant_version=$5 RETURNING execution_id"
+        )
+        .bind(&principal.tenant_id).bind(claim.execution_id)
+        .bind(&claim.lease_owner).bind(claim.fencing_token).bind(grant_version)
+        .fetch_optional(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(transitioned.is_some())
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Duration, Utc};
+    use sqlx::postgres::PgPoolOptions;
+
+    async fn pool() -> Option<PgPool> {
+        let url = std::env::var("DATABASE_URL").ok()?;
+        Some(PgPoolOptions::new().max_connections(5).connect(&url).await.expect("connect disposable PostgreSQL"))
+    }
+
+    #[tokio::test]
+    async fn durable_intent_is_idempotent_and_claim_is_tenant_scoped() {
+        let Some(pool) = pool().await else { return };
+        let repo = PostgresExecutionRepository::new(pool.clone());
+        let suffix = Uuid::new_v4().to_string();
+        let tenant = format!("tenant-{suffix}");
+        let agent = format!("agent-{suffix}");
+        let binding = format!("binding-{suffix}");
+        let grant = format!("grant-{suffix}");
+        let principal = VerifiedExecutionPrincipal::from_verified_context(
+            tenant.clone(), "human".into(), format!("human:operator-{suffix}")
+        ).expect("verified test principal");
+
+        let mut tx = pool.begin().await.expect("begin fixture");
+        set_tenant(&mut tx, &tenant).await.expect("set fixture tenant");
+        sqlx::query("INSERT INTO aegis_authority.agents (tenant_id,agent_id,display_name,purpose,owner_subject_id,agent_type,environment,status,model_policy_id) VALUES ($1,$2,'Execution test','Test durable execution','owner','test','test','active','model-policy:test')")
+            .bind(&tenant).bind(&agent).execute(&mut *tx).await.expect("insert agent");
+        sqlx::query("INSERT INTO aegis_authority.agent_invocation_bindings (tenant_id,agent_id,binding_id,principal_type,subject_id,environment,not_before,expires_at,created_by) VALUES ($1,$2,$3,'human',$4,'test',$5,$6,'test-admin')")
+            .bind(&tenant).bind(&agent).bind(&binding).bind(&principal.subject_id)
+            .bind(Utc::now()-Duration::minutes(1)).bind(Utc::now()+Duration::hours(1))
+            .execute(&mut *tx).await.expect("insert binding");
+        sqlx::query("INSERT INTO aegis_authority.tool_grants (tenant_id,agent_id,grant_id,grant_version,tool_id,operation_id,schema_version,side_effect_class,resource_scope,constraints,not_before,expires_at,created_by) VALUES ($1,$2,$3,1,'inventory.read','list',1,'read',$4,'{}'::jsonb,$5,$6,'test-admin')")
+            .bind(&tenant).bind(&agent).bind(&grant).bind(serde_json::json!({"ids":["app:crm"]}))
+            .bind(Utc::now()-Duration::minutes(1)).bind(Utc::now()+Duration::hours(1))
+            .execute(&mut *tx).await.expect("insert grant");
+        tx.commit().await.expect("commit fixture");
+
+        let request = NewExecutionIntent {
+            agent_id: agent.clone(), grant_id: grant, operation_id: "list".into(),
+            resource_id: "app:crm".into(), idempotency_key: format!("idem-key-{suffix}"),
+            request_digest: [7u8; 32], intent: serde_json::json!({"resource":"app:crm"}),
+        };
+        let first = repo.create_intent(&principal, &request).await.expect("create intent");
+        assert!(!first.already_existed);
+        let retry = repo.create_intent(&principal, &request).await.expect("idempotent retry");
+        assert!(retry.already_existed);
+        assert_eq!(first.execution_id, retry.execution_id);
+
+        let mut changed = request.clone();
+        changed.request_digest = [8u8; 32];
+        assert!(matches!(
+            repo.create_intent(&principal, &changed).await,
+            Err(CreateExecutionError::IdempotencyConflict)
+        ));
+
+        let claim = repo.claim_one(&tenant, "worker-a", 30).await.expect("claim work")
+            .expect("one pending intent");
+        assert_eq!(claim.execution_id, first.execution_id);
+        assert_eq!(claim.fencing_token, 1);
+        assert!(repo.renew_lease(&tenant, &claim, 45).await.expect("renew active lease"));
+        let stale_owner = ClaimedExecution {
+            execution_id: claim.execution_id,
+            fencing_token: claim.fencing_token,
+            lease_owner: "stale-worker".into(),
+        };
+        assert!(!repo.renew_lease(&tenant, &stale_owner, 45).await.expect("stale owner rejected"));
+        assert!(repo.begin_dispatch(&principal, &claim).await.expect("pre-dispatch authorization"));
+        assert!(!repo.renew_lease(&tenant, &claim, 45).await.expect("dispatching lease cannot renew"));
+
+        assert!(repo.claim_one(&tenant, "worker-b", 30).await.expect("no duplicate claim").is_none());
+        assert!(repo.claim_one(&format!("other-{suffix}"), "worker-c", 30).await.expect("cross-tenant claim denied").is_none());
+
+        let mut second = request.clone();
+        second.idempotency_key = format!("idem-second-{suffix}");
+        let second_execution = repo.create_intent(&principal, &second).await.expect("second intent");
+        let second_claim = repo.claim_one(&tenant, "worker-d", 30).await.expect("claim second")
+            .expect("second pending intent");
+        assert_eq!(second_claim.execution_id, second_execution.execution_id);
+        let mut revoke_tx = pool.begin().await.expect("begin revocation");
+        set_tenant(&mut revoke_tx, &tenant).await.expect("set revocation tenant");
+        sqlx::query("UPDATE aegis_authority.agent_invocation_bindings SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND agent_id=$2 AND binding_id=$3")
+            .bind(&tenant).bind(&agent).bind(&binding)
+            .execute(&mut *revoke_tx).await.expect("revoke invocation binding");
+        revoke_tx.commit().await.expect("commit revocation");
+        assert!(!repo.begin_dispatch(&principal, &second_claim).await.expect("revocation blocks dispatch"));
+
+        // Restore a fresh active binding for the independent crash-recovery case.
+        let recovery_binding = format!("binding-recovery-{suffix}");
+        let mut restore_tx = pool.begin().await.expect("begin recovery fixture");
+        set_tenant(&mut restore_tx, &tenant).await.expect("set recovery tenant");
+        sqlx::query("INSERT INTO aegis_authority.agent_invocation_bindings (tenant_id,agent_id,binding_id,principal_type,subject_id,environment,not_before,expires_at,created_by) VALUES ($1,$2,$3,'human',$4,'test',$5,$6,'test-admin')")
+            .bind(&tenant).bind(&agent).bind(&recovery_binding).bind(&principal.subject_id)
+            .bind(Utc::now()-Duration::minutes(1)).bind(Utc::now()+Duration::hours(1))
+            .execute(&mut *restore_tx).await.expect("insert active recovery binding");
+        restore_tx.commit().await.expect("commit recovery binding");
+
+        let mut third = request.clone();
+        third.idempotency_key = format!("idem-third-{suffix}");
+        let third_execution = repo.create_intent(&principal, &third).await.expect("third intent");
+        let third_claim = repo.claim_one(&tenant, "worker-e", 30).await.expect("claim third")
+            .expect("third pending intent");
+        assert_eq!(third_claim.execution_id, third_execution.execution_id);
+        assert!(repo.begin_dispatch(&principal, &third_claim).await.expect("begin third dispatch"));
+        let mut expire_tx = pool.begin().await.expect("expire dispatch lease");
+        set_tenant(&mut expire_tx, &tenant).await.expect("set expire tenant");
+        sqlx::query("UPDATE aegis_authority.tool_execution_intents SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND execution_id=$2")
+            .bind(&tenant).bind(third_execution.execution_id)
+            .execute(&mut *expire_tx).await.expect("expire lease");
+        expire_tx.commit().await.expect("commit expiry");
+        assert_eq!(repo.recover_expired_dispatches(&tenant, 10).await.expect("recover expired dispatch"), 1);
+        let recovered_status: String = sqlx::query_scalar("SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2")
+            .bind(&tenant).bind(third_execution.execution_id)
+            .fetch_one(&pool).await.expect("read recovered status");
+        assert_eq!(recovered_status, "unknown");
+        assert_eq!(repo.recover_expired_dispatches(&tenant, 10).await.expect("recovery idempotence"), 0);
+    }
+}
