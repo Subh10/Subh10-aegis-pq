@@ -1,6 +1,6 @@
 # PostgreSQL agent-authority migration (experimental)
 
-`0001_agent_authority.sql` is the first PostgreSQL reference schema for the persistent agent registry milestone. It is an executable DDL artifact, but it has **not** been applied to a database and is not connected to an application service.
+The PostgreSQL reference schema is an experimental DDL artifact, not yet connected to a production application service. The CI PostgreSQL contract workflow applies migrations `0001`–`0004` to a disposable PostgreSQL 16 service and exercises schema, tenant-isolation, durable-execution, and provider-ledger invariants; that CI coverage is not a production deployment.
 
 ## Baseline
 
@@ -12,12 +12,24 @@
 - Budget limits are integer minor units paired with a three-letter currency code. The application must validate currency codes against its supported-currency registry.
 - `resource_scope` and `constraints` are JSONB objects only. The service must validate them against versioned schemas and evaluate them with typed policy code; they must never be converted into SQL or treated as authorization by themselves.
 
+## Migration order
+
+1. `0001_agent_authority.sql` — persistent agent registry, invocation bindings, grants and audit events.
+2. `0002_durable_tool_execution.sql` — durable execution intents and lease-event history.
+3. `0003_tenant_row_level_security.sql` — forced tenant row-level security for the authority and execution tables.
+4. `0004_provider_attempt_ledger.sql` — Stripe **test-mode only** provider-attempt identity and append-only provider observations. It is deliberately applied after the execution tables and RLS baseline.
+
+The executable smoke suite is `../tests/postgresql_migration_smoke.sh`; the CI workflow is `.github/workflows/postgresql-contract.yml`.
+
 ## Tables
 
 - `agents`: tenant-scoped identity, lifecycle, environment and optimistic row version.
 - `agent_invocation_bindings`: explicit permission for an authenticated principal to invoke an agent in an environment.
 - `tool_grants`: exact tool, operation, schema, side-effect, resource-scope and validity grant.
 - `agent_audit_events`: correlated allow/deny and administrative audit events.
+- `tool_execution_intents` and `tool_execution_lease_events`: durable intent, idempotency and fenced worker-lease state.
+- `tool_provider_attempts`: tenant-scoped provider key, request digest, account scope, API version, retry deadline and provider reference. The first adapter is restricted to Stripe test mode and PaymentIntents.
+- `tool_provider_observations`: append-only response/webhook/reconciliation evidence with tenant-scoped webhook event deduplication.
 
 Composite tenant-aware foreign keys are used for every agent-owned record. The schema deliberately does not accept tenant or actor identity from model output.
 
