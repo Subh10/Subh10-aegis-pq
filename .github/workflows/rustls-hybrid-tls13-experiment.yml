@@ -157,3 +157,6 @@ jobs:
       - name: Run Rust PostgreSQL repository integration tests
         run: |
           cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml --lib postgres_repository_tests -- --nocapture
+      - name: Run Rust tool-execution authorization boundary integration test
+        run: |
+          cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml --lib tool_execution::tests -- --nocapture
