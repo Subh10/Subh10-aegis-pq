@@ -420,6 +420,31 @@ fn tls13_hybrid_mtls_trust_rotation_accepts_both_identities_during_overlap() {
     ), "replacement identity should be accepted during the overlap window");
 }
 
+/// Emergency trust-set removal: once a compromised identity is removed from
+/// the verifier's configured trust anchors, it must no longer authenticate.
+/// This is a verifier-configuration snapshot, not CRL/OCSP or live revocation.
+#[test]
+fn tls13_hybrid_mtls_emergency_removal_rejects_compromised_identity() {
+    let compromised = rcgen::generate_simple_self_signed(vec!["aegis-client-compromised".to_owned()])
+        .expect("generate compromised client identity");
+    let compromised_certificate: CertificateDer<'static> = compromised.cert.der().clone();
+    let compromised_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        compromised.key_pair.serialize_der(),
+    ));
+
+    let surviving = rcgen::generate_simple_self_signed(vec!["aegis-client-surviving".to_owned()])
+        .expect("generate surviving client identity");
+    let surviving_certificate: CertificateDer<'static> = surviving.cert.der().clone();
+
+    // Emergency update removes the compromised trust anchor and retains only
+    // the independently trusted surviving identity.
+    assert!(!client_identity_is_accepted(
+        compromised_certificate,
+        compromised_private_key,
+        vec![surviving_certificate],
+    ), "compromised identity authenticated after removal from the trust set");
+}
+
 /// An expired client certificate must fail WebPKI validation even when its
 /// self-signed certificate is present in the server's trust store.
 #[test]
