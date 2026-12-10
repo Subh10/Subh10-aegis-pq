@@ -94,9 +94,11 @@ This snapshot records a documentation/evidence review of the current PR heads. *
 | Actual production gateway compatibility | OPEN | No production gateway integration evidence; reference topology is a selected lab target only. |
 | Certificate/signature lifecycle and independent protocol review | OPEN | Operational profile and qualified external review remain outstanding. |
 
-Current head: `5a6d210ba7757a93ce9ffba44c3e21cf071b5bfc` before the just-recorded assessment alignment commit; refresh head after push/CI.
+Current PR head after alignment: `f89f643605ea17bbebe3f67022693f31676cb3c8`. The updated PR-head workflows were still running at the time of this snapshot; do not treat prior-head green CI as validation of this documentation update.
 
 ### PR #36 — controlling protocol decision record
+
+Current PR head: `4057c32718e9438213282439b57b673c46359909`. The latest changes are documentation-only; no workflow run was returned for this head at review time.
 
 | Criterion | Result | Evidence / reason |
 |---|---|---|
@@ -111,6 +113,8 @@ Current head: `5a6d210ba7757a93ce9ffba44c3e21cf071b5bfc` before the just-recorde
 | Independent cryptographic/protocol review | OPEN | Mandatory before production implementation or approval. |
 
 ### PR #37 — isolated HPKE experiment
+
+Current PR head: `efcf65d222a12534f8834086a4a153cad7d51938`. All seven associated workflow runs completed successfully, including the experimental HPKE candidate and separate reference-verifier jobs.
 
 | Criterion | Result | Evidence / reason |
 |---|---|---|
