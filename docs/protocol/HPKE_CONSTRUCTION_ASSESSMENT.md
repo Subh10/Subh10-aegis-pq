@@ -190,3 +190,33 @@ A TLS session is end-to-end only between its actual TLS peers. If a gateway term
 The previous HPKE static-recipient application-envelope candidate is **not acceptable as the final construction under the mandatory forward-secrecy requirement**. Retain the existing HPKE spike only as isolated interoperability research. Do not extend it into a production protocol or claim it meets forward secrecy. Prefer end-to-end TLS 1.3 with RFC 10024 hybrid key agreement wherever the network topology permits it. If the required intermediary topology prevents this, return to architecture review for a standardized, independently reviewed interactive application-session construction; do not invent a bespoke handshake.
 
 Before implementation, verify RFC 10024 support in the selected client/server TLS stacks, confirm both endpoints negotiate the intended group, test downgrade rejection, certificate and optional client authentication, session resumption behavior, 0-RTT policy, key rotation, gateway pass-through, and failure behavior. Obtain independent protocol/cryptographic review before production use.
+
+
+## 10. Rust TLS implementation support review (2026-12-10)
+
+### Finding: rustls is a viable implementation candidate, subject to a pinned integration test
+
+The current AEGIS-PQ workspace does **not** currently depend on `rustls`, `tokio-rustls`, `hyper-rustls`, or `reqwest`; the root workspace contains only the three AEGIS-PQ crates, and the core crate manifest has no TLS dependency. No existing AEGIS-PQ endpoint or gateway integration has therefore been shown to negotiate RFC 10024.
+
+The Rustls 0.23 line provides the `X25519MLKEM768` group through its `aws-lc-rs` crypto provider. The official Rustls documentation exposes the group in `rustls::crypto::aws_lc_rs::kx_group`; the provider's default key-exchange group list includes it. Rustls 0.23.48 release notes (2026-12-03) state that `aws-lc-rs` now prefers `X25519MLKEM768` regardless of the `prefer-post-quantum` feature. The `ring` provider does not provide this post-quantum group. A custom `CryptoProvider` or custom `kx_groups` list can change the default and must be inspected explicitly.
+
+RFC 10024 assigns `X25519MLKEM768` the TLS Supported Groups code point `0x11EC`. Rustls source documentation currently points to the earlier TLS hybrid draft, so do not infer final RFC conformance from the symbol name alone. Verify the actual wire code point, key-share encoding, and interoperability against an implementation that explicitly supports RFC 10024 before treating this as a completed standards-conformance test.
+
+### Integration recommendation
+
+- Evaluate a pinned rustls 0.23.48 (or later reviewed patch release) with the `aws_lc_rs` provider; do not use the `ring` provider for the required hybrid group.
+- Pin the complete dependency graph and feature flags in Cargo.lock in the consuming application. AEGIS-PQ itself should not add a TLS dependency merely to demonstrate the algorithm.
+- For strict AEGIS-PQ policy, explicitly inspect/configure the `CryptoProvider.kx_groups` order and reject connections that negotiated a classical-only group. Do not rely only on the library's default preference.
+- In an integration harness, record `negotiated_key_exchange_group()` after the handshake and assert that the actual group is X25519MLKEM768; a successful TLS connection alone is insufficient evidence.
+- Test both client and server roles, certificate validation, optional mutual TLS, unsupported-group behavior, and interoperability with a second independent implementation using RFC 10024's final code point and encoding.
+- Separately review TLS 1.3 resumption and ticket-key lifecycle. Disable 0-RTT for non-idempotent or sensitive API operations unless an application anti-replay design is in place.
+
+### Evidence status and limitations
+
+Official Rustls API/source documentation and the 0.23.48 release notes establish that the Rustls `aws_lc_rs` provider exposes and prefers the named hybrid group. This is **library capability evidence only**. No AEGIS-PQ Rustls client/server harness has been added or run; no wire capture, negotiated-group assertion, RFC 10024 interoperability test, gateway topology test, or external review has been completed. Do not state that AEGIS-PQ currently supports or negotiates RFC 10024.
+
+References checked 2026-12-10:
+- [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html), including code point 0x11EC.
+- [Rustls 0.23.48 release notes](https://github.com/rustls/rustls/releases).
+- [Rustls aws-lc-rs key-exchange group API](https://docs.rs/rustls/0.23.48/rustls/crypto/aws_lc_rs/kx_group/index.html).
+- [Rustls CryptoProvider configuration](https://docs.rs/rustls/0.23.48/rustls/crypto/struct.CryptoProvider.html).
