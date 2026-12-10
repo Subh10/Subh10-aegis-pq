@@ -10,6 +10,8 @@ EXECUTION_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/post
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$EXECUTION_MIGRATION"
 TENANT_RLS_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0003_tenant_row_level_security.sql"
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$TENANT_RLS_MIGRATION"
+PROVIDER_LEDGER_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0004_provider_attempt_ledger.sql"
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$PROVIDER_LEDGER_MIGRATION"
 
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
 INSERT INTO aegis_authority.agents (
@@ -189,4 +191,106 @@ END;
 $$;
 SQL
 
-echo "PostgreSQL migration and durable execution schema smoke checks passed."
+
+# Provider attempt ledger: persist test-mode identity before any external call.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.tool_provider_attempts (
+ tenant_id, execution_id, provider, environment, provider_account_scope,
+ api_version, endpoint, provider_idempotency_key, request_digest,
+ first_dispatch_at, retry_deadline, provider_reference, status
+) VALUES (
+ 'tenant-a', '00000000-0000-4000-8000-000000000001', 'stripe', 'test',
+ 'acct_test_scope_a', '2025-10-29.clover', '/v1/payment_intents',
+ 'aegis-stripe-test-idempotency-0001', decode(repeat('ef', 32), 'hex'),
+ clock_timestamp(), clock_timestamp() + interval '23 hours',
+ NULL, 'dispatching'
+);
+
+INSERT INTO aegis_authority.tool_provider_observations (
+ observation_id, tenant_id, execution_id, provider, observation_type,
+ provider_reference, provider_request_id, provider_event_id, provider_status,
+ evidence_digest
+) VALUES (
+ '00000000-0000-4000-8000-000000000004',
+ 'tenant-a', '00000000-0000-4000-8000-000000000001', 'stripe', 'webhook',
+ 'pi_test123', 'req_test123', 'evt_test123', 'processing',
+ decode(repeat('12', 32), 'hex')
+);
+SQL
+
+# Provider attempt and evidence rows inherit the same fail-closed tenant boundary.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL' | grep -qx 1
+BEGIN;
+SET LOCAL ROLE aegis_tenant_test;
+SET LOCAL aegis.tenant_id = 'tenant-a';
+SELECT count(*) FROM aegis_authority.tool_provider_attempts
+ WHERE execution_id = '00000000-0000-4000-8000-000000000001';
+ROLLBACK;
+SQL
+
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET LOCAL ROLE aegis_tenant_test;
+SET LOCAL aegis.tenant_id = 'tenant-b';
+SELECT count(*) FROM aegis_authority.tool_provider_attempts
+ WHERE execution_id = '00000000-0000-4000-8000-000000000001';
+ROLLBACK;
+SQL
+then
+  echo "ERROR: provider attempt ledger leaked across tenant boundary" >&2
+  exit 1
+fi
+
+# Provider idempotency key uniqueness is scoped to tenant/provider/environment/account.
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.tool_provider_attempts (
+ tenant_id, execution_id, provider, environment, provider_account_scope,
+ api_version, endpoint, provider_idempotency_key, request_digest,
+ retry_deadline, status
+) VALUES (
+ 'tenant-a', '00000000-0000-4000-8000-000000000005', 'stripe', 'test',
+ 'acct_test_scope_a', '2025-10-29.clover', '/v1/payment_intents',
+ 'aegis-stripe-test-idempotency-0001', decode(repeat('34', 32), 'hex'),
+ clock_timestamp() + interval '23 hours', 'prepared'
+);
+SQL
+then
+  echo "ERROR: duplicate provider idempotency key unexpectedly succeeded" >&2
+  exit 1
+fi
+
+# A provider webhook event can be recorded only once within its tenant/provider scope.
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.tool_provider_observations (
+ observation_id, tenant_id, execution_id, provider, observation_type,
+ provider_event_id, evidence_digest
+) VALUES (
+ '00000000-0000-4000-8000-000000000006',
+ 'tenant-a', '00000000-0000-4000-8000-000000000001', 'stripe', 'webhook',
+ 'evt_test123', decode(repeat('56', 32), 'hex')
+);
+SQL
+then
+  echo "ERROR: duplicate provider event unexpectedly succeeded" >&2
+  exit 1
+fi
+
+# Provider observations are append-only.
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
+ UPDATE aegis_authority.tool_provider_observations
+ SET provider_status = 'succeeded'
+ WHERE provider_event_id = 'evt_test123';
+"; then
+  echo "ERROR: provider observation UPDATE unexpectedly succeeded" >&2
+  exit 1
+fi
+
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
+ DELETE FROM aegis_authority.tool_provider_observations
+ WHERE provider_event_id = 'evt_test123';
+"; then
+  echo "ERROR: provider observation DELETE unexpectedly succeeded" >&2
+  exit 1
+fi
+
+echo "PostgreSQL migrations 0001-0004, durable execution, tenant isolation, provider idempotency, and append-only evidence smoke checks passed."
