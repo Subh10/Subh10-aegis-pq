@@ -1,6 +1,6 @@
 # Optional vector search integration boundary
 
-**Status:** Maintainer architecture recommendation; proposed for owner confirmation. This document does not add a vector database dependency, select a vendor, or claim an implementation exists.
+**Status:** Owner-approved architecture boundary (2026-12-11). This document does not add a vector database dependency, select a vendor, or claim an implementation exists.
 
 **Related:** DATABASE_TRANSACTION_ARCHITECTURE_COMPARISON.md; DURABLE_IDEMPOTENCY_REFERENCE_PROFILE.md; APP_LAYER_SECURITY_DESIGN.md.
 
@@ -75,4 +75,4 @@ For every provider adapter:
 
 Vector search is an optional application capability, not a dependency of the AEGIS-PQ TLS/protocol core or durable idempotency state machine. Initial implementation should begin only after the transactional outbox and source-of-truth boundaries are stable.
 
-**Status:** Architecture boundary proposed. No Qdrant, Milvus, or Elasticsearch provider has been selected, integrated, benchmarked, or security-validated.
+**Status:** Architecture boundary approved by project owner (2026-12-11). No Qdrant, Milvus, or Elasticsearch provider has been selected, integrated, benchmarked, or security-validated.
