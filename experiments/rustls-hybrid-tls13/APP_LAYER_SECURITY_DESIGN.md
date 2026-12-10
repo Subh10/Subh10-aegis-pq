@@ -174,3 +174,6 @@ The harness also includes a negative mTLS case for an expired client certificate
 ### Trust-anchor rotation test coverage
 
 The mTLS harness now exercises a trust-store replacement scenario using independent ephemeral client identities: after the verifier is configured to trust only the replacement identity, the replacement identity must complete mTLS and the retired identity must be rejected. This models replacement of the configured trust set, not a production CA hierarchy or live trust-store reload. It does not establish overlap-window policy, certificate revocation (CRL/OCSP), automated issuance/renewal, emergency disablement, distributed verifier propagation, or identity-to-principal mapping. Those remain deployment-specific design and review gates.
+
+
+The harness also tests a configured overlap snapshot in which both the old and replacement client trust anchors are accepted. Combined with the replacement-only test, this checks the intended sequence at the verifier-configuration level: old and new accepted during overlap, then only new accepted after removal of the old anchor. It does not test live verifier reload, propagation timing across replicas, automated rotation, or a production overlap duration.
