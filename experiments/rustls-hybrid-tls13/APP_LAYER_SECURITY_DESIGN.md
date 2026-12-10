@@ -171,3 +171,6 @@ This remains a narrow test-harness check. It does not define production certific
 
 The harness also includes a negative mTLS case for an expired client certificate that is otherwise explicitly present in the server's trust store. This exercises certificate validity-time rejection independently of the untrusted-issuer case. It does not establish a production certificate lifetime, clock-synchronization, revocation, or renewal policy.
 
+### Trust-anchor rotation test coverage
+
+The mTLS harness now exercises a trust-store replacement scenario using independent ephemeral client identities: after the verifier is configured to trust only the replacement identity, the replacement identity must complete mTLS and the retired identity must be rejected. This models replacement of the configured trust set, not a production CA hierarchy or live trust-store reload. It does not establish overlap-window policy, certificate revocation (CRL/OCSP), automated issuance/renewal, emergency disablement, distributed verifier propagation, or identity-to-principal mapping. Those remain deployment-specific design and review gates.
