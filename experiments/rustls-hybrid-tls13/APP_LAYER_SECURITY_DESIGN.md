@@ -148,3 +148,18 @@ This is at-least-once delivery with deduplication/reconciliation, not a universa
 ### Decisions still required
 
 Select the authoritative database and transaction model; define canonical request serialization; set key entropy, expiry, retention and clock-skew limits; choose provider idempotency/status APIs; specify lease recovery and operator escalation; define what result data may be retained; and test database failover, worker restart, concurrent requests, and ambiguous provider outcomes. These decisions depend on the actual application and gateway topology, which remains unconfirmed.
+
+### Test-only response-binding model status
+
+The experimental harness now contains a semantic response-binding verifier. It compares a response against the outstanding request's request ID, principal/tenant, operation, resource, and request digest; checks the expected service identity and a bounded response timestamp; accepts only terminal `committed` or `rejected` statuses; and rejects a second terminal outcome for the same request ID within that verifier instance.
+
+This is deliberately narrower than cryptographic response authentication:
+
+- The service identity is an expected string supplied by the caller; this model does not establish that identity cryptographically.
+- The result digest is carried as metadata but is not independently recomputed or authenticated by this verifier.
+- The duplicate-outcome set is in-memory and process-local; it is not durable across restart or shared across consumers.
+- Timestamp checks depend on a trusted clock and do not replace request expiry, durable replay state, or a signed timestamp.
+- No signature, MAC, canonical wire encoding, key custody, or independent verification is implemented.
+
+The tests exercise correct binding and rejection of wrong request IDs, principals/tenants, operations, resources, request digests, service identities, stale/future timestamps, nonterminal statuses, and duplicate terminal outcomes. Passing these tests establishes only the behavior of this test model. Before production use, define the response envelope and canonical serialization, select a standard reviewed signature format if out-of-channel verification is required, bind keys to service identities, persist replay/terminal state where needed, and obtain independent cryptographic review.
+
