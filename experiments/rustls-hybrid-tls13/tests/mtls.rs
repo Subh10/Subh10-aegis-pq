@@ -125,3 +125,108 @@ fn tls13_hybrid_handshake_authenticates_both_peers_with_mtls() {
     assert_eq!(client_group, "X25519MLKEM768");
     assert_eq!(server_group, "X25519MLKEM768");
 }
+
+/// Assert that a TLS 1.3 server configured for mandatory client authentication
+/// rejects either an absent client certificate or a certificate outside its
+/// configured trust store. These remain isolated harness tests, not a
+/// production certificate or identity-management profile.
+fn assert_client_authentication_rejected(present_client_certificate: bool, trust_client_certificate: bool) {
+    let server_identity =
+        rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("generate test server identity");
+    let server_certificate: CertificateDer<'static> = server_identity.cert.der().clone();
+    let server_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        server_identity.key_pair.serialize_der(),
+    ));
+
+    let client_identity =
+        rcgen::generate_simple_self_signed(vec!["aegis-client".to_owned()])
+            .expect("generate test client identity");
+    let client_certificate: CertificateDer<'static> = client_identity.cert.der().clone();
+    let client_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        client_identity.key_pair.serialize_der(),
+    ));
+
+    let mut server_roots = RootCertStore::empty();
+    server_roots
+        .add(server_certificate.clone())
+        .expect("trust test server certificate");
+
+    let mut client_roots = RootCertStore::empty();
+    if trust_client_certificate {
+        client_roots
+            .add(client_certificate.clone())
+            .expect("trust test client certificate");
+    } else {
+        let unrelated_identity =
+            rcgen::generate_simple_self_signed(vec!["unrelated-root".to_owned()])
+                .expect("generate unrelated test trust anchor");
+        client_roots
+            .add(unrelated_identity.cert.der().clone())
+            .expect("add unrelated test trust anchor");
+    }
+
+    let provider = hybrid_provider();
+    let client_builder = ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 client versions")
+        .with_root_certificates(server_roots);
+    let client_config = if present_client_certificate {
+        client_builder
+            .with_client_auth_cert(vec![client_certificate], client_private_key)
+            .expect("configure client certificate")
+    } else {
+        client_builder.with_no_client_auth()
+    };
+
+    let client_verifier = WebPkiClientVerifier::builder(Arc::new(client_roots))
+        .build()
+        .expect("build mandatory client certificate verifier");
+    let server_config = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 server versions")
+        .with_client_cert_verifier(client_verifier)
+        .with_single_cert(vec![server_certificate], server_private_key)
+        .expect("configure server certificate");
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind negative mTLS server");
+    let address = listener.local_addr().expect("negative mTLS server address");
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept negative mTLS client");
+        let mut connection =
+            ServerConnection::new(Arc::new(server_config)).expect("create TLS server");
+        while connection.is_handshaking() {
+            if connection.complete_io(&mut stream).is_err() {
+                return true;
+            }
+        }
+        false
+    });
+
+    let mut stream = TcpStream::connect(address).expect("connect negative mTLS client");
+    let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+    let mut connection =
+        ClientConnection::new(Arc::new(client_config), server_name).expect("create TLS client");
+    while connection.is_handshaking() {
+        if connection.complete_io(&mut stream).is_err() {
+            break;
+        }
+    }
+    drop(stream);
+
+    assert!(
+        server.join().expect("join negative mTLS server"),
+        "server unexpectedly accepted client authentication (certificate present: {present_client_certificate}, certificate trusted: {trust_client_certificate})"
+    );
+}
+
+#[test]
+fn tls13_hybrid_mtls_rejects_missing_client_certificate() {
+    assert_client_authentication_rejected(false, false);
+}
+
+#[test]
+fn tls13_hybrid_mtls_rejects_untrusted_client_certificate() {
+    assert_client_authentication_rejected(true, false);
+}
+
