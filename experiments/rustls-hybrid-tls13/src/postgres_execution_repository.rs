@@ -356,7 +356,31 @@ mod tests {
             .expect("one pending intent");
         assert_eq!(claim.execution_id, first.execution_id);
         assert_eq!(claim.fencing_token, 1);
+        assert!(repo.renew_lease(&tenant, &claim, 45).await.expect("renew active lease"));
+        let stale_owner = ClaimedExecution {
+            execution_id: claim.execution_id,
+            fencing_token: claim.fencing_token,
+            lease_owner: "stale-worker".into(),
+        };
+        assert!(!repo.renew_lease(&tenant, &stale_owner, 45).await.expect("stale owner rejected"));
+        assert!(repo.begin_dispatch(&principal, &claim).await.expect("pre-dispatch authorization"));
+        assert!(!repo.renew_lease(&tenant, &claim, 45).await.expect("dispatching lease cannot renew"));
+
         assert!(repo.claim_one(&tenant, "worker-b", 30).await.expect("no duplicate claim").is_none());
         assert!(repo.claim_one(&format!("other-{suffix}"), "worker-c", 30).await.expect("cross-tenant claim denied").is_none());
+
+        let mut second = request.clone();
+        second.idempotency_key = format!("idem-second-{suffix}");
+        let second_execution = repo.create_intent(&principal, &second).await.expect("second intent");
+        let second_claim = repo.claim_one(&tenant, "worker-d", 30).await.expect("claim second")
+            .expect("second pending intent");
+        assert_eq!(second_claim.execution_id, second_execution.execution_id);
+        let mut revoke_tx = pool.begin().await.expect("begin revocation");
+        set_tenant(&mut revoke_tx, &tenant).await.expect("set revocation tenant");
+        sqlx::query("UPDATE aegis_authority.agent_invocation_bindings SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND agent_id=$2 AND binding_id=$3")
+            .bind(&tenant).bind(&agent).bind(&binding)
+            .execute(&mut *revoke_tx).await.expect("revoke invocation binding");
+        revoke_tx.commit().await.expect("commit revocation");
+        assert!(!repo.begin_dispatch(&principal, &second_claim).await.expect("revocation blocks dispatch"));
     }
 }
