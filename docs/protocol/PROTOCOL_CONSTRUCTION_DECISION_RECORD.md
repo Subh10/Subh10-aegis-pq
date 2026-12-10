@@ -83,3 +83,50 @@ This record does **not** select a final HPKE PQ suite, define a wire format, def
 ## 8. Exit criteria for this milestone
 
 This decision-record milestone is complete when maintainers document the actual deployment topology and requirements, compare the viable standards-based constructions against the acceptance criteria, select one construction with explicit trade-offs, and obtain independent review of that choice. Until then, continue primitive-level testing and documentation only; do not expose a production protocol API.
+
+
+## 9. Maintainer decision: forward secrecy is mandatory (2026-12-10)
+
+The maintainer has answered the forward-secrecy requirement **YES**.
+
+**Requirement:** Previously recorded protected API sessions must remain confidential if the destination service's long-term private key is compromised later, assuming the negotiated algorithms, ephemeral randomness, endpoint implementations, and credential handling remain secure.
+
+### Preferred construction for evaluation
+
+The preferred standards-based construction to evaluate is **end-to-end TLS 1.3 using X25519MLKEM768 hybrid key agreement from [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html)** (IETF Standards Track Proposed Standard, August 2026). This combines ML-KEM-768 with ephemeral X25519 ECDHE. TLS 1.3 authenticates the handshake transcript; the server identity is authenticated through certificate validation, and client identity requires mutual TLS or a separately specified authenticated application identity.
+
+This is a **direction for evaluation, not final production approval**. No AEGIS-PQ implementation, interoperability result, security review, or deployment capability is implied by this decision. Verify that selected TLS libraries implement RFC 10024 correctly and expose the intended group.
+
+### Deployment condition — non-negotiable
+
+End-to-end means the TLS session's actual peers are the client and destination application service. If a gateway terminates that session and opens another TLS connection to the backend, it can see the plaintext and the required confidentiality property is lost. Therefore, the preferred profile requires an opaque pass-through/tunnel through intermediaries (such as L4 pass-through or a supported CONNECT-style tunnel) with TLS terminating only at the destination.
+
+If an L7 intermediary must decrypt or modify the request, this TLS construction alone does not satisfy the product requirement. In that case, pause implementation and evaluate a standardized, independently reviewed interactive application-layer session protocol that provides forward secrecy. Do not improvise a custom handshake. Ordinary gateway-to-backend re-encryption is not equivalent to client-to-destination end-to-end encryption.
+
+### Authentication, replay, and downgrade policy
+
+1. Authenticate the destination service with TLS 1.3 certificate and identity validation.
+2. Require mutual TLS if client identity is to be authenticated at the TLS layer; otherwise specify the application credential and its binding to the protected request.
+3. Bind the negotiated hybrid key exchange to the TLS 1.3 authenticated transcript; fail closed on invalid certificates, handshake errors, or unsupported required groups.
+4. The AEGIS-PQ strict profile must not silently fall back to classical-only key exchange. Any future compatibility profile must be explicit, separately configured, and visibly distinguishable.
+5. Generate fresh ephemeral key material with a cryptographically secure RNG per handshake and follow the TLS implementation's secret-erasure guarantees.
+6. Treat TLS 1.3 0-RTT early data as replayable. Disable it for non-idempotent or sensitive API operations unless separately protected by a reviewed anti-replay/idempotency design.
+7. Continue to enforce application authorization, request idempotency, and response/request association; transport encryption does not replace these controls.
+
+### Updated candidate disposition
+
+- **Preferred:** end-to-end TLS 1.3 + RFC 10024 X25519MLKEM768, when intermediaries can pass the protected session through opaquely.
+- **Not acceptable as final design:** static-recipient HPKE envelope, because it does not meet the mandatory forward-secrecy requirement against later recipient private-key compromise.
+- **Fallback architecture question:** if L7 termination is unavoidable, perform a new standards-based construction assessment for a forward-secret interactive application session and obtain independent review. No custom protocol is authorized.
+- **Existing PR #37 HPKE work:** retain as isolated interoperability research only; it is not evidence of forward secrecy or production suitability.
+
+### Acceptance gates before implementation
+
+- Verify RFC 10024 group support in chosen TLS stacks and confirm actual negotiation at both endpoints.
+- Demonstrate end-to-end TLS termination at the destination across the real gateway topology; prove intermediaries cannot access inner plaintext.
+- Test certificate validation, optional client authentication, transcript/handshake failure, required-group enforcement and downgrade attempts.
+- Review session resumption, ticket-key lifecycle, 0-RTT policy, ephemeral randomness and secret erasure.
+- Test compatibility, key/certificate rotation, operational failure modes and resource limits.
+- Obtain independent cryptographic/protocol review before production implementation or security claims.
+
+This decision updates the earlier open question in Sections 4 and 7: forward secrecy is no longer undecided. The exact production profile and deployment feasibility remain subject to the acceptance gates above.
