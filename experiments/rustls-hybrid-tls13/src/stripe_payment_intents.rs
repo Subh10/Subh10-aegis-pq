@@ -298,10 +298,10 @@ mod tests {
 
     #[test]
     fn rejects_live_credentials_and_redacts_test_secret_debug() {
-        assert_eq!(
+        assert!(matches!(
             StripeTestSecret::new("sk_live_never_allowed"),
             Err(StripeAdapterError::TestModeCredentialRequired)
-        );
+        ));
         let secret = StripeTestSecret::new("sk_test_do_not_print").unwrap();
         assert!(!format!("{secret:?}").contains("do_not_print"));
     }
