@@ -44,10 +44,14 @@ release and verifies that the TLS 1.3 group is available before running tests.
   codepoint 0x11EC; its client key share is 1216 bytes (1184-byte ML-KEM-768
   encapsulation key followed by a 32-byte X25519 ephemeral share), and the
   combined shared secret is 64 bytes (ML-KEM secret followed by X25519 secret).
-  The OpenSSL/Rustls test confirms negotiated group selection, but does not
-  yet capture and independently parse the raw ClientHello/ServerHello bytes
-  or verify those share lengths and concatenation order. That wire-level check
-  remains an acceptance gate before any production decision.
+  The OpenSSL/Rustls test captures the TLS records at the Rustls server and
+  parses the plaintext ClientHello and ServerHello key_share extensions. It
+  asserts group 0x11EC, a 1216-byte client share (ML-KEM encapsulation key
+  first, then X25519 share), and a 1120-byte server share (ML-KEM ciphertext
+  first, then X25519 share). This checks the on-wire group and lengths, not
+  the cryptographic contents of each component. The 64-byte combined shared
+  secret is internal to the key schedule and is not transmitted on the wire;
+  its component order is therefore not proven by packet capture.
 
 The experiment must remain isolated until the review and acceptance gates in
 PRs #35 and #36 are satisfied.
