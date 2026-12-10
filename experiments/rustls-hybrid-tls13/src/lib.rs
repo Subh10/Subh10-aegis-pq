@@ -257,7 +257,10 @@ mod tests {
             .with_single_cert(vec![certificate], private_key)
             .expect("configure test server certificate");
 
-        let server_listener = TcpListener::bind("127.0.0.1:0").expect("bind TLS server");
+        // Bind a fixed destination address when the HAProxy CI job requests it.
+        let backend_bind = env::var("AEGIS_HAPROXY_BACKEND_ADDR")
+            .unwrap_or_else(|_| "127.0.0.1:0".to_owned());
+        let server_listener = TcpListener::bind(&backend_bind).expect("bind TLS server");
         let server_address = server_listener.local_addr().expect("server address");
         let server = thread::spawn(move || {
             let (mut stream, _) = server_listener.accept().expect("TLS server accept");
@@ -273,11 +276,18 @@ mod tests {
             )
         });
 
-        let proxy_listener = TcpListener::bind("127.0.0.1:0").expect("bind opaque proxy");
-        let proxy_address = proxy_listener.local_addr().expect("proxy address");
-        let proxy = proxy(proxy_listener, server_address);
+        // In HAProxy mode, the client connects only to the intermediary.
+        let haproxy_frontend = env::var("AEGIS_HAPROXY_FRONTEND_ADDR").ok();
+        let (client_address, proxy_handle) = if let Some(address) = haproxy_frontend {
+            (address.parse().expect("valid HAProxy frontend address"), None)
+        } else {
+            let proxy_listener = TcpListener::bind("127.0.0.1:0").expect("bind opaque proxy");
+            let proxy_address = proxy_listener.local_addr().expect("proxy address");
+            (proxy_address, Some(proxy(proxy_listener, server_address)))
+        };
 
-        let mut client_stream = TcpStream::connect(proxy_address).expect("connect to proxy");
+        let mut client_stream = TcpStream::connect(client_address)
+            .expect("connect to configured TLS pass-through intermediary");
         let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
         let mut client_connection = ClientConnection::new(Arc::new(client_config), server_name)
             .expect("create TLS client connection");
@@ -292,7 +302,9 @@ mod tests {
         );
         let server_group = server.join().expect("join TLS server");
         drop(client_stream);
-        proxy.join().expect("join opaque proxy");
+        if let Some(proxy) = proxy_handle {
+            proxy.join().expect("join opaque proxy");
+        }
 
         assert_eq!(client_group, "X25519MLKEM768");
         assert_eq!(server_group, "X25519MLKEM768");
