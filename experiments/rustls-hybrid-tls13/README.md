@@ -9,6 +9,7 @@ The harness pins Rustls 0.23.48 and selects the AWS-LC crypto provider with
 **only** X25519MLKEM768 in its key-exchange group list. It exercises:
 
 - Rustls-to-Rustls TLS 1.3 through a local opaque TCP byte-forwarding proxy.
+- A dedicated GitHub Actions integration run through a real HAProxy container in TCP mode. The test client connects only to HAProxy, while the Rustls destination binds a separate backend port; both TLS endpoints assert the negotiated hybrid group.
 - OpenSSL 3.5.9 `s_client` to a Rustls TLS 1.3 server.
 - Positive mutual TLS, plus rejection of a missing and an untrusted client
   certificate.
