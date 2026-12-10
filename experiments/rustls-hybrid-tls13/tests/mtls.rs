@@ -290,6 +290,97 @@ fn tls13_hybrid_client_rejects_trusted_server_certificate_with_wrong_san() {
     assert!(rejected, "client accepted a trusted certificate with the wrong SAN");
 }
 
+/// Run one mTLS attempt with a single configured client trust anchor and
+/// report whether the server completed authentication.
+fn client_identity_is_accepted(
+    presented_certificate: CertificateDer<'static>,
+    presented_private_key: PrivateKeyDer<'static>,
+    trusted_certificate: CertificateDer<'static>,
+) -> bool {
+    let server_identity =
+        rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("generate rotation-test server identity");
+    let server_certificate: CertificateDer<'static> = server_identity.cert.der().clone();
+    let server_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        server_identity.key_pair.serialize_der(),
+    ));
+
+    let mut server_roots = RootCertStore::empty();
+    server_roots.add(server_certificate.clone()).expect("trust server certificate");
+    let mut client_roots = RootCertStore::empty();
+    client_roots.add(trusted_certificate).expect("add current client trust anchor");
+
+    let provider = hybrid_provider();
+    let client_config = ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 client versions")
+        .with_root_certificates(server_roots)
+        .with_client_auth_cert(vec![presented_certificate], presented_private_key)
+        .expect("configure presented rotation-test identity");
+    let verifier = WebPkiClientVerifier::builder(Arc::new(client_roots))
+        .build()
+        .expect("build rotated client verifier");
+    let server_config = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 server versions")
+        .with_client_cert_verifier(verifier)
+        .with_single_cert(vec![server_certificate], server_private_key)
+        .expect("configure rotation-test server");
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind rotation-test server");
+    let address = listener.local_addr().expect("rotation-test server address");
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept rotation-test client");
+        let mut connection =
+            ServerConnection::new(Arc::new(server_config)).expect("create rotation-test TLS server");
+        while connection.is_handshaking() {
+            if connection.complete_io(&mut stream).is_err() {
+                return false;
+            }
+        }
+        connection.peer_certificates().is_some_and(|chain| !chain.is_empty())
+    });
+
+    let mut stream = TcpStream::connect(address).expect("connect rotation-test client");
+    let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+    let mut connection =
+        ClientConnection::new(Arc::new(client_config), server_name).expect("create rotation-test TLS client");
+    let _ = connection.complete_io(&mut stream);
+    drop(stream);
+    server.join().expect("join rotation-test server")
+}
+
+#[test]
+fn tls13_hybrid_mtls_trust_rotation_accepts_new_and_rejects_retired_identity() {
+    let old_identity =
+        rcgen::generate_simple_self_signed(vec!["aegis-client-old".to_owned()])
+            .expect("generate old client identity");
+    let old_certificate: CertificateDer<'static> = old_identity.cert.der().clone();
+
+    let new_identity =
+        rcgen::generate_simple_self_signed(vec!["aegis-client-new".to_owned()])
+            .expect("generate new client identity");
+    let new_certificate: CertificateDer<'static> = new_identity.cert.der().clone();
+    let new_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        new_identity.key_pair.serialize_der(),
+    ));
+
+    // After rotation, the verifier trusts only the new identity. The new
+    // identity must authenticate, while the retired identity must not.
+    assert!(client_identity_is_accepted(
+        new_certificate.clone(),
+        new_private_key,
+        new_certificate.clone(),
+    ));
+    assert!(!client_identity_is_accepted(
+        old_certificate.clone(),
+        PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            old_identity.key_pair.serialize_der(),
+        )),
+        new_certificate,
+    ));
+}
+
 /// An expired client certificate must fail WebPKI validation even when its
 /// self-signed certificate is present in the server's trust store.
 #[test]
