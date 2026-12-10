@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dev-dependencies]
-rustls = { version = "=0.23.48", default-features = false, features = ["std", "aws_lc_rs"] }
+rustls = { version = "=0.23.48", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
 rustls-pki-types = "1"
 rcgen = "0.13"
 
