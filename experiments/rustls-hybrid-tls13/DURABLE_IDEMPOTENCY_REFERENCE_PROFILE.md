@@ -1,12 +1,12 @@
 # Durable idempotency and crash-recovery reference profile
 
-**Status:** Maintainer-proposed defaults for owner review. Design/acceptance criteria only; no production middleware, database schema, provider adapter, or operational runbook is implemented by this document.
+**Status:** Owner-approved technology-neutral reference baseline (2026-12-11). Design/acceptance criteria only; no production middleware, database schema, provider adapter, or operational runbook is implemented by this document.
 
 **Related:** `APP_LAYER_SECURITY_DESIGN.md` Sections 9–11; PR #36 `PROTOCOL_CONSTRUCTION_DECISION_RECORD.md` Section 17.
 
 ## 1. Recommended reference defaults
 
-These defaults close technology-neutral design questions without pretending that a database or downstream provider has been selected.
+These defaults are approved by the project owner for the technology-neutral AEGIS-PQ reference profile. They do not select a database or downstream provider.
 
 1. **Idempotency key:** client-generated, cryptographically random, at least 128 bits of entropy; encode as an opaque string. Treat it as a deduplication identifier, never as a credential. Enforce a maximum length and reject malformed values.
 2. **Scope:** unique key over `(tenant_id, principal_id, operation_id, idempotency_key)`, with the authenticated tenant/principal derived only from verified server context. Bind target resource, operation version, and all semantically relevant request fields into the immutable request digest.
@@ -79,4 +79,4 @@ No database, queue, cloud provider, payment processor, or PKI vendor is selected
 
 This design gate can be marked **DESIGN BASELINE READY FOR OWNER REVIEW** only when the owner accepts or changes the technology-neutral defaults above. It can be marked **IMPLEMENTATION ACCEPTED** only after a concrete database/provider mapping, migrations, multi-process failure-injection evidence, operational reconciliation procedures, and independent application-security review are complete.
 
-**Current disposition: PROPOSED BASELINE — OWNER CONFIRMATION AND DEPLOYMENT MAPPING REQUIRED.**
+**Current disposition: REFERENCE DESIGN BASELINE APPROVED BY OWNER (2026-12-11).** The technology-neutral defaults in this document are accepted for continued design and implementation planning. Deployment mapping remains OPEN: database, queue, provider endpoints/contracts, canonical schemas, retention periods, lease timing, operational ownership, and per-operation authorization/approval policy must be selected and evidenced before production implementation. This approval does not claim implementation, exactly-once effects, production readiness, or independent security review.
