@@ -71,3 +71,19 @@ release and verifies that the TLS 1.3 group is available before running tests.
 
 The experiment must remain isolated until the review and acceptance gates in
 PRs #35 and #36 are satisfied.
+
+## Application-layer contract tests (test-only)
+
+The `src/app_security.rs` module adds a small executable model for deny-by-default
+principal/tenant/operation/resource authorization and idempotency behavior. Its
+tests cover unknown-principal denial, cross-tenant denial, same-key/same-digest
+retry behavior, same-key/different-digest rejection, and concurrent duplicate
+requests within one process.
+
+This is deliberately a **test-only in-memory contract model**. It is not wired
+into a network endpoint, does not authenticate certificates or establish
+principal identity, and does not provide durable storage, multi-process
+coordination, crash recovery, or exactly-once behavior across external side
+effects. Those require a real application service, persistent transaction/state
+design, provider reconciliation, and independent review. These tests must not
+be interpreted as production authorization or replay protection.
