@@ -1,10 +1,10 @@
 # API protocol construction assessment: HPKE and post-quantum key establishment
 
-**Status:** engineering assessment; no protocol construction selected. This document is not a protocol specification, implementation authorization, cryptographic review, or production-readiness claim.
+**Status:** engineering assessment; opaque end-to-end TLS pass-through is the selected reference architecture for evaluation. HPKE remains isolated research only. This document is not a protocol specification, implementation authorization, cryptographic review, or production-readiness claim.
 
 ## 1. Decision to make
 
-AEGIS-PQ's API profile targets synchronous request/response protection between a client and a destination application service, while allowing TLS-terminating intermediaries to route traffic without seeing protected payload plaintext. TLS 1.3 remains mandatory.
+AEGIS-PQ's reference profile targets synchronous request/response protection between a client and destination application service using end-to-end TLS 1.3. Intermediaries in this profile must pass the TLS connection through opaquely; a TLS-terminating intermediary can see protected payload plaintext and is not compatible with this confidentiality profile. TLS 1.3 remains mandatory.
 
 The existing ML-KEM-768, HKDF-SHA-256, and AES-256-GCM-SIV APIs are primitives only. The protocol documents correctly leave the handshake, transcript, key schedule, peer authentication, message framing, and replay state unresolved. This assessment compares a standards-based construction path before any handshake code is written.
 
@@ -57,25 +57,22 @@ This is a new cryptographic protocol construction. The current design documents 
 
 A deployment may be able to meet its security goal through TLS 1.3, authenticated workload identity, established authorization, and a reviewed message-protection mechanism already supported by its ecosystem. This should be assessed against the actual intermediary trust boundary before creating a new protocol.
 
-## 4. Questions that must be resolved
+## 4. Decisions and remaining deployment questions
 
-1. **Security property:** Is forward secrecy required for captured API traffic if a recipient key is compromised in the future?
-2. **Authentication:** How does the service authenticate the client end to end when a gateway terminates TLS? Is an application-level signature required, or can an existing signed workload credential be bound to the protected request?
-3. **Service authenticity:** Which trust anchor authenticates the service's ML-KEM key package? What signature profile is required for post-quantum authenticity?
-4. **Response authenticity:** How does the client authenticate the service response, and how is the response bound to the exact request and session?
-5. **Interaction model:** Is a stateless one-way encrypted request/response envelope sufficient, or is a mutually confirmed session required?
-6. **Replay model:** What durable store and transaction boundary atomically couple replay acceptance, authorization, idempotency, and side effects?
-7. **Deployment:** Which gateway, WAF, observability, caching, retry, and routing features must operate on visible metadata?
-8. **Interoperability:** Which non-Rust clients and server frameworks must be supported?
+The maintainer has selected opaque TLS pass-through as the reference architecture and first integration-test target. The production gateway's actual capabilities remain unconfirmed; this selection is not evidence that the production environment supports pass-through.
 
-## 5. Recommended engineering direction
+The design decisions and remaining gates are controlled by PR #36, Sections 9–14. In particular, forward secrecy is mandatory; TLS 1.3 with RFC 10024 X25519MLKEM768 is the preferred reference profile; static-recipient HPKE is not an acceptable final construction; and same-channel versus out-of-channel response authentication must be treated separately.
 
-1. Do not write a custom handshake from the current primitive APIs.
-2. Track the HPKE standards-track and PQ-suite drafts; pin the exact draft revision for any experimental interoperability work.
-3. Prototype candidate suite interoperability in an isolated, explicitly experimental branch only after checking the selected implementation's supported KEM/KDF/AEAD combinations and test vectors.
-4. Keep sender authentication, service-key authenticity, response authentication, and authorization as explicit protocol layers; do not imply that ML-KEM provides them.
-5. Decide whether a one-way envelope or an interactive session is actually required before defining framing and session state.
-6. Obtain independent review of the complete selected construction before merging protocol implementation or making security claims.
+Remaining deployment questions are: (1) can the actual gateway route TLS opaquely without terminating it; (2) which client/server TLS stacks and versions must interoperate; (3) what certificate/workload identity and trust-root lifecycle is operated in production; and (4) whether any deployment is forced to use L7 TLS termination, which would require a separately reviewed construction rather than assuming backend re-encryption is end-to-end.
+
+## 5. Current engineering direction
+
+1. Prioritize an isolated TLS 1.3 client/server integration harness using a pinned implementation and explicit X25519MLKEM768 group configuration; fail closed if the required group is not negotiated.
+2. Test opaque pass-through between the TLS endpoints and confirm TLS terminates only at the destination service. A local TCP proxy is a lab proof, not production gateway validation.
+3. Verify RFC 10024 interoperability against a second implementation and test certificate validation, mTLS where required, downgrade/failure behavior, session resumption, and 0-RTT policy.
+4. Keep service identity, client authentication, response authentication, authorization, replay/idempotency, and certificate lifecycle as separate requirements as defined in PR #36.
+5. Keep the HPKE experiment isolated research only. Do not promote static-recipient HPKE as the final construction or add it to the production dependency graph.
+6. Obtain independent cryptographic/protocol review before production implementation or security claims.
 
 ## 6. Implementation gate
 
