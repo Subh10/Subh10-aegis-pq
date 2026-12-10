@@ -160,3 +160,33 @@ No candidate is approved for production use. In particular, AEGIS-PQ's current A
 5. If the crate fails draft-05 vectors because it implements draft-04 or a distinct hybrid specification, record the exact divergence. Do not patch cryptographic code ad hoc to force a pass; either wait for an upstream implementation update or use a separately reviewed implementation.
 6. Only after vector compatibility is demonstrated, benchmark encapsulation, decapsulation, context setup, seal/open, allocation counts, and message-size overhead on pinned hardware/toolchain.
 7. Keep this entire spike isolated, non-default-feature, and non-wire-compatible by declaration until the authentication, forward-secrecy, framing, replay, and independent-review gates are resolved.
+
+
+## 9. Maintainer requirement update: forward secrecy and TLS 1.3 hybrid key exchange (2026-12-10)
+
+The maintainer has confirmed that **forward secrecy is mandatory**: if an attacker records protected API traffic and later obtains a destination service's long-term private key, previously captured sessions must remain confidential, subject to the security of the negotiated algorithms, ephemeral randomness, endpoint implementations, and credential handling.
+
+### Preferred standards-based construction to evaluate
+
+Evaluate **TLS 1.3 using the hybrid key-agreement group X25519MLKEM768 specified by [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html)** as the first-choice construction for the protected client-to-destination-service session. RFC 10024 is an IETF Standards Track Proposed Standard (August 2026). It combines ML-KEM-768 with ephemeral X25519 ECDHE. The ECDHE contribution supplies classical ephemeral key agreement; ML-KEM supplies the post-quantum contribution. TLS 1.3 binds the negotiated key exchange to its authenticated handshake transcript.
+
+This is a **preferred evaluation direction**, not a claim that AEGIS-PQ has implemented, tested, or independently reviewed it. The exact TLS library, supported group, negotiation behavior, certificate validation, client-authentication profile, and deployment interoperability must be verified before adoption. Do not implement the group by manually composing primitives.
+
+### Authentication and transcript requirements
+
+- Authenticate the destination service using the TLS 1.3 certificate/identity validation appropriate to the deployment.
+- Where the service must authenticate the client at the TLS layer, use mutually authenticated TLS 1.3 (client certificates) or document and review a separate application identity mechanism bound to the protected request. Server-authenticated TLS alone does not authenticate the client.
+- Require normal TLS 1.3 transcript authentication and certificate validation; reject handshake failures and invalid identities.
+- Require policy that rejects fallback to classical-only key exchange where the AEGIS-PQ profile requires the hybrid group. A separate explicitly configured compatibility profile, if ever needed, must not be silently negotiated.
+- Use fresh, cryptographically secure ephemeral ECDHE material and ML-KEM encapsulation randomness per handshake; protect RNG quality and erase ephemeral secrets according to the TLS implementation's documented guarantees.
+- Treat TLS 1.3 0-RTT early data as replayable. Disable it for non-idempotent or security-sensitive API operations unless the application has a separately reviewed anti-replay design.
+
+### Critical topology constraint
+
+A TLS session is end-to-end only between its actual TLS peers. If a gateway terminates the client's TLS session and creates a second TLS session to the destination, the gateway is an endpoint of the first session and can see its plaintext. To preserve confidentiality from that gateway, the client-to-destination TLS session must traverse the intermediary as an opaque stream/tunnel (for example, a supported L4 pass-through or CONNECT-style tunnel) and terminate only at the destination service. If the deployment requires an L7 gateway to decrypt, inspect, or modify the request, this TLS profile does not satisfy the stated confidentiality boundary; a separately reviewed application-layer construction with forward secrecy would be required. Do not claim that ordinary re-encryption from gateway to backend provides client-to-destination confidentiality.
+
+### Updated disposition
+
+The previous HPKE static-recipient application-envelope candidate is **not acceptable as the final construction under the mandatory forward-secrecy requirement**. Retain the existing HPKE spike only as isolated interoperability research. Do not extend it into a production protocol or claim it meets forward secrecy. Prefer end-to-end TLS 1.3 with RFC 10024 hybrid key agreement wherever the network topology permits it. If the required intermediary topology prevents this, return to architecture review for a standardized, independently reviewed interactive application-session construction; do not invent a bespoke handshake.
+
+Before implementation, verify RFC 10024 support in the selected client/server TLS stacks, confirm both endpoints negotiate the intended group, test downgrade rejection, certificate and optional client authentication, session resumption behavior, 0-RTT policy, key rotation, gateway pass-through, and failure behavior. Obtain independent protocol/cryptographic review before production use.
