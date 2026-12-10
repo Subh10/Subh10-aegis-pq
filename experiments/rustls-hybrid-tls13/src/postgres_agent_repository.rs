@@ -274,7 +274,7 @@ async fn insert_audit(
     decision: &str,
     reason: &str,
 ) -> Result<(), sqlx::Error> {
-    let event_id = format!("evt_{}", uuid_v4());
+    let event_id = format!("evt_{}", uuid::Uuid::new_v4());
     sqlx::query(
         r#"INSERT INTO aegis_authority.agent_audit_events
            (event_id, tenant_id, agent_id, event_type, actor_principal_type,
@@ -287,7 +287,7 @@ async fn insert_audit(
     .bind(event_type)
     .bind(actor_type)
     .bind(actor_subject)
-    .bind(format!("corr_{}", uuid_v4()))
+    .bind(format!("corr_{}", uuid::Uuid::new_v4()))
     .bind(decision)
     .bind(reason)
     .execute(&mut **tx)
@@ -295,9 +295,3 @@ async fn insert_audit(
     Ok(())
 }
 
-// IDs are opaque uniqueness tokens, not credentials. UUID v4 is sufficient here.
-fn uuid_v4() -> String {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SEQUENCE: AtomicU64 = AtomicU64::new(1);
-    format!("{:032x}", SEQUENCE.fetch_add(1, Ordering::Relaxed))
-}
