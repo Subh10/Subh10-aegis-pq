@@ -311,4 +311,126 @@ mod tests {
         }
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
+
+    fn response_for(request: &Request) -> ResponseBinding {
+        ResponseBinding {
+            request_id: request.request_id.clone(),
+            principal: request.principal.clone(),
+            operation: request.operation.clone(),
+            resource: request.resource.clone(),
+            request_digest: request.request_digest.clone(),
+            server_identity: "payments.internal".to_owned(),
+            status: "committed".to_owned(),
+            result_digest: "sha256:result".to_owned(),
+            created_at_unix: 1_000,
+        }
+    }
+
+    #[test]
+    fn accepts_response_bound_to_expected_request_and_server() {
+        let request = request("tenant-a", "service-a", "key-1", "digest-a");
+        let verifier = ResponseVerifier::default();
+        assert_eq!(
+            verifier.verify(&request, &response_for(&request), "payments.internal", 1_010, 60),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn rejects_response_for_another_request_id() {
+        let request = request("tenant-a", "service-a", "key-1", "digest-a");
+        let mut response = response_for(&request);
+        response.request_id = "request-other".to_owned();
+        assert_eq!(
+            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
+            Err(ResponseReject::RequestIdMismatch)
+        );
+    }
+
+    #[test]
+    fn rejects_response_for_another_principal_or_tenant() {
+        let request = request("tenant-a", "service-a", "key-1", "digest-a");
+        let mut response = response_for(&request);
+        response.principal.tenant = "tenant-b".to_owned();
+        assert_eq!(
+            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
+            Err(ResponseReject::PrincipalMismatch)
+        );
+    }
+
+    #[test]
+    fn rejects_response_for_another_operation_or_resource() {
+        let request = request("tenant-a", "service-a", "key-1", "digest-a");
+        let mut response = response_for(&request);
+        response.operation = "invoice.refund".to_owned();
+        assert_eq!(
+            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
+            Err(ResponseReject::OperationMismatch)
+        );
+
+        let mut response = response_for(&request);
+        response.resource = "invoice-elsewhere".to_owned();
+        assert_eq!(
+            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
+            Err(ResponseReject::ResourceMismatch)
+        );
+    }
+
+    #[test]
+    fn rejects_response_with_different_request_digest_or_server_identity() {
+        let request = request("tenant-a", "service-a", "key-1", "digest-a");
+        let mut response = response_for(&request);
+        response.request_digest = "digest-tampered".to_owned();
+        assert_eq!(
+            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
+            Err(ResponseReject::RequestDigestMismatch)
+        );
+
+        let mut response = response_for(&request);
+        response.server_identity = "untrusted.internal".to_owned();
+        assert_eq!(
+            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
+            Err(ResponseReject::ServerIdentityMismatch)
+        );
+    }
+
+    #[test]
+    fn rejects_stale_future_dated_and_nonterminal_responses() {
+        let request = request("tenant-a", "service-a", "key-1", "digest-a");
+        let response = response_for(&request);
+        assert_eq!(
+            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_100, 60),
+            Err(ResponseReject::Stale)
+        );
+
+        let mut future = response_for(&request);
+        future.created_at_unix = 1_011;
+        assert_eq!(
+            ResponseVerifier::default().verify(&request, &future, "payments.internal", 1_010, 60),
+            Err(ResponseReject::FutureDated)
+        );
+
+        let mut pending = response_for(&request);
+        pending.status = "pending".to_owned();
+        assert_eq!(
+            ResponseVerifier::default().verify(&request, &pending, "payments.internal", 1_010, 60),
+            Err(ResponseReject::InvalidStatus)
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_terminal_outcome_for_same_request() {
+        let request = request("tenant-a", "service-a", "key-1", "digest-a");
+        let response = response_for(&request);
+        let verifier = ResponseVerifier::default();
+        assert_eq!(
+            verifier.verify(&request, &response, "payments.internal", 1_010, 60),
+            Ok(())
+        );
+        assert_eq!(
+            verifier.verify(&request, &response, "payments.internal", 1_010, 60),
+            Err(ResponseReject::DuplicateTerminalOutcome)
+        );
+    }
+
 }
