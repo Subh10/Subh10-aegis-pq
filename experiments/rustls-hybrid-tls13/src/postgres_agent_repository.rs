@@ -92,6 +92,20 @@ pub struct PostgresAgentRepository {
     pool: PgPool,
 }
 
+async fn set_transaction_tenant(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: &str,
+) -> Result<(), sqlx::Error> {
+    if tenant_id.trim().is_empty() {
+        return Err(sqlx::Error::Protocol("tenant context must be non-empty".into()));
+    }
+    sqlx::query("SELECT set_config('aegis.tenant_id', $1, true)")
+        .bind(tenant_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 impl PostgresAgentRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
@@ -113,6 +127,7 @@ impl PostgresAgentRepository {
         }
 
         let mut tx: Transaction<'_, Postgres> = self.pool.begin().await?;
+        set_transaction_tenant(&mut tx, &actor.tenant_id).await?;
         sqlx::query(
             r#"INSERT INTO aegis_authority.agents
                (tenant_id, agent_id, display_name, purpose, owner_subject_id,
@@ -171,6 +186,7 @@ impl PostgresAgentRepository {
         grant: &NewToolGrant,
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
+        set_transaction_tenant(&mut tx, &actor.tenant_id).await?;
         sqlx::query(
             r#"INSERT INTO aegis_authority.tool_grants
                (tenant_id, agent_id, grant_id, grant_version, tool_id, operation_id,
@@ -213,6 +229,8 @@ impl PostgresAgentRepository {
         &self,
         request: &ToolAuthorization,
     ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        set_transaction_tenant(&mut tx, &request.tenant_id).await?;
         let allowed: bool = sqlx::query_scalar(
             r#"SELECT EXISTS (
                 SELECT 1
@@ -252,8 +270,9 @@ impl PostgresAgentRepository {
         .bind(request.schema_version)
         .bind(&request.side_effect_class)
         .bind(&request.resource_id)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await?;
+        tx.commit().await?;
         Ok(allowed)
     }
 
