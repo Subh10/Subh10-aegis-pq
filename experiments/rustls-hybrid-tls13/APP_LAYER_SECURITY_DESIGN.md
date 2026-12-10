@@ -163,3 +163,9 @@ This is deliberately narrower than cryptographic response authentication:
 
 The tests exercise correct binding and rejection of wrong request IDs, principals/tenants, operations, resources, request digests, service identities, stale/future timestamps, nonterminal statuses, and duplicate terminal outcomes. Passing these tests establishes only the behavior of this test model. Before production use, define the response envelope and canonical serialization, select a standard reviewed signature format if out-of-channel verification is required, bind keys to service identities, persist replay/terminal state where needed, and obtain independent cryptographic review.
 
+## Certificate-validation test expansion
+
+The TLS harness now adds a negative case where the client trusts a server certificate's issuer but requests `localhost` while the certificate SAN names a different host. The client must reject the handshake. This demonstrates that trusting a certificate chain does not waive endpoint-name validation.
+
+This remains a narrow test-harness check. It does not define production certificate issuance, identity-to-principal mapping, revocation, expiry policy, rotation overlap, or emergency revocation. Expiry and rotation require additional explicit tests and a deployment-specific trust lifecycle; they remain open acceptance gates.
+
