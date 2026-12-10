@@ -17,11 +17,90 @@ pub(super) struct Principal {
 
 #[derive(Clone, Debug)]
 pub(super) struct Request {
+    pub request_id: String,
     pub principal: Principal,
     pub operation: String,
     pub resource: String,
     pub idempotency_key: String,
     pub request_digest: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct ResponseBinding {
+    pub request_id: String,
+    pub principal: Principal,
+    pub operation: String,
+    pub resource: String,
+    pub request_digest: String,
+    pub server_identity: String,
+    pub status: String,
+    pub result_digest: String,
+    pub created_at_unix: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum ResponseReject {
+    RequestIdMismatch,
+    PrincipalMismatch,
+    OperationMismatch,
+    ResourceMismatch,
+    RequestDigestMismatch,
+    ServerIdentityMismatch,
+    InvalidStatus,
+    FutureDated,
+    Stale,
+    DuplicateTerminalOutcome,
+}
+
+#[derive(Default)]
+pub(super) struct ResponseVerifier {
+    terminal_requests: Mutex<HashSet<String>>,
+}
+
+impl ResponseVerifier {
+    /// Checks semantic correspondence only; it does not authenticate a
+    /// signature or prove who created the response.
+    pub fn verify(
+        &self,
+        expected: &Request,
+        response: &ResponseBinding,
+        expected_server: &str,
+        now_unix: u64,
+        max_age_seconds: u64,
+    ) -> Result<(), ResponseReject> {
+        if response.request_id != expected.request_id {
+            return Err(ResponseReject::RequestIdMismatch);
+        }
+        if response.principal != expected.principal {
+            return Err(ResponseReject::PrincipalMismatch);
+        }
+        if response.operation != expected.operation {
+            return Err(ResponseReject::OperationMismatch);
+        }
+        if response.resource != expected.resource {
+            return Err(ResponseReject::ResourceMismatch);
+        }
+        if response.request_digest != expected.request_digest {
+            return Err(ResponseReject::RequestDigestMismatch);
+        }
+        if response.server_identity != expected_server {
+            return Err(ResponseReject::ServerIdentityMismatch);
+        }
+        if response.status != "committed" && response.status != "rejected" {
+            return Err(ResponseReject::InvalidStatus);
+        }
+        if response.created_at_unix > now_unix {
+            return Err(ResponseReject::FutureDated);
+        }
+        if now_unix - response.created_at_unix > max_age_seconds {
+            return Err(ResponseReject::Stale);
+        }
+        let mut seen = self.terminal_requests.lock().expect("response verifier lock");
+        if !seen.insert(response.request_id.clone()) {
+            return Err(ResponseReject::DuplicateTerminalOutcome);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -119,6 +198,7 @@ mod tests {
 
     fn request(tenant: &str, subject: &str, key: &str, digest: &str) -> Request {
         Request {
+            request_id: format!("request-{key}"),
             principal: Principal {
                 tenant: tenant.to_owned(),
                 subject: subject.to_owned(),
