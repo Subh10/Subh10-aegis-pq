@@ -209,7 +209,7 @@ impl PostgresAgentRepository {
 
     /// Evaluates persisted binding, agent status, grant, resource and validity
     /// in one SQL statement. False means deny; callers must fail closed on errors.
-    pub async fn is_tool_call_authorized(
+    pub(crate) async fn is_tool_call_authorized(
         &self,
         request: &ToolAuthorization,
     ) -> Result<bool, sqlx::Error> {
