@@ -7,8 +7,9 @@
 #[cfg(test)]
 mod tests {
     use std::{
-        io,
+        env, fs, io,
         net::{TcpListener, TcpStream},
+        process::{Command, Stdio},
         sync::Arc,
         thread,
     };
@@ -138,4 +139,88 @@ mod tests {
         assert_eq!(client_group, "X25519MLKEM768");
         assert_eq!(server_group, "X25519MLKEM768");
     }
+
+    #[test]
+    fn openssl_client_interoperates_with_rustls_hybrid_server() {
+        let openssl = env::var("OPENSSL_BIN").unwrap_or_else(|_| "openssl".to_owned());
+        let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("generate test certificate");
+        let certificate: CertificateDer<'static> = certified.cert.der().clone();
+
+        let stem = format!("aegis-pq-openssl-interop-{}", std::process::id());
+        let cert_path = env::temp_dir().join(format!("{stem}.pem"));
+        let key_path = env::temp_dir().join(format!("{stem}-key.pem"));
+        fs::write(&cert_path, certified.cert.pem()).expect("write test certificate PEM");
+        fs::write(&key_path, certified.key_pair.serialize_pem())
+            .expect("write test private key PEM");
+
+        let provider = hybrid_provider();
+        let server_config = ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .expect("TLS 1.3 server versions")
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![certificate],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+                    certified.key_pair.serialize_der(),
+                )),
+            )
+            .expect("configure test server certificate");
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind Rustls server");
+        let address = listener.local_addr().expect("Rustls server address");
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("Rustls server accept");
+            let mut connection = ServerConnection::new(Arc::new(server_config))
+                .expect("create Rustls server connection");
+            finish_server_handshake(&mut connection, &mut stream);
+            format!(
+                "{:?}",
+                connection
+                    .negotiated_key_exchange_group()
+                    .expect("Rustls server negotiated key exchange")
+                    .name()
+            )
+        });
+
+        let output = Command::new(&openssl)
+            .args([
+                "s_client",
+                "-connect",
+                &address.to_string(),
+                "-servername",
+                "localhost",
+                "-tls1_3",
+                "-groups",
+                "X25519MLKEM768",
+                "-brief",
+                "-CAfile",
+                cert_path.to_str().expect("certificate path UTF-8"),
+            ])
+            .stdin(Stdio::null())
+            .output()
+            .expect("run OpenSSL s_client; install OpenSSL 3.5.9 or set OPENSSL_BIN");
+
+        let server_group = server.join().expect("join Rustls server");
+        let transcript = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        let _ = fs::remove_file(&cert_path);
+        let _ = fs::remove_file(&key_path);
+
+        assert!(
+            output.status.success(),
+            "OpenSSL s_client failed (status {:?}):\n{transcript}",
+            output.status.code()
+        );
+        assert!(
+            transcript.contains("Negotiated TLS1.3 group: X25519MLKEM768"),
+            "OpenSSL did not report the required negotiated hybrid group:\n{transcript}"
+        );
+        assert_eq!(server_group, "X25519MLKEM768");
+    }
+
 }
