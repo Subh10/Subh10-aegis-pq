@@ -77,3 +77,55 @@ For each criterion, record **PASS** only with a path, line/section, test name, o
 | #37 | OPEN / research-only | Current-head locked reproducibility, precise 11/13 claim, no protocol/security claims, independent methodology review |
 
 No PR is approved or merged by this checklist.
+
+## Maintainer evidence review snapshot (2026-12-10)
+
+This snapshot records a documentation/evidence review of the current PR heads. **PASS means only that the stated repository artifact or CI evidence satisfies that bounded criterion; it is not cryptographic approval.** Any criterion requiring owner deployment evidence or independent review remains OPEN.
+
+### PR #35 — construction assessment
+
+| Criterion | Result | Evidence / reason |
+|---|---|---|
+| No custom handshake or production protocol implementation | PASS | PR changes documentation only; one added assessment document. |
+| Correctly distinguishes ML-KEM encapsulation from authentication | PASS | Assessment Sections 2–5 and 9–13 explicitly separate KEM, identity, authorization, and response authentication. |
+| Forward secrecy and static-recipient HPKE disposition | PASS | Sections 9–13 record mandatory forward secrecy and reject static-recipient HPKE as final. |
+| Reference architecture aligned to opaque TLS pass-through | PASS after current update | Section 1 and Sections 4–5 now identify end-to-end TLS and explicitly state that a TLS-terminating intermediary can see plaintext. |
+| No unsupported production/security claim | PASS | Document states no implementation authorization, independent review, or production-readiness claim. |
+| Actual production gateway compatibility | OPEN | No production gateway integration evidence; reference topology is a selected lab target only. |
+| Certificate/signature lifecycle and independent protocol review | OPEN | Operational profile and qualified external review remain outstanding. |
+
+Current head: `5a6d210ba7757a93ce9ffba44c3e21cf071b5bfc` before the just-recorded assessment alignment commit; refresh head after push/CI.
+
+### PR #36 — controlling protocol decision record
+
+| Criterion | Result | Evidence / reason |
+|---|---|---|
+| TLS 1.3 and mandatory forward secrecy | PASS as documented design constraints | Sections 9 and 14. |
+| Opaque pass-through selected as reference architecture, not falsely claimed as production topology | PASS after current update | Sections 3–4 and 11 distinguish reference/lab decision from unconfirmed production topology. |
+| Service identity, client authentication and ML-KEM limitations | PASS as design requirements | Section 12.1. |
+| Authenticated future key-package contract | PASS as design requirements only | Section 12.2; no package format or signer profile is implemented/selected. |
+| Live-channel vs detached response authentication | PASS as design requirements only | Section 13; detached signature profile remains unselected. |
+| Durable replay/idempotency and authorization separated from cryptographic channel | PASS as design requirements | Sections 13.3–14. |
+| Actual production topology and gateway compatibility | OPEN | Requires owner/environment confirmation and real gateway test. |
+| Certificate authority, trust-root, revocation, PQ signature migration and detached signature profile | OPEN | No production operational or signature profile selected. |
+| Independent cryptographic/protocol review | OPEN | Mandatory before production implementation or approval. |
+
+### PR #37 — isolated HPKE experiment
+
+| Criterion | Result | Evidence / reason |
+|---|---|---|
+| Experiment outside root workspace/default production dependency graph | PASS | Standalone manifest declares its own workspace; all experiment files remain under `experiments/hpke-interop-smoke/`. |
+| Exact candidate versions and locked CI | PASS | `Cargo.toml`, committed `Cargo.lock`, CI uses `cargo test --locked`; latest PR-head workflow run 48610364048 passed both candidate and reference jobs. |
+| Accurate candidate vector scope | PASS | Manifest records 11/13 candidate vectors; ML-KEM-512 and X448 are unsupported by the pinned candidate API. |
+| Reference result kept separate from candidate result | PASS | Reference verifier's 13/13 is explicitly attributed only to the separate reference implementation. |
+| No authentication/forward-secrecy/production claim | PASS | README explicitly says base mode is unauthenticated and experiment does not establish forward secrecy, service-key auth, response auth, replay or production protocol. |
+| Independent methodology review | OPEN | CI/vector matching is not an external cryptographic review. |
+| Promote experiment into selected AEGIS-PQ protocol | FAIL / NOT PERMITTED | It is static-recipient HPKE research and cannot meet the mandatory forward-secrecy requirement as the final construction. |
+
+### Overall disposition
+
+- **Documentation alignment:** PASS after the current PR #35 and #36 edits.
+- **PR #37 research evidence:** PASS within the narrow, pinned-vector scope; unsupported suites remain unsupported.
+- **Production protocol acceptance:** OPEN.
+- **Independent cryptographic/protocol review:** OPEN and mandatory.
+- **Merge authorization:** none. Keep PRs #35–#37 draft-only pending fresh CI on the updated heads and resolution of the OPEN gates.
