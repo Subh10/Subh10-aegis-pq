@@ -527,3 +527,66 @@ fn tls13_hybrid_mtls_rejects_expired_client_certificate() {
     );
 }
 
+
+
+/// A destination certificate signed by an issuer absent from the client's
+/// configured trust store must be rejected. This is distinct from the wrong
+/// SAN case: here the requested DNS name matches, but the issuer is untrusted.
+#[test]
+fn tls13_hybrid_client_rejects_destination_certificate_from_untrusted_issuer() {
+    let server_identity =
+        rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("generate self-signed destination identity");
+    let server_certificate: CertificateDer<'static> = server_identity.cert.der().clone();
+    let server_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        server_identity.key_pair.serialize_der(),
+    ));
+
+    // Deliberately do not add the destination certificate or its issuer to
+    // the client's trust store.
+    let roots = RootCertStore::empty();
+    let provider = hybrid_provider();
+    let client_config = ClientConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 client versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let server_config = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 server versions")
+        .with_no_client_auth()
+        .with_single_cert(vec![server_certificate], server_private_key)
+        .expect("configure self-signed destination certificate");
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind untrusted-issuer server");
+    let address = listener.local_addr().expect("untrusted-issuer server address");
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept untrusted-issuer client");
+        let mut connection =
+            ServerConnection::new(Arc::new(server_config)).expect("create TLS server");
+        while connection.is_handshaking() {
+            if connection.complete_io(&mut stream).is_err() {
+                return;
+            }
+        }
+        panic!("server handshake unexpectedly completed with an untrusted destination issuer");
+    });
+
+    let mut stream = TcpStream::connect(address).expect("connect untrusted-issuer client");
+    let server_name = ServerName::try_from("localhost".to_owned()).expect("expected server name");
+    let mut connection =
+        ClientConnection::new(Arc::new(client_config), server_name).expect("create TLS client");
+    let mut rejected = false;
+    while connection.is_handshaking() {
+        if connection.complete_io(&mut stream).is_err() {
+            rejected = true;
+            break;
+        }
+    }
+    drop(stream);
+    server.join().expect("join untrusted-issuer server");
+    assert!(
+        rejected,
+        "client accepted a destination certificate whose issuer was not trusted"
+    );
+}
