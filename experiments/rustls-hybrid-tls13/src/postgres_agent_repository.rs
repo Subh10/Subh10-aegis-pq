@@ -9,10 +9,40 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
 
+/// Opaque tenant-administrator context passed by a trusted server boundary.
+///
+/// External crates cannot construct this value. The crate-private constructor
+/// is a trust boundary: only call it after authenticating the caller and
+/// authorizing tenant-administrator privileges. This type does not itself
+/// verify credentials or establish administrator authority.
 #[derive(Clone, Debug)]
 pub struct TenantAdministrator {
-    pub tenant_id: String,
-    pub subject_id: String,
+    tenant_id: String,
+    subject_id: String,
+}
+
+impl TenantAdministrator {
+    /// Construct only from a verified server-side identity and admin decision.
+    ///
+    /// This is crate-private intentionally; never expose it through an
+    /// untrusted API, deserializer, model output, or user-controlled input.
+    pub(crate) fn from_verified_context(
+        tenant_id: String,
+        subject_id: String,
+    ) -> Result<Self, &'static str> {
+        if tenant_id.trim().is_empty() || subject_id.trim().is_empty() {
+            return Err("tenant and administrator subject must be non-empty");
+        }
+        Ok(Self { tenant_id, subject_id })
+    }
+
+    pub fn tenant_id(&self) -> &str {
+        &self.tenant_id
+    }
+
+    pub fn subject_id(&self) -> &str {
+        &self.subject_id
+    }
 }
 
 #[derive(Clone, Debug)]
