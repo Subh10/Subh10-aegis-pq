@@ -4,6 +4,8 @@
 //! TLS support. It tests one Rustls/AWS-LC client-server handshake through a
 //! byte-forwarding TCP proxy. The proxy does not terminate TLS.
 
+pub mod postgres_agent_repository;
+
 #[cfg(test)]
 mod tests {
     use std::{
