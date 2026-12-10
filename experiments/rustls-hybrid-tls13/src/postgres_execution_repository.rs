@@ -233,6 +233,36 @@ impl PostgresExecutionRepository {
         Ok(renewed.is_some())
     }
 
+    /// Moves expired dispatch attempts to UNKNOWN rather than retrying them.
+    /// A worker crash or timeout cannot prove whether the external side effect
+    /// happened; provider-specific reconciliation must resolve these records.
+    pub async fn recover_expired_dispatches(
+        &self,
+        tenant_id: &str,
+        batch_size: i64,
+    ) -> Result<u64, sqlx::Error> {
+        if tenant_id.trim().is_empty() || !(1..=500).contains(&batch_size) {
+            return Err(sqlx::Error::Protocol("invalid recovery parameters".into()));
+        }
+        let mut tx = self.pool.begin().await?;
+        set_tenant(&mut tx, tenant_id).await?;
+        let recovered: Vec<(Uuid, i64, String)> = sqlx::query_as(
+            "WITH expired AS (SELECT tenant_id,execution_id,fencing_token,lease_owner FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND status='dispatching' AND lease_expires_at <= clock_timestamp() ORDER BY lease_expires_at FOR UPDATE SKIP LOCKED LIMIT $2), moved AS (UPDATE aegis_authority.tool_execution_intents i SET status='unknown',lease_owner=NULL,lease_expires_at=NULL,updated_at=clock_timestamp() FROM expired e WHERE i.tenant_id=e.tenant_id AND i.execution_id=e.execution_id RETURNING i.execution_id,e.fencing_token,e.lease_owner) SELECT execution_id,fencing_token,lease_owner FROM moved"
+        )
+        .bind(tenant_id).bind(batch_size)
+        .fetch_all(&mut *tx).await?;
+        for (execution_id, token, owner) in &recovered {
+            sqlx::query(
+                "INSERT INTO aegis_authority.tool_execution_lease_events (event_id,tenant_id,execution_id,fencing_token,lease_owner,event_type) VALUES ($1,$2,$3,$4,$5,'expired')"
+            )
+            .bind(Uuid::new_v4()).bind(tenant_id).bind(execution_id)
+            .bind(token).bind(owner)
+            .execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(recovered.len() as u64)
+    }
+
     /// Revalidates the original verified principal and current persisted authority
     /// immediately before changing a leased intent to dispatching. This only
     /// records a durable boundary; it does not invoke a provider.
@@ -382,5 +412,34 @@ mod tests {
             .execute(&mut *revoke_tx).await.expect("revoke invocation binding");
         revoke_tx.commit().await.expect("commit revocation");
         assert!(!repo.begin_dispatch(&principal, &second_claim).await.expect("revocation blocks dispatch"));
+
+        let mut third = request.clone();
+        third.idempotency_key = format!("idem-third-{suffix}");
+        let third_execution = repo.create_intent(&principal, &third).await.expect("third intent");
+        let third_claim = repo.claim_one(&tenant, "worker-e", 30).await.expect("claim third")
+            .expect("third pending intent");
+        assert_eq!(third_claim.execution_id, third_execution.execution_id);
+        // A separate binding is created to prove recovery after a real dispatch transition.
+        let recovery_binding = format!("binding-recovery-{suffix}");
+        let mut restore_tx = pool.begin().await.expect("begin recovery fixture");
+        set_tenant(&mut restore_tx, &tenant).await.expect("set recovery tenant");
+        sqlx::query("INSERT INTO aegis_authority.agent_invocation_bindings (tenant_id,agent_id,binding_id,principal_type,subject_id,environment,not_before,expires_at,created_by) VALUES ($1,$2,$3,'human',$4,'test',$5,$6,'test-admin')")
+            .bind(&tenant).bind(&agent).bind(&recovery_binding).bind(&principal.subject_id)
+            .bind(Utc::now()-Duration::minutes(1)).bind(Utc::now()+Duration::hours(1))
+            .execute(&mut *restore_tx).await.expect("insert active recovery binding");
+        restore_tx.commit().await.expect("commit recovery binding");
+        assert!(repo.begin_dispatch(&principal, &third_claim).await.expect("begin third dispatch"));
+        let mut expire_tx = pool.begin().await.expect("expire dispatch lease");
+        set_tenant(&mut expire_tx, &tenant).await.expect("set expire tenant");
+        sqlx::query("UPDATE aegis_authority.tool_execution_intents SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND execution_id=$2")
+            .bind(&tenant).bind(third_execution.execution_id)
+            .execute(&mut *expire_tx).await.expect("expire lease");
+        expire_tx.commit().await.expect("commit expiry");
+        assert_eq!(repo.recover_expired_dispatches(&tenant, 10).await.expect("recover expired dispatch"), 1);
+        let recovered_status: String = sqlx::query_scalar("SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2")
+            .bind(&tenant).bind(third_execution.execution_id)
+            .fetch_one(&pool).await.expect("read recovered status");
+        assert_eq!(recovered_status, "unknown");
+        assert_eq!(repo.recover_expired_dispatches(&tenant, 10).await.expect("recovery idempotence"), 0);
     }
 }
