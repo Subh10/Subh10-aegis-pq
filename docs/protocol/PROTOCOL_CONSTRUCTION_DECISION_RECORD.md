@@ -371,3 +371,16 @@ Before production approval, test at least:
 ### 16.7 Exit gate
 
 The response-authentication profile, container, schema, signature algorithm, key-discovery model, and historical verification policy remain **OPEN / NOT SELECTED**. This section authorizes design evaluation only, not production implementation. The current in-memory response verifier remains a test-only semantic correspondence model and does not implement cryptographic response authentication. Independent cryptographic/protocol review remains mandatory.
+
+
+## 17. Durable idempotency and crash recovery acceptance gate (2026-12-11)
+
+The detailed storage and failure-recovery contract is recorded in PR #38 at `experiments/rustls-hybrid-tls13/APP_LAYER_SECURITY_DESIGN.md`, Sections 9–10. This is a cross-reference and acceptance requirement, not authorization to implement production middleware.
+
+The required design invariants are: unique tenant/principal/operation/key scope; immutable versioned request-digest binding; atomic local transaction for business intent, idempotency record, and outbox event; lease ownership protected by fencing generations; no blind retry after an ambiguous downstream submission; immutable terminal outcomes; authorization rechecked before action or result disclosure; and retention/tombstones that prevent unsafe key reuse.
+
+Each downstream provider must be classified by its actual idempotency and status-lookup guarantees. If the provider cannot prove whether an ambiguous operation committed and offers no safe same-key deduplication, automatic retry is prohibited; reconcile manually or redesign the integration. The system must not claim universal exactly-once effects across arbitrary external systems.
+
+Required production evidence includes database uniqueness and transaction semantics, durable outbox, multi-worker fencing, provider-specific key semantics, failure-injection tests for every crash window, reconciliation operations, and independent review. The experimental Rust Mutex<HashMap> model is single-process and test-only; it does not satisfy these requirements.
+
+**Status: OPEN.** Database/provider choices, canonicalization, retention, reconciliation policy, and deployment-specific failure tests remain unselected or unverified. No production implementation or merge authorization is granted.
