@@ -23,6 +23,11 @@ From this directory:
 
     cargo test
 
+The cross-implementation test requires OpenSSL 3.5.9 (or a compatible
+OpenSSL 3.5.x build) on `PATH`. Set `OPENSSL_BIN` to its executable when it is
+not on `PATH`. The GitHub Actions workflow builds the pinned OpenSSL 3.5.9
+release and verifies that the TLS 1.3 group is available before running tests.
+
 ## Explicit non-goals and limitations
 
 - No application protocol, authorization, replay/idempotency, or payload
@@ -30,8 +35,9 @@ From this directory:
 - No mutual TLS/client identity is tested; the fixture authenticates the
   local test server with a generated self-signed certificate.
 - No TLS termination gateway, WAF, load balancer, production certificate
-  lifecycle, resumption, 0-RTT, downgrade, or multi-implementation
-  interoperability is tested.
+  lifecycle, resumption, 0-RTT, or downgrade behavior is tested. The
+  OpenSSL/Rustls test is a focused local handshake check, not broad
+  interoperability coverage across platforms or deployments.
 - This test is not an RFC 10024 conformance claim, FIPS validation,
   certification, independent cryptographic review, or production approval.
 - The exact hybrid group and wire behavior must be independently checked
