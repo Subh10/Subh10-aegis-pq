@@ -471,17 +471,27 @@ Before production implementation, create profile fixtures and negative tests for
 5. Set operational bounds for certificate/signing-key rotation, revocation/disablement propagation, clock skew, response expiry, and historical verification.
 
 
-### 20.6 Recommended owner defaults for the next decision review (proposals, not decisions)
+### 20.6 Owner-selected provider-neutral defaults (2026-12-11)
 
-To make the remaining owner choices concrete, the following defaults are recommended for review. They are **not recorded as owner-approved decisions**:
+The project owner asked the maintainers to recommend and apply defaults rather than leave the client-authentication and response-authentication policy undecided. The following policy defaults are therefore selected for the **reference profile**. They do not select a deployment vendor, PKI provider, signature algorithm, or production implementation.
 
-- **Workload-to-workload authentication:** require mTLS by default for internal service-to-service callers where certificate lifecycle can be operated reliably. For public or third-party client classes, retain a separately specified client authentication mechanism (for example, OAuth/OIDC) and map it server-side to an application principal; do not impose mTLS universally where client certificate management is not feasible.
-- **Service certificate lifecycle:** use short-lived workload certificates, automated renewal with a bounded overlap window, explicit trust-anchor governance, and a tested emergency disablement/revocation procedure. Select concrete lifetime and propagation SLOs only after the deployment and PKI provider are known.
-- **Response signatures:** do not add detached signatures to ordinary synchronous responses that are consumed only over the original authenticated TLS connection. Require a detached-signature profile only for a documented use case involving persistence, forwarding, queues, or verification outside that connection.
-- **Detached format:** if that use case exists, prototype COSE_Sign1 first and compare it with JWS using actual consumer libraries and cross-implementation fixtures. This is a format evaluation order, not a format selection.
-- **Algorithm:** keep the signature algorithm unselected until the standards status, implementation ecosystem, PQ migration requirement, and independent review are evaluated. Do not create a custom hybrid signature.
-- **Operations:** define measurable certificate renewal, revocation/disablement propagation, clock-skew, expiry, and historical-verification limits with the service owner; do not invent numeric SLOs before the target environment is known.
+1. **Internal workload callers:** require TLS 1.3 mTLS by default. Validate the client certificate chain and exact workload identity, then map that identity to an application principal and authorize each operation server-side.
+2. **Public and third-party callers:** do not require universal client-certificate mTLS. Use a separately specified, standards-based client authentication mechanism appropriate to the client ecosystem (OAuth 2.0 / OpenID Connect where applicable), validate issuer, audience, expiry and scopes/claims, and map the authenticated subject to an application principal. Where a partner can reliably operate client certificates, mTLS may be added as a defense-in-depth requirement for that client class.
+3. **Destination service identity:** always authenticate the destination with TLS certificate validation against explicitly provisioned trust anchors and the expected service identity. No trust-on-first-use or Common Name fallback.
+4. **Certificate lifecycle:** prefer short-lived workload certificates and automated renewal with a bounded overlap. Maintain an explicit emergency disablement/revocation process, trust-anchor governance, audit trail and compromise recovery. Numeric lifetime and propagation SLOs remain deployment-specific and must be set before production.
+5. **Synchronous responses:** use the authenticated original TLS 1.3 channel for in-transit authenticity and confidentiality, and bind every response to its outstanding request and authenticated principal/tenant/operation. Do not add detached signatures to responses consumed only on that same connection.
+6. **Detached responses:** if a response is persisted, queued, forwarded, or verified outside the original TLS connection, require a separately reviewed detached-signature profile. Evaluate COSE_Sign1 first and compare JWS against actual consumer interoperability. Neither format nor any signature algorithm is selected by this default.
+7. **Cryptographic algorithm:** leave detached-signature algorithm selection open. No custom hybrid signature, algorithm identifier, or production signer/verifier is authorized.
 
-**Next gate:** confirm the client classes and whether any response leaves the original TLS connection. Those two facts determine whether mTLS is required for each caller class and whether detached response signing is needed at all. Provider selection and numeric lifecycle bounds follow once the deployment environment is identified.
+These are selected policy defaults for the reference design, not evidence that a real deployment currently supports mTLS, OAuth/OIDC, automated PKI, or detached verification. The concrete client classes, token issuer, PKI provider, trust roots, key custody, certificate lifetime, revocation propagation and operational SLOs must be mapped to the actual deployment before production implementation.
 
-**Status:** Service-key distribution requirements are specified, but provider and trust roots are not selected. Same-channel response authentication is the recommended baseline. COSE_Sign1 is a candidate only for detached responses; signature algorithm and authenticated key publication remain open. No production service-key directory, signer, verifier, or protocol implementation is authorized. Independent cryptographic/protocol review remains a hard gate.
+### 20.7 Deployment-specific decisions still open
+
+1. Identify the actual workload-identity/PKI provider and trust-root governance, or select a managed/manual alternative.
+2. Inventory internal, public and partner client classes; map each to the defaults above and identify exceptions.
+3. Identify whether any response is persisted, queued, forwarded, or independently verified outside the original TLS connection.
+4. If detached signatures are needed, validate COSE_Sign1 versus JWS with the real consumer libraries and independently reviewed schema/algorithm profile.
+5. Set numeric bounds for certificate lifetime, renewal overlap, revocation/disablement propagation, clock skew, response expiry, and historical verification.
+6. Confirm that the production ingress and gateway preserve opaque TLS pass-through and that the destination service actually terminates the session.
+
+**Status:** Provider-neutral authentication and response-authentication defaults are selected for the reference design. Provider, trust roots, client inventory, operational bounds, detached-signature format/algorithm (if needed), production topology, and independent cryptographic/protocol review remain open. No production service-key directory, signer, verifier, or protocol implementation is authorized.
