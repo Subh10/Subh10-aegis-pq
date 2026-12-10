@@ -343,3 +343,13 @@ For the reference profile, the client and destination application service termin
 **Deployment status remains OPEN:** the actual production gateway, ingress path, client TLS stacks, and pass-through compatibility have not been identified or tested. Before production approval, run an integration test through the real gateway and prove that TLS terminates only at the destination. If the real deployment requires L7 termination, stop and reopen the architecture assessment; do not silently substitute backend re-encryption.
 
 This owner confirmation does not close identity/certificate lifecycle, detached-response authentication, durable idempotency/provider reconciliation, or independent cryptographic/protocol review. It does not authorize production implementation, merging, or production security claims.
+
+## 11.7 Proposed first gateway candidate: HAProxy TCP mode (2026-12-11)
+
+The first concrete pass-through gateway candidate is **HAProxy in Layer 4 `mode tcp`**, used as a single-destination byte-stream forwarder in the lab. This is a proposed test candidate only; it is not a production selection and has not yet been executed.
+
+The reference configuration and validation plan are in [`haproxy/README.md`](haproxy/README.md). The intended topology is client → HAProxy TCP listener → destination Rustls TLS server. HAProxy must not be configured with frontend TLS termination, backend TLS re-encryption, HTTP mode, or a frontend certificate/private key. The TLS server certificate and private key remain at the destination endpoint.
+
+The initial experiment intentionally gives up HTTP path routing, WAF inspection, header rewriting, and gateway visibility into HTTP application semantics. A TCP-level health check is only backend reachability, not proof of a valid TLS handshake or application health.
+
+**Acceptance remains OPEN:** pin the HAProxy release and image/binary digest; run the hybrid TLS harness through it; assert TLS 1.3 and X25519MLKEM768 at the endpoints; validate certificate identity; capture traffic on both sides; execute negative tests; and retain logs plus immutable CI evidence. No result is claimed by adding the template. Production platform, HAProxy operations, service discovery, HA/failover, and actual gateway compatibility remain unconfirmed.
