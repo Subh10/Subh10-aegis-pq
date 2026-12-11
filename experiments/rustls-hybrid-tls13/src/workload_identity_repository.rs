@@ -375,6 +375,70 @@ pub(crate) mod tests {
         (server.join().expect("server thread"), client_der)
     }
 
+    pub(crate) fn authenticated_hybrid_profile_peer(
+        tenant_id: String,
+        environment: String,
+        profile_id: String,
+    ) -> (crate::verifier_profile::AuthenticatedWorkloadConnection, Vec<u8>) {
+        use rustls::{
+            ClientConfig, ClientConnection, RootCertStore,
+            pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
+        };
+        use std::{net::{TcpListener, TcpStream}, sync::Arc, thread};
+
+        let server_identity = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("server certificate");
+        let server_cert = server_identity.cert.der().clone();
+        let server_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            server_identity.key_pair.serialize_der(),
+        ));
+        let client_identity = rcgen::generate_simple_self_signed(
+            vec!["worker.prod.workloads.example".to_owned()]
+        ).expect("client certificate");
+        let client_cert = client_identity.cert.der().clone();
+        let client_der = client_cert.as_ref().to_vec();
+        let client_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            client_identity.key_pair.serialize_der(),
+        ));
+
+        let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+        provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
+        let provider = Arc::new(provider);
+        let acceptor = crate::verifier_profile::WorkloadTlsAcceptor::new(
+            profile_id, 1, tenant_id, environment, client_cert.clone(),
+            vec![server_cert.clone()], server_key, provider.clone(),
+        ).expect("verifier-bound acceptor");
+
+        let mut server_roots = RootCertStore::empty();
+        server_roots.add(server_cert).expect("server root");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind listener");
+        let address = listener.local_addr().expect("listener address");
+        let server = thread::spawn(move || {
+            let (mut tcp, _) = listener.accept().expect("accept client");
+            let mut connection = acceptor.accept().expect("accept TLS connection");
+            while connection.is_handshaking() {
+                connection.complete_io(&mut tcp).expect("server handshake");
+            }
+            connection
+        });
+        let mut tcp = TcpStream::connect(address).expect("connect");
+        let client_config = Arc::new(
+            ClientConfig::builder_with_provider(provider)
+                .with_protocol_versions(&[&rustls::version::TLS13]).expect("TLS 1.3")
+                .with_root_certificates(server_roots)
+                .with_client_auth_cert(vec![client_cert], client_key)
+                .expect("client mTLS config"),
+        );
+        let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+        let mut client = ClientConnection::new(client_config, server_name).expect("client connection");
+        while client.is_handshaking() {
+            client.complete_io(&mut tcp).expect("client handshake");
+        }
+        drop(client);
+        drop(tcp);
+        (server.join().expect("server thread"), client_der)
+    }
+
     #[tokio::test]
     async fn postgres_revocation_is_checked_on_each_resolution() {
         use sqlx::postgres::PgPoolOptions;
