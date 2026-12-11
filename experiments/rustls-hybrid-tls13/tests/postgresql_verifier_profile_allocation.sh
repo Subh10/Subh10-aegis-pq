@@ -97,12 +97,15 @@ INSERT INTO aegis_authority.workload_verifier_profiles (
  tenant_id, profile_id, profile_version, version_reservation_id,
  issuer_id, environment, trust_anchor_sha256, status, not_before,
  not_after, created_by
-) VALUES (
- 'tenant-a', 'root-profile', :allocated_version, :'allocated_reservation_id',
- 'issuer-a', 'prod', decode(repeat('aa', 32), 'hex'), 'pending',
- clock_timestamp() - interval '1 hour', clock_timestamp() + interval '30 days',
- 'human:registrar-a'
-);
+)
+SELECT tenant_id, profile_id, profile_version, reservation_id,
+       issuer_id, environment, trust_anchor_sha256, 'pending',
+       not_before, not_after, created_by
+FROM aegis_authority.workload_verifier_profile_version_reservations
+WHERE tenant_id = 'tenant-a'
+  AND profile_id = 'root-profile'
+  AND profile_version = :allocated_version
+  AND reservation_id = :'allocated_reservation_id';
 COMMIT;
 SQL
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL' | grep -qx 1
