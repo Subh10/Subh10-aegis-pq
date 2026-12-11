@@ -200,5 +200,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - name: Apply migrations and test tenant/provider-ledger contracts
         run: bash experiments/rustls-hybrid-tls13/tests/postgresql_migration_smoke.sh
+      - name: Verify runtime workload identity revocation is checked per request
+        run: cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml workload_identity_repository::tests::postgres_revocation_is_checked_on_each_resolution -- --exact --nocapture
       - name: Test persisted authorization contract
         run: bash experiments/rustls-hybrid-tls13/tests/postgresql_authorization_contract.sh
