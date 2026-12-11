@@ -36,6 +36,7 @@ impl VerifierProfile {
 pub enum AcceptorError {
     InvalidProfile,
     InvalidTrustAnchor,
+    UnsupportedKeyExchange,
     InvalidServerConfig(rustls::Error),
     InvalidConnection(rustls::Error),
 }
@@ -64,6 +65,14 @@ impl WorkloadTlsAcceptor {
             || server_chain.is_empty()
         {
             return Err(AcceptorError::InvalidProfile);
+        }
+
+        // Do not merely reject classical negotiation at dispatch time: the
+        // acceptor itself must advertise only the approved hybrid group.
+        if provider.kx_groups.len() != 1
+            || provider.kx_groups[0].name() != NamedGroup::X25519MLKEM768
+        {
+            return Err(AcceptorError::UnsupportedKeyExchange);
         }
 
         let trust_anchor_sha256: [u8; 32] = Sha256::digest(trust_anchor.as_ref()).into();
