@@ -27,6 +27,48 @@ impl VerifiedTenantContext {
         }
         Ok(Self { tenant_id })
     }
+
+    pub(crate) fn tenant_id(&self) -> &str {
+        &self.tenant_id
+    }
+}
+
+/// Certificate-derived evidence extracted only from a completed TLS server
+/// connection. It is not an authorization decision; registry state must still
+/// be checked inside the privileged dispatch transaction.
+pub(crate) struct WorkloadPeerEvidence {
+    pub(crate) dns_san: String,
+    pub(crate) leaf_fingerprint: Vec<u8>,
+    pub(crate) presented_chain_fingerprints: Vec<Vec<u8>>,
+}
+
+pub(crate) fn peer_evidence(
+    connection: &ServerConnection,
+) -> Result<WorkloadPeerEvidence, IdentityError> {
+    if connection.is_handshaking() {
+        return Err(IdentityError::IncompleteHandshake);
+    }
+    if connection.protocol_version() != Some(ProtocolVersion::TLSv1_3)
+        || connection
+            .negotiated_key_exchange_group()
+            .map(|group| group.name())
+            != Some(NamedGroup::X25519MLKEM768)
+    {
+        return Err(IdentityError::WrongTlsProfile);
+    }
+    let chain = connection
+        .peer_certificates()
+        .filter(|certificates| !certificates.is_empty())
+        .ok_or(IdentityError::MissingPeerCertificate)?;
+    let leaf = &chain[0];
+    Ok(WorkloadPeerEvidence {
+        dns_san: canonical_dns_san(leaf)?,
+        leaf_fingerprint: sha256(leaf.as_ref()).to_vec(),
+        presented_chain_fingerprints: chain
+            .iter()
+            .map(|certificate| sha256(certificate.as_ref()).to_vec())
+            .collect(),
+    })
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
