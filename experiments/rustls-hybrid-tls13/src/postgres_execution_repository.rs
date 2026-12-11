@@ -248,7 +248,7 @@ impl PostgresExecutionRepository {
         claim: &ClaimedExecution,
     ) -> Result<bool, IdentityError> {
         connection.validate_hybrid_mtls().map_err(|_| IdentityError::WrongTlsProfile)?;
-        let profile = connection.profile();
+        let profile = connection.verifier_profile();
         let tenant_id = profile.tenant_id();
         let expected_environment = profile.environment();
         let (dns_san, leaf_fingerprint) = connection.peer_identity().map_err(|_| IdentityError::InvalidCertificate)?;
