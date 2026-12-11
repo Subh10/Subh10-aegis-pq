@@ -97,9 +97,9 @@ impl PostgresVerifierProfileRepository {
         set_verified_context(&mut tx, &registrar.tenant_id, &registrar.actor_subject_id).await?;
 
         let reservation: (i64, uuid::Uuid) = sqlx::query_as(
-            "SELECT allocated_version, allocated_reservation_id \
-             FROM aegis_authority.reserve_workload_verifier_profile_version(\
-               $1, $2, $3, $4, $5, $6, $7)"
+            r#"SELECT allocated_version, allocated_reservation_id
+             FROM aegis_authority.reserve_workload_verifier_profile_version(
+               $1, $2, $3, $4, $5, $6, $7)"#
         )
         .bind(&profile.profile_id)
         .bind(&profile.issuer_id)
@@ -115,17 +115,17 @@ impl PostgresVerifierProfileRepository {
         // values into the profile row. The INSERT trigger independently checks
         // every immutable field and consumes this exact reservation.
         let registered: Option<i64> = sqlx::query_scalar(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (\
-               tenant_id, profile_id, profile_version, version_reservation_id,\
-               issuer_id, environment, trust_anchor_sha256, status,\
-               not_before, not_after, created_by\
-             ) SELECT tenant_id, profile_id, profile_version, reservation_id,\
-                      issuer_id, environment, trust_anchor_sha256, 'pending',\
-                      not_before, not_after, created_by\
-               FROM aegis_authority.workload_verifier_profile_version_reservations\
-              WHERE tenant_id = $1 AND profile_id = $2 AND profile_version = $3\
-                AND reservation_id = $4 AND status = 'reserved'\
-             RETURNING profile_version"
+            r#"INSERT INTO aegis_authority.workload_verifier_profiles (
+               tenant_id, profile_id, profile_version, version_reservation_id,
+               issuer_id, environment, trust_anchor_sha256, status,
+               not_before, not_after, created_by
+             ) SELECT tenant_id, profile_id, profile_version, reservation_id,
+                      issuer_id, environment, trust_anchor_sha256, 'pending',
+                      not_before, not_after, created_by
+               FROM aegis_authority.workload_verifier_profile_version_reservations
+              WHERE tenant_id = $1 AND profile_id = $2 AND profile_version = $3
+                AND reservation_id = $4 AND status = 'reserved'
+             RETURNING profile_version"#
         )
         .bind(&registrar.tenant_id)
         .bind(&profile.profile_id)
@@ -159,8 +159,8 @@ async fn set_verified_context(
         return Err(sqlx::Error::Protocol("verified tenant and actor context are required".into()));
     }
     sqlx::query(
-        "SELECT set_config('aegis.tenant_id', $1, true), \
-                set_config('aegis.actor_subject_id', $2, true)"
+        r#"SELECT set_config('aegis.tenant_id', $1, true),
+                set_config('aegis.actor_subject_id', $2, true)"#
     )
     .bind(tenant_id)
     .bind(actor_subject_id)
@@ -232,12 +232,12 @@ mod tests {
         set_verified_context(&mut fixture, &tenant_id, &actor)
             .await.expect("set trusted issuer fixture context");
         sqlx::query(
-            "INSERT INTO aegis_authority.workload_trust_issuers (\
-               tenant_id,issuer_id,environment,trust_domain,issuer_name,\
-               certificate_fingerprint,status,not_before,not_after,created_by\
-             ) VALUES ($1,$2,'prod','runtime.workloads.example','runtime-test',$3,\
-               'active',clock_timestamp()-interval '1 hour',\
-               clock_timestamp()+interval '1 day',$4)"
+            r#"INSERT INTO aegis_authority.workload_trust_issuers (
+               tenant_id,issuer_id,environment,trust_domain,issuer_name,
+               certificate_fingerprint,status,not_before,not_after,created_by
+             ) VALUES ($1,$2,'prod','runtime.workloads.example','runtime-test',$3,
+               'active',clock_timestamp()-interval '1 hour',
+               clock_timestamp()+interval '1 day',$4)"#
         )
         .bind(&tenant_id)
         .bind(&issuer_id)
@@ -275,13 +275,13 @@ mod tests {
         set_verified_context(&mut verify, &tenant_id, &actor)
             .await.expect("set verification context");
         let rows: Vec<(i64, String, String)> = sqlx::query_as(
-            "SELECT p.profile_version, p.status, r.status \
-             FROM aegis_authority.workload_verifier_profiles p \
-             JOIN aegis_authority.workload_verifier_profile_version_reservations r \
-               ON r.tenant_id=p.tenant_id AND r.profile_id=p.profile_id \
-              AND r.profile_version=p.profile_version \
-              AND r.reservation_id=p.version_reservation_id \
-             WHERE p.tenant_id=$1 AND p.profile_id=$2 ORDER BY p.profile_version"
+            r#"SELECT p.profile_version, p.status, r.status
+             FROM aegis_authority.workload_verifier_profiles p
+             JOIN aegis_authority.workload_verifier_profile_version_reservations r
+               ON r.tenant_id=p.tenant_id AND r.profile_id=p.profile_id
+              AND r.profile_version=p.profile_version
+              AND r.reservation_id=p.version_reservation_id
+             WHERE p.tenant_id=$1 AND p.profile_id=$2 ORDER BY p.profile_version"#
         )
         .bind(&tenant_id)
         .bind(&profile_id)
