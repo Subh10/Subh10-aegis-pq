@@ -275,8 +275,8 @@ impl PostgresExecutionRepository {
             return Ok(false);
         }
 
-        // Global lock order: issuer -> workload -> certificate -> agent ->
-        // invocation binding -> grant -> execution intent. Lifecycle/revocation
+        // Global lock order: verifier profile -> issuer -> workload -> certificate ->
+        // agent -> invocation binding -> grant -> execution intent. Lifecycle/revocation
         // writers must use the same order for conflicting updates.
         // First discover the immutable relationship, then lock each mutable row
         // explicitly in the documented order. Every locked row is revalidated.
