@@ -93,9 +93,7 @@ CREATE TABLE aegis_authority.workload_certificates (
     CHECK (registration_not_after > registration_not_before),
     CHECK (registration_not_before >= certificate_not_before),
     CHECK (registration_not_after <= certificate_not_after),
-    CHECK (activated_at IS NULL OR activated_at >= created_at),
-    CHECK (revoked_at IS NULL OR revoked_at >= created_at),
-    CHECK (disabled_at IS NULL OR disabled_at >= created_at)
+    CHECK (disabled_at IS NULL OR disabled_at <= certificate_not_after)
 );
 
 CREATE INDEX workload_certificate_auth_lookup_idx
