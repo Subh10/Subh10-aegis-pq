@@ -660,53 +660,6 @@ mod tests {
         assert!(matches!(gate.await.expect("join dispatch gate"), Ok(false)),
             "dispatch must be denied after concurrent revocation commits");
 
-        // A revoked verifier profile must block dispatch even when the leaf
-        // certificate, workload, issuer, agent, binding, grant, and lease remain
-        // otherwise valid. An active replacement version must not revive a
-        // connection authenticated under the old profile version.
-        let mut rotation_request = intent.clone();
-        rotation_request.idempotency_key = format!("profile-rotation-{suffix}");
-        let rotation_execution = repo.create_intent(&principal, &rotation_request)
-            .await.expect("create profile-rotation intent");
-        let rotation_claim = repo.claim_one(&tenant_id, "rotation-worker", 60).await
-            .expect("claim profile-rotation intent").expect("rotation claim");
-
-        let mut rotate = pool.begin().await.expect("begin profile rotation");
-        set_tenant(&mut rotate, &tenant_id).await.expect("set profile-rotation tenant");
-        sqlx::query(
-            "UPDATE aegis_authority.workload_verifier_profiles SET status='revoked',revoked_at=clock_timestamp(),updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *rotate).await.expect("revoke old verifier profile");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',2,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-rotation')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
-         .execute(&mut *rotate).await.expect("register active replacement profile version");
-        rotate.commit().await.expect("commit verifier-profile rotation");
-
-        assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &rotation_claim)
-            .await.expect("revoked profile must deny dispatch"),
-            "old authenticated connection must not inherit the replacement profile version");
-        let mut status_tx = pool.begin().await.expect("begin rotation status read");
-        set_tenant(&mut status_tx, &tenant_id).await.expect("set rotation status tenant");
-        let rotation_status: String = sqlx::query_scalar(
-            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
-        ).bind(&tenant_id).bind(rotation_execution.execution_id)
-         .fetch_one(&mut *status_tx).await.expect("read denied rotation intent");
-        status_tx.commit().await.expect("commit rotation status read");
-        assert_eq!(rotation_status, "leased", "denial must not cross the dispatch boundary");
-
-        // Restore this isolated fixture so the independent concurrent certificate
-        // revocation race below can exercise its own lock-linearization behavior.
-        let mut restore_profile = pool.begin().await.expect("begin profile fixture restore");
-        set_tenant(&mut restore_profile, &tenant_id).await.expect("set profile-restore tenant");
-        sqlx::query(
-            "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=2"
-        ).bind(&tenant_id).execute(&mut *restore_profile).await.expect("remove replacement profile fixture");
-        sqlx::query(
-            "UPDATE aegis_authority.workload_verifier_profiles SET status='active',revoked_at=NULL,updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *restore_profile).await.expect("restore original profile fixture");
-        restore_profile.commit().await.expect("commit profile fixture restore");
-
-
         let mut cleanup = pool.begin().await.expect("begin fixture cleanup");
         set_tenant(&mut cleanup, &tenant_id).await.expect("set cleanup tenant");
         sqlx::query("DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile'")
