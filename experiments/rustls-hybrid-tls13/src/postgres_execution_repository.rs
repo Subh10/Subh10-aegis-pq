@@ -327,7 +327,7 @@ impl PostgresExecutionRepository {
             return Ok(false);
         };
 
-        let certificate: Option<Uuid> = sqlx::query_scalar(
+        let certificate: Option<String> = sqlx::query_scalar(
             "SELECT certificate_id FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND certificate_id=$2 AND workload_id=$3 AND issuer_id=$4 AND environment=$5 AND dns_san=$6 AND certificate_fingerprint=$7 AND status='active' AND certificate_not_before <= clock_timestamp() AND certificate_not_after > clock_timestamp() AND registration_not_before <= clock_timestamp() AND registration_not_after > clock_timestamp() FOR SHARE"
         )
         .bind(tenant_id)
