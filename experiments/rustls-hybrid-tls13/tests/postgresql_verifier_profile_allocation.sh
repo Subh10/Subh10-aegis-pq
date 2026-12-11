@@ -81,7 +81,7 @@ SELECT count(*) FROM aegis_authority.workload_verifier_profile_version_reservati
    AND status='consumed';
 SQL
 
-# Allocate and consume version 5 through the invoker-rights allocator.
+# Allocate and consume version 5 through the restricted server-side allocator.
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 SET LOCAL ROLE aegis_allocator_test;
@@ -91,7 +91,8 @@ SELECT * FROM aegis_authority.reserve_workload_verifier_profile_version(
  'root-profile', 'issuer-a', 'prod', decode(repeat('aa', 32), 'hex'),
  clock_timestamp() - interval '1 hour', clock_timestamp() + interval '30 days',
  'rotation'
-) \gset
+)
+\gset
 INSERT INTO aegis_authority.workload_verifier_profiles (
  tenant_id, profile_id, profile_version, version_reservation_id,
  issuer_id, environment, trust_anchor_sha256, status, not_before,
