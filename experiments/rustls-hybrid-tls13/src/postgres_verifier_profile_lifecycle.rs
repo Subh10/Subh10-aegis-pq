@@ -186,12 +186,11 @@ impl PostgresVerifierProfileLifecycleRepository {
                   AND profile_id = $2
                   AND profile_version = $3
                   AND row_version = $6
-                  AND status = CASE
-                      WHEN $4 = 'active' THEN 'pending'
-                      WHEN $4 = 'disabled' THEN 'active'
-                      WHEN $4 = 'revoked' THEN 'disabled'
-                      ELSE 'invalid'
-                  END
+                  AND (
+                      ($4 = 'active' AND status = 'pending')
+                      OR ($4 = 'disabled' AND status = 'active')
+                      OR ($4 = 'revoked' AND status IN ('active', 'disabled'))
+                  )
                 RETURNING status, row_version"#
         )
         .bind(&context.tenant_id)
