@@ -143,7 +143,7 @@ fn tls13_hybrid_mtls_resumption_preserves_peer_identity_and_uses_psk_dhe() {
         let group = connection
             .negotiated_key_exchange_group()
             .expect("full and resumed handshakes must negotiate a key-exchange group");
-        assert_eq!(group.name(), "X25519MLKEM768");
+        assert_eq!(group, rustls::NamedGroup::X25519MLKEM768);
 
         read_marker(&mut connection, &mut stream);
         drop(connection);
