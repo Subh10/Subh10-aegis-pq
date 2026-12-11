@@ -283,37 +283,66 @@ impl PostgresExecutionRepository {
         // Global lock order: issuer -> workload -> certificate -> agent ->
         // invocation binding -> grant -> execution intent. Lifecycle/revocation
         // writers must use the same order for conflicting updates.
-        let registered: Option<(String, String)> = sqlx::query_as(
-            "SELECT wi.workload_id, wi.principal_subject_id \
-             FROM aegis_authority.workload_certificates AS wc \
-             JOIN aegis_authority.workload_identities AS wi \
-               ON wi.tenant_id=wc.tenant_id AND wi.workload_id=wc.workload_id \
-              AND wi.environment=wc.environment AND wi.dns_san=wc.dns_san \
-             JOIN aegis_authority.workload_trust_issuers AS issuer \
-               ON issuer.tenant_id=wc.tenant_id AND issuer.issuer_id=wc.issuer_id \
-              AND issuer.environment=wc.environment \
-             WHERE wc.tenant_id=$1 AND wc.environment=$2 AND wc.dns_san=$3 \
-               AND wc.certificate_fingerprint=$4 \
-               AND issuer.certificate_fingerprint=ANY($5::bytea[]) \
-               AND wc.status='active' AND wi.status='active' AND issuer.status='active' \
-               AND wc.certificate_not_before <= clock_timestamp() \
-               AND wc.certificate_not_after > clock_timestamp() \
-               AND wc.registration_not_before <= clock_timestamp() \
-               AND wc.registration_not_after > clock_timestamp() \
-               AND issuer.not_before <= clock_timestamp() AND issuer.not_after > clock_timestamp() \
-             FOR SHARE OF issuer, wi, wc"
+        // First discover the immutable relationship, then lock each mutable row
+        // explicitly in the documented order. Every locked row is revalidated.
+        let registry_keys: Option<(String, String, String)> = sqlx::query_as(
+            "SELECT certificate_id, workload_id, issuer_id FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND environment=$2 AND dns_san=$3 AND certificate_fingerprint=$4"
         )
         .bind(tenant_id)
         .bind(expected_environment)
         .bind(&evidence.dns_san)
         .bind(&evidence.leaf_fingerprint)
-        .bind(&evidence.presented_chain_fingerprints)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((_workload_id, authenticated_subject)) = registered else {
+        let Some((certificate_id, workload_id, issuer_id)) = registry_keys else {
             tx.rollback().await?;
             return Ok(false);
         };
+
+        let issuer: Option<Vec<u8>> = sqlx::query_scalar(
+            "SELECT certificate_fingerprint FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2 AND environment=$3 AND status='active' AND not_before <= clock_timestamp() AND not_after > clock_timestamp() AND certificate_fingerprint=ANY($4::bytea[]) FOR SHARE"
+        )
+        .bind(tenant_id)
+        .bind(&issuer_id)
+        .bind(expected_environment)
+        .bind(&evidence.presented_chain_fingerprints)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if issuer.is_none() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        let workload: Option<(String, String)> = sqlx::query_as(
+            "SELECT workload_id,principal_subject_id FROM aegis_authority.workload_identities WHERE tenant_id=$1 AND workload_id=$2 AND environment=$3 AND dns_san=$4 AND status='active' FOR SHARE"
+        )
+        .bind(tenant_id)
+        .bind(&workload_id)
+        .bind(expected_environment)
+        .bind(&evidence.dns_san)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((locked_workload_id, authenticated_subject)) = workload else {
+            tx.rollback().await?;
+            return Ok(false);
+        };
+
+        let certificate: Option<Uuid> = sqlx::query_scalar(
+            "SELECT certificate_id FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND certificate_id=$2 AND workload_id=$3 AND issuer_id=$4 AND environment=$5 AND dns_san=$6 AND certificate_fingerprint=$7 AND status='active' AND certificate_not_before <= clock_timestamp() AND certificate_not_after > clock_timestamp() AND registration_not_before <= clock_timestamp() AND registration_not_after > clock_timestamp() FOR SHARE"
+        )
+        .bind(tenant_id)
+        .bind(&certificate_id)
+        .bind(&locked_workload_id)
+        .bind(&issuer_id)
+        .bind(expected_environment)
+        .bind(&evidence.dns_san)
+        .bind(&evidence.leaf_fingerprint)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if certificate.is_none() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
         if authenticated_subject != subject_id {
             tx.rollback().await?;
             return Ok(false);
