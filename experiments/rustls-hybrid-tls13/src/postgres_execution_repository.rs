@@ -1026,6 +1026,48 @@ mod tests {
         positive_status_tx.commit().await.expect("commit positive status read");
         assert_eq!(positive_status, "dispatching", "positive control is only the durable database boundary");
 
+        // Concurrent verifier-profile revocation: hold the profile row's
+        // UPDATE lock before dispatch begins. The dispatch transaction must
+        // block on its FOR SHARE read, then observe the committed revocation
+        // and leave the intent leased. This proves the profile row participates
+        // in the same database authorization linearization point.
+        let mut race_request = intent.clone();
+        race_request.idempotency_key = format!("profile-revoke-race-{suffix}");
+        let race_execution = repo.create_intent(&principal, &race_request)
+            .await.expect("create profile-revocation race intent");
+        let race_claim = repo.claim_one(&tenant_id, "profile-revoke-race-worker", 60).await
+            .expect("claim profile-revocation race intent").expect("race claim");
+
+        let mut revoke_profile = pool.begin().await.expect("begin concurrent profile revocation");
+        set_tenant(&mut revoke_profile, &tenant_id).await.expect("set profile-revocation tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_verifier_profiles SET status='revoked',revoked_at=clock_timestamp(),updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
+        ).bind(&tenant_id).execute(&mut *revoke_profile).await
+         .expect("hold verifier-profile revocation row lock");
+
+        let gate_pool = pool.clone();
+        let gate = tokio::spawn(async move {
+            PostgresExecutionRepository::new(gate_pool)
+                .begin_dispatch_with_authenticated_workload(&connection, &race_claim)
+                .await
+        });
+        let wait_for_profile_lock = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%workload_verifier_profiles%' AND query LIKE '%FOR SHARE%')"
+                ).fetch_one(&pool).await.expect("inspect verifier-profile lock wait");
+                if waiting { break; }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await;
+        assert!(wait_for_profile_lock.is_ok(),
+            "dispatch must wait on the concurrent verifier-profile revocation lock");
+
+        revoke_profile.commit().await.expect("commit verifier-profile revocation");
+        assert!(matches!(gate.await.expect("join profile-revocation dispatch"), Ok(false)),
+            "dispatch must deny after verifier-profile revocation commits");
+        assert_still_leased(&pool, &tenant_id, race_execution.execution_id).await;
+
         let _ = created;
         pool.close().await;
     }
