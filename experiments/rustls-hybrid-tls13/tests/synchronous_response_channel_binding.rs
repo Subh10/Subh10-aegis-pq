@@ -91,6 +91,45 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 
+
+const RESPONSE_FIELDS: [&str; 10] = [
+    "request_id", "tenant", "principal", "operation", "resource",
+    "request_digest", "server_identity", "status", "result_digest", "channel_binding",
+];
+
+fn parse_canonical_response(raw: &[u8]) -> Result<Vec<(&str, &str)>, &'static str> {
+    if raw.is_empty() || raw.len() > 4096 {
+        return Err("invalid response length");
+    }
+    let text = std::str::from_utf8(raw).map_err(|_| "response is not UTF-8")?;
+    if !text.is_ascii() || text.bytes().any(|byte| !(0x20..=0x7e).contains(&byte)) {
+        return Err("response contains non-printable or non-ASCII bytes");
+    }
+    let parts: Vec<&str> = text.split('|').collect();
+    if parts.len() != RESPONSE_FIELDS.len() {
+        return Err("missing, duplicate, or unknown response field");
+    }
+    let mut parsed = Vec::with_capacity(parts.len());
+    for (part, expected_key) in parts.iter().zip(RESPONSE_FIELDS.iter()) {
+        let (key, value) = part.split_once('=').ok_or("malformed response field")?;
+        if key != *expected_key || value.is_empty() || value.contains('=') {
+            return Err("non-canonical response field");
+        }
+        parsed.push((key, value));
+    }
+    let status = parsed[7].1;
+    if status != "committed" && status != "rejected" {
+        return Err("invalid terminal status");
+    }
+    let binding = parsed[9].1;
+    if binding.len() != 64
+        || !binding.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err("invalid channel binding encoding");
+    }
+    Ok(parsed)
+}
+
 fn expected_response(channel_binding: &[u8; BINDING_LEN]) -> Vec<u8> {
     format!(
         "request_id=request-7|tenant=tenant-a|principal=service-a|operation=invoice.pay|resource=invoice-42|request_digest=sha256:request|server_identity=localhost|status=committed|result_digest=sha256:result|channel_binding={}",
@@ -100,7 +139,7 @@ fn expected_response(channel_binding: &[u8; BINDING_LEN]) -> Vec<u8> {
 }
 
 fn response_matches_original_channel(response: &[u8], channel_binding: &[u8; BINDING_LEN]) -> bool {
-    response == expected_response(channel_binding)
+    parse_canonical_response(response).is_ok() && response == expected_response(channel_binding)
 }
 
 #[test]
@@ -307,4 +346,26 @@ fn server_rejects_client_that_does_not_present_a_trusted_certificate() {
         client_rejected || server_rejected,
         "mandatory mTLS must reject a client with no trusted certificate"
     );
+}
+
+
+#[test]
+fn strict_response_parser_rejects_malformed_noncanonical_and_oversized_payloads() {
+    let valid = expected_response(&[0xabu8; BINDING_LEN]);
+    assert!(parse_canonical_response(&valid).is_ok());
+
+    let text = String::from_utf8(valid.clone()).expect("valid response UTF-8");
+    let cases = [
+        text.replace("tenant=tenant-a|", ""),
+        text.replace("tenant=tenant-a|", "tenant=tenant-a|tenant=tenant-a|"),
+        text.replace("tenant=tenant-a", "unknown=tenant-a"),
+        text.replace("status=committed", "status=pending"),
+        text.replace("channel_binding=", "channel_binding=XYZ"),
+        text.replace("request_id=request-7", "request_id=request-7=extra"),
+    ];
+    for malformed in cases {
+        assert!(parse_canonical_response(malformed.as_bytes()).is_err());
+    }
+    assert!(parse_canonical_response(&vec![b'a'; 4097]).is_err());
+    assert!(parse_canonical_response(&[0xff, 0xfe]).is_err());
 }
