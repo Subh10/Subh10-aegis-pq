@@ -30,12 +30,13 @@ CREATE TABLE aegis_authority.workload_identities (
     workload_id text NOT NULL,
     principal_subject_id text NOT NULL,
     environment text NOT NULL,
-    dns_san text NOT NULL
-        CHECK (length(dns_san) BETWEEN 3 AND 253)
-        CHECK (dns_san = lower(dns_san))
-        CHECK (dns_san !~ '[*:]'),
-        CHECK (dns_san !~ '[.]$')
-        CHECK (dns_san ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'),
+    dns_san text NOT NULL CHECK (
+        length(dns_san) BETWEEN 3 AND 253
+        AND dns_san = lower(dns_san)
+        AND dns_san !~ '[*: ]'
+        AND dns_san !~ '[.]$'
+        AND dns_san ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+    ),
     status text NOT NULL CHECK (status IN ('pending', 'active', 'disabled', 'revoked')),
     created_by text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
