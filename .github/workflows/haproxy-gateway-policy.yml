@@ -22,4 +22,4 @@ jobs:
       - name: Validate reference configuration
         run: python3 scripts/validate_haproxy_config.py deploy/haproxy/aegis-tcp.cfg
       - name: Test fail-closed policy checks
-        run: python3 -m unittest tests.test_haproxy_config -v
+        run: python3 -m unittest discover -s tests -p 'test_haproxy_config.py' -v
