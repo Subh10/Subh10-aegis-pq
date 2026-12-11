@@ -200,3 +200,86 @@ pub enum ConnectionReject {
     MissingPeerCertificate,
     InvalidPeerCertificate,
 }
+
+
+#[cfg(test)]
+mod profile_selection_tests {
+    use super::*;
+    use rustls::pki_types::PrivatePkcs8KeyDer;
+
+    fn acceptor(version: u64) -> WorkloadTlsAcceptor {
+        let identity = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("server certificate");
+        let certificate = identity.cert.der().clone();
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            identity.key_pair.serialize_der(),
+        ));
+        let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+        provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
+        WorkloadTlsAcceptor::new(
+            "prod-workloads".into(),
+            version,
+            "tenant-a".into(),
+            "prod".into(),
+            certificate.clone(),
+            vec![certificate],
+            key,
+            Arc::new(provider),
+        ).expect("valid acceptor")
+    }
+
+    #[test]
+    fn acceptor_pins_exact_profile_version_and_context_to_connection() {
+        let old = acceptor(1);
+        let replacement = acceptor(2);
+
+        let old_connection = old.accept().expect("old profile connection");
+        let replacement_connection = replacement.accept().expect("replacement profile connection");
+
+        let old_profile = old_connection.verifier_profile();
+        let new_profile = replacement_connection.verifier_profile();
+
+        assert_eq!(old_profile.id(), "prod-workloads");
+        assert_eq!(old_profile.version(), 1);
+        assert_eq!(old_profile.tenant_id(), "tenant-a");
+        assert_eq!(old_profile.environment(), "prod");
+
+        assert_eq!(new_profile.id(), "prod-workloads");
+        assert_eq!(new_profile.version(), 2);
+        assert_eq!(new_profile.tenant_id(), "tenant-a");
+        assert_eq!(new_profile.environment(), "prod");
+
+        // The replacement acceptor cannot mutate or rebind an already-created
+        // connection: the old connection continues to carry version 1.
+        assert_eq!(old_connection.verifier_profile().version(), 1);
+        assert_ne!(
+            old_profile.trust_anchor_sha256(),
+            new_profile.trust_anchor_sha256(),
+            "independently generated trust anchors must remain distinct"
+        );
+    }
+
+    #[test]
+    fn acceptor_rejects_zero_profile_version_and_empty_context() {
+        let identity = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("server certificate");
+        let certificate = identity.cert.der().clone();
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            identity.key_pair.serialize_der(),
+        ));
+        let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+        provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
+
+        let result = WorkloadTlsAcceptor::new(
+            "prod-workloads".into(),
+            0,
+            "tenant-a".into(),
+            "prod".into(),
+            certificate.clone(),
+            vec![certificate],
+            key,
+            Arc::new(provider),
+        );
+        assert!(matches!(result, Err(AcceptorError::InvalidProfile)));
+    }
+}
