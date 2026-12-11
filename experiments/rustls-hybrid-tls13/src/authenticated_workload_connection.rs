@@ -260,7 +260,7 @@ mod profile_selection_tests {
     }
 
     #[test]
-    fn acceptor_rejects_zero_profile_version_and_empty_context() {
+    fn acceptor_rejects_zero_profile_version() {
         let identity = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
             .expect("server certificate");
         let certificate = identity.cert.der().clone();
