@@ -46,7 +46,7 @@ pub struct WorkloadTlsAcceptor {
 }
 
 impl WorkloadTlsAcceptor {
-    pub fn new(
+    fn new(
         profile_id: String,
         profile_version: u64,
         tenant_id: String,
@@ -165,7 +165,7 @@ mod tests {
         thread,
     };
     use rcgen::{
-        BasicConstraints, Certificate, CertificateParams, IsCa, KeyPair, SanType,
+        BasicConstraints, CertificateParams, IsCa, KeyPair, SanType,
     };
     use rustls::{
         ClientConfig, ClientConnection,
@@ -226,9 +226,9 @@ mod tests {
 
     fn run_handshake(
         acceptor: WorkloadTlsAcceptor,
+        server_cert: CertificateDer<'static>,
         chain: ClientChain,
     ) -> Result<(VerifierProfile, usize), String> {
-        let (server_cert, server_key) = server_identity();
         // The acceptor uses its own independently configured single root.
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let address = listener.local_addr().expect("address");
@@ -277,7 +277,7 @@ mod tests {
         }
     }
 
-    fn acceptor(root: CertificateDer<'static>, tenant: &str) -> WorkloadTlsAcceptor {
+    fn acceptor(root: CertificateDer<'static>, tenant: &str) -> (WorkloadTlsAcceptor, CertificateDer<'static>) {
         let (server_cert, server_key) = server_identity();
         let mut provider = rustls::crypto::aws_lc_rs::default_provider();
         provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
@@ -291,14 +291,16 @@ mod tests {
             server_key,
             Arc::new(provider),
         )
-        .expect("acceptor")
+        .expect("acceptor");
+        (acceptor, server_cert)
     }
 
     #[test]
     fn binds_configured_root_when_client_omits_root_certificate() {
         let chain = make_client_chain();
         let expected_root = Sha256::digest(chain.root.as_ref()).into();
-        let result = run_handshake(acceptor(chain.root.clone(), "tenant-a"), chain)
+        let (acceptor, server_cert) = acceptor(chain.root.clone(), "tenant-a");
+        let result = run_handshake(acceptor, server_cert, chain)
             .expect("root-omission chain must validate");
         assert_eq!(result.0.id(), "profile-prod-root-a");
         assert_eq!(result.0.version(), 1);
@@ -313,7 +315,11 @@ mod tests {
         let chain = make_client_chain();
         let unrelated = make_client_chain();
         assert!(
-            run_handshake(acceptor(unrelated.root, "tenant-a"), chain).is_err(),
+            run_handshake(
+                acceptor(unrelated.root, "tenant-a").0,
+                acceptor(make_client_chain().root, "tenant-a").1,
+                chain,
+            ).is_err(),
             "untrusted chain must fail closed"
         );
     }
