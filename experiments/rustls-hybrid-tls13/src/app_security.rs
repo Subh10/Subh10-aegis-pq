@@ -494,7 +494,7 @@ mod tests {
         let mut response = response_for(&request);
         response.request_id = "request-other".to_owned();
         assert_eq!(
-            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
+            ResponseVerifier::default().verify(&allowed_policy(), &request, &response, "payments.internal", 1_010, 60),
             Err(ResponseReject::RequestIdMismatch)
         );
     }
@@ -505,7 +505,7 @@ mod tests {
         let mut response = response_for(&request);
         response.principal.tenant = "tenant-b".to_owned();
         assert_eq!(
-            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
+            ResponseVerifier::default().verify(&allowed_policy(), &request, &response, "payments.internal", 1_010, 60),
             Err(ResponseReject::PrincipalMismatch)
         );
     }
@@ -516,14 +516,14 @@ mod tests {
         let mut response = response_for(&request);
         response.operation = "invoice.refund".to_owned();
         assert_eq!(
-            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
+            ResponseVerifier::default().verify(&allowed_policy(), &request, &response, "payments.internal", 1_010, 60),
             Err(ResponseReject::OperationMismatch)
         );
 
         let mut response = response_for(&request);
         response.resource = "invoice-elsewhere".to_owned();
         assert_eq!(
-            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
+            ResponseVerifier::default().verify(&allowed_policy(), &request, &response, "payments.internal", 1_010, 60),
             Err(ResponseReject::ResourceMismatch)
         );
     }
@@ -534,14 +534,14 @@ mod tests {
         let mut response = response_for(&request);
         response.request_digest = "digest-tampered".to_owned();
         assert_eq!(
-            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
+            ResponseVerifier::default().verify(&allowed_policy(), &request, &response, "payments.internal", 1_010, 60),
             Err(ResponseReject::RequestDigestMismatch)
         );
 
         let mut response = response_for(&request);
         response.server_identity = "untrusted.internal".to_owned();
         assert_eq!(
-            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
+            ResponseVerifier::default().verify(&allowed_policy(), &request, &response, "payments.internal", 1_010, 60),
             Err(ResponseReject::ServerIdentityMismatch)
         );
     }
@@ -551,21 +551,21 @@ mod tests {
         let request = request("tenant-a", "service-a", "key-1", "digest-a");
         let response = response_for(&request);
         assert_eq!(
-            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_100, 60),
+            ResponseVerifier::default().verify(&allowed_policy(), &request, &response, "payments.internal", 1_100, 60),
             Err(ResponseReject::Stale)
         );
 
         let mut future = response_for(&request);
         future.created_at_unix = 1_011;
         assert_eq!(
-            ResponseVerifier::default().verify(&request, &future, "payments.internal", 1_010, 60),
+            ResponseVerifier::default().verify(&allowed_policy(), &request, &future, "payments.internal", 1_010, 60),
             Err(ResponseReject::FutureDated)
         );
 
         let mut pending = response_for(&request);
         pending.status = "pending".to_owned();
         assert_eq!(
-            ResponseVerifier::default().verify(&request, &pending, "payments.internal", 1_010, 60),
+            ResponseVerifier::default().verify(&allowed_policy(), &request, &pending, "payments.internal", 1_010, 60),
             Err(ResponseReject::InvalidStatus)
         );
     }
@@ -580,7 +580,7 @@ mod tests {
             Ok(())
         );
         assert_eq!(
-            verifier.verify(&request, &response, "payments.internal", 1_010, 60),
+            verifier.verify(&allowed_policy(), &request, &response, "payments.internal", 1_010, 60),
             Err(ResponseReject::DuplicateTerminalOutcome)
         );
     }
