@@ -208,3 +208,4 @@ mod tests {
             Err(ProfileRegistrationError::InvalidInput)
         ));
 }
+}
