@@ -634,10 +634,18 @@ mod tests {
         ).bind(&tenant_id).bind(&certificate_id)
          .execute(&mut *revoke).await.expect("stage certificate revocation");
 
+        // Use a distinct authenticated TLS connection for the spawned race so
+        // the original profile-pinned connection remains available for the
+        // subsequent verifier-profile revocation scenario.
+        let (race_raw_connection, _) =
+            crate::workload_identity_repository::tests::authenticated_hybrid_peer();
+        let race_connection = crate::authenticated_workload_connection::AuthenticatedWorkloadConnection::from_test_connection(
+            race_raw_connection, tenant_id.clone(), "prod".into(), "test-profile".into(), 1, anchor,
+        );
         let gate_pool = pool.clone();
         let gate = tokio::spawn(async move {
             PostgresExecutionRepository::new(gate_pool)
-                .begin_dispatch_with_authenticated_workload(&connection, &claim)
+                .begin_dispatch_with_authenticated_workload(&race_connection, &claim)
                 .await
         });
 
