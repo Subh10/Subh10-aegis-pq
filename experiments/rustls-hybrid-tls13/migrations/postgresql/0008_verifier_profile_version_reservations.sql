@@ -191,7 +191,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, aegis_authority
 SET row_security = on
-AS $
+AS $$
 DECLARE
     v_tenant_id text := nullif(current_setting('aegis.tenant_id', true), '');
     v_actor text := nullif(current_setting('aegis.actor_subject_id', true), '');
@@ -256,7 +256,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, aegis_authority
 SET row_security = on
-AS $
+AS $$
 DECLARE
     v_reservation aegis_authority.workload_verifier_profile_version_reservations%ROWTYPE;
 BEGIN
