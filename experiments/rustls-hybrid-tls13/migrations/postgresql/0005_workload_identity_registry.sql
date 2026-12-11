@@ -46,8 +46,6 @@ CREATE TABLE aegis_authority.workload_identities (
     row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
     PRIMARY KEY (tenant_id, workload_id),
     UNIQUE (tenant_id, workload_id, environment, dns_san),
-    CHECK (disabled_at IS NULL OR disabled_at >= created_at),
-    CHECK (revoked_at IS NULL OR revoked_at >= created_at)
 );
 
 CREATE INDEX workload_identity_lookup_idx
@@ -93,7 +91,6 @@ CREATE TABLE aegis_authority.workload_certificates (
     CHECK (registration_not_after > registration_not_before),
     CHECK (registration_not_before >= certificate_not_before),
     CHECK (registration_not_after <= certificate_not_after),
-    CHECK (disabled_at IS NULL OR disabled_at <= certificate_not_after)
 );
 
 CREATE INDEX workload_certificate_auth_lookup_idx
