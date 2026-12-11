@@ -14,6 +14,8 @@ PROVIDER_LEDGER_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migration
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$PROVIDER_LEDGER_MIGRATION"
 WORKLOAD_IDENTITY_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0005_workload_identity_registry.sql"
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$WORKLOAD_IDENTITY_MIGRATION"
+VERIFIER_PROFILE_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0006_workload_verifier_profiles.sql"
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$VERIFIER_PROFILE_MIGRATION"
 
 # Exercise RLS as a non-owner role; table owners/superusers bypass RLS unless FORCE is set,
 # so this explicitly switches to a least-privilege role.
@@ -74,6 +76,24 @@ INSERT INTO aegis_authority.workload_trust_issuers (
  'human:security-admin'
 );
 
+INSERT INTO aegis_authority.workload_verifier_profiles (
+ tenant_id, profile_id, profile_version, issuer_id, environment,
+ trust_anchor_sha256, status, not_before, not_after, created_by
+) VALUES (
+ 'tenant-a', 'profile-prod-root-a', 1, 'issuer-a', 'test',
+ decode(repeat('aa', 32), 'hex'), 'active',
+ clock_timestamp() - interval '1 hour', clock_timestamp() + interval '30 days',
+ 'human:security-admin'
+);
+
+INSERT INTO aegis_authority.workload_verifier_profile_audit_events (
+ tenant_id, event_id, profile_id, profile_version, event_type,
+ actor_subject_id, correlation_id, reason_code
+) VALUES (
+ 'tenant-a', 'profile-event-a', 'profile-prod-root-a', 1, 'profile_activated',
+ 'human:security-admin', 'profile-corr-a', 'smoke_test'
+);
+
 INSERT INTO aegis_authority.workload_identities (
  tenant_id, workload_id, principal_subject_id, environment, dns_san,
  status, created_by
@@ -105,6 +125,52 @@ INSERT INTO aegis_authority.workload_identity_audit_events (
  'cert-a', 'issuer-a', 'human:security-admin', 'workload-corr-a', 'smoke_test'
 );
 SQL
+
+# The verifier profile's anchor must be the configured registered issuer fingerprint.
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.workload_verifier_profiles (
+ tenant_id, profile_id, profile_version, issuer_id, environment,
+ trust_anchor_sha256, status, not_before, not_after, created_by
+) VALUES (
+ 'tenant-a', 'profile-wrong-root', 1, 'issuer-a', 'test',
+ decode(repeat('cc', 32), 'hex'), 'active',
+ clock_timestamp() - interval '1 hour', clock_timestamp() + interval '1 day',
+ 'human:attacker'
+);
+SQL
+then
+  echo "ERROR: verifier profile accepted a trust anchor not registered to its issuer" >&2
+  exit 1
+fi
+
+# Profile rows are visible only in the matching tenant context.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL' | grep -qx 1
+BEGIN;
+SET LOCAL ROLE aegis_tenant_test;
+SET LOCAL aegis.tenant_id = 'tenant-a';
+SELECT count(*) FROM aegis_authority.workload_verifier_profiles
+ WHERE profile_id = 'profile-prod-root-a' AND profile_version = 1 AND status = 'active';
+ROLLBACK;
+SQL
+
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL' | grep -qx 0
+BEGIN;
+SET LOCAL ROLE aegis_tenant_test;
+SET LOCAL aegis.tenant_id = 'tenant-b';
+SELECT count(*) FROM aegis_authority.workload_verifier_profiles
+ WHERE profile_id = 'profile-prod-root-a';
+ROLLBACK;
+SQL
+
+# Profile audit history is append-only.
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
+ UPDATE aegis_authority.workload_verifier_profile_audit_events
+ SET reason_code = 'tampered'
+ WHERE event_id = 'profile-event-a';
+"; then
+  echo "ERROR: verifier profile audit UPDATE unexpectedly succeeded" >&2
+  exit 1
+fi
 
 # Registry rows are visible only in the matching tenant context.
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL' | grep -qx 1
@@ -442,4 +508,4 @@ if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
   exit 1
 fi
 
-echo "PostgreSQL migrations 0001-0005, workload identity lifecycle, durable execution, tenant isolation, provider idempotency, and append-only evidence smoke checks passed."
+echo "PostgreSQL migrations 0001-0006, verifier profile registry, workload identity lifecycle, durable execution, tenant isolation, provider idempotency, and append-only evidence smoke checks passed."
