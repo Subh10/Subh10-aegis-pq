@@ -557,7 +557,7 @@ mod tests {
     #[tokio::test]
     async fn concurrent_certificate_revocation_wins_before_dispatch_linearization() {
         let Some(pool) = pool().await else { return };
-        let (connection, client_der) =
+        let (raw_connection, client_der) =
             crate::workload_identity_repository::tests::authenticated_hybrid_peer();
         let suffix = Uuid::new_v4().to_string();
         let tenant_id = format!("atomic-tenant-{suffix}");
@@ -569,6 +569,10 @@ mod tests {
         let grant_id = format!("grant-{suffix}");
         let subject_id = "worker-service".to_owned();
         let fingerprint = crate::workload_identity_repository::tests::sha256_for_test(&client_der);
+        let anchor: [u8; 32] = fingerprint.as_slice().try_into().expect("32-byte trust anchor fingerprint");
+        let connection = crate::authenticated_workload_connection::AuthenticatedWorkloadConnection::from_test_connection(
+            raw_connection, tenant_id.clone(), "prod".into(), "test-profile".into(), 1, anchor,
+        );
         let principal = VerifiedExecutionPrincipal::from_verified_context(
             tenant_id.clone(), "service".into(), subject_id.clone()
         ).expect("verified service principal");
@@ -579,6 +583,10 @@ mod tests {
             "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','test-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
         ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
          .execute(&mut *fixture).await.expect("insert issuer");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
+         .execute(&mut *fixture).await.expect("insert verifier profile");
         sqlx::query(
             "INSERT INTO aegis_authority.workload_identities (tenant_id,workload_id,principal_subject_id,environment,dns_san,status,created_by) VALUES ($1,$2,$3,'prod','worker.prod.workloads.example','active','test')"
         ).bind(&tenant_id).bind(&workload_id).bind(&subject_id)
@@ -627,11 +635,9 @@ mod tests {
          .execute(&mut *revoke).await.expect("stage certificate revocation");
 
         let gate_pool = pool.clone();
-        let gate_tenant = crate::workload_identity_repository::VerifiedTenantContext::from_verified_server_context(tenant_id.clone())
-            .expect("trusted tenant context");
         let gate = tokio::spawn(async move {
             PostgresExecutionRepository::new(gate_pool)
-                .begin_dispatch_with_authenticated_workload(&gate_tenant, &connection, "prod", &claim)
+                .begin_dispatch_with_authenticated_workload(&connection, &claim)
                 .await
         });
 
@@ -652,6 +658,8 @@ mod tests {
 
         let mut cleanup = pool.begin().await.expect("begin fixture cleanup");
         set_tenant(&mut cleanup, &tenant_id).await.expect("set cleanup tenant");
+        sqlx::query("DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile'")
+            .bind(&tenant_id).execute(&mut *cleanup).await.expect("delete verifier profile");
         sqlx::query("DELETE FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND certificate_id=$2")
             .bind(&tenant_id).bind(&certificate_id).execute(&mut *cleanup).await.expect("delete certificate");
         sqlx::query("DELETE FROM aegis_authority.workload_identities WHERE tenant_id=$1 AND workload_id=$2")
