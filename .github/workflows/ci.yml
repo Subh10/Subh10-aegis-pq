@@ -202,5 +202,11 @@ jobs:
         run: bash experiments/rustls-hybrid-tls13/tests/postgresql_migration_smoke.sh
       - name: Verify runtime workload identity revocation is checked per request
         run: cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml workload_identity_repository::tests::postgres_revocation_is_checked_on_each_resolution -- --exact --nocapture
+      - name: Format isolated TLS harness
+        run: cargo fmt --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml -- --check
+      - name: Verify atomic workload dispatch waits for concurrent revocation
+        run: cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml postgres_execution_repository::tests::concurrent_certificate_revocation_wins_before_dispatch_linearization -- --exact --nocapture
+      - name: Verify legacy dispatch rejects service-principal bypass
+        run: cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml postgres_execution_repository::tests::legacy_dispatch_rejects_service_principal_without_database_access -- --exact --nocapture
       - name: Test persisted authorization contract
         run: bash experiments/rustls-hybrid-tls13/tests/postgresql_authorization_contract.sh
