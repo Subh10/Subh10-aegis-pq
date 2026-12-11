@@ -9,6 +9,7 @@ pub mod postgres_execution_repository;
 pub mod provider_reconciliation;
 pub mod stripe_payment_intents;
 pub mod tool_execution;
+pub mod workload_identity_repository;
 
 #[cfg(test)]
 mod tests {
