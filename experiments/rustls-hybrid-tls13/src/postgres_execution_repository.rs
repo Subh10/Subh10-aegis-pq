@@ -513,6 +513,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn legacy_dispatch_rejects_service_principal_without_database_access() {
+        let pool = PgPoolOptions::new()
+            .connect_lazy("postgres://unused:unused@127.0.0.1:1/unused")
+            .expect("lazy pool");
+        let repo = PostgresExecutionRepository::new(pool);
+        let principal = VerifiedExecutionPrincipal::from_verified_context(
+            "tenant-test".into(),
+            "service".into(),
+            "service:worker-test".into(),
+        ).expect("verified service principal");
+        let claim = ClaimedExecution {
+            execution_id: Uuid::new_v4(),
+            fencing_token: 1,
+            lease_owner: "worker-test".into(),
+        };
+        assert!(!repo.begin_dispatch(&principal, &claim).await
+            .expect("legacy path denies service principal before DB access"));
+    }
+
+    #[tokio::test]
     async fn durable_intent_is_idempotent_and_claim_is_tenant_scoped() {
         let Some(pool) = pool().await else { return };
         let repo = PostgresExecutionRepository::new(pool.clone());
