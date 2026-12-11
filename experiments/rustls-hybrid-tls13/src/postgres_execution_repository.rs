@@ -649,10 +649,13 @@ mod tests {
         assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &rotation_claim)
             .await.expect("revoked profile must deny dispatch"),
             "old authenticated connection must not inherit the replacement profile version");
+        let mut status_tx = pool.begin().await.expect("begin rotation status read");
+        set_tenant(&mut status_tx, &tenant_id).await.expect("set rotation status tenant");
         let rotation_status: String = sqlx::query_scalar(
             "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
         ).bind(&tenant_id).bind(rotation_execution.execution_id)
-         .fetch_one(&pool).await.expect("read denied rotation intent");
+         .fetch_one(&mut *status_tx).await.expect("read denied rotation intent");
+        status_tx.commit().await.expect("commit rotation status read");
         assert_eq!(rotation_status, "leased", "denial must not cross the dispatch boundary");
 
         // Restore this isolated fixture so the independent concurrent certificate
