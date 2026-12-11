@@ -248,6 +248,10 @@ impl PostgresWorkloadIdentityRepository {
 pub(crate) mod tests {
     use super::*;
 
+    pub(crate) fn sha256_for_test(bytes: &[u8]) -> Vec<u8> {
+        sha256(bytes).to_vec()
+    }
+
     #[test]
     fn rejects_empty_trusted_tenant_context() {
         assert!(matches!(
