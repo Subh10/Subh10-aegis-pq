@@ -1,0 +1,177 @@
+//! Experimental server-owned TLS verifier-profile binding.
+//!
+//! The acceptor constructs the ServerConfig and the opaque connection wrapper
+//! together. Callers cannot attach or substitute profile metadata after the
+//! handshake. This is a harness boundary, not production PKI or middleware.
+
+use std::sync::Arc;
+
+use rustls::{
+    NamedGroup, ProtocolVersion, RootCertStore, ServerConfig, ServerConnection,
+    crypto::CryptoProvider,
+    pki_types::{CertificateDer, PrivateKeyDer},
+    server::WebPkiClientVerifier,
+};
+use sha2::{Digest, Sha256};
+use x509_parser::prelude::{FromDer, GeneralName};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerifierProfile {
+    id: String,
+    version: u64,
+    tenant_id: String,
+    environment: String,
+    trust_anchor_sha256: [u8; 32],
+}
+
+impl VerifierProfile {
+    pub fn id(&self) -> &str { &self.id }
+    pub fn version(&self) -> u64 { self.version }
+    pub fn tenant_id(&self) -> &str { &self.tenant_id }
+    pub fn environment(&self) -> &str { &self.environment }
+    pub fn trust_anchor_sha256(&self) -> &[u8; 32] { &self.trust_anchor_sha256 }
+}
+
+#[derive(Debug)]
+pub enum AcceptorError {
+    InvalidProfile,
+    InvalidTrustAnchor,
+    InvalidServerConfig(rustls::Error),
+    InvalidConnection(rustls::Error),
+}
+
+/// Owns the exact single-root verifier configuration associated with a profile.
+pub struct WorkloadTlsAcceptor {
+    config: Arc<ServerConfig>,
+    profile: VerifierProfile,
+}
+
+impl WorkloadTlsAcceptor {
+    fn new(
+        profile_id: String,
+        profile_version: u64,
+        tenant_id: String,
+        environment: String,
+        trust_anchor: CertificateDer<'static>,
+        server_chain: Vec<CertificateDer<'static>>,
+        server_key: PrivateKeyDer<'static>,
+        provider: Arc<CryptoProvider>,
+    ) -> Result<Self, AcceptorError> {
+        if profile_id.trim().is_empty()
+            || profile_version == 0
+            || tenant_id.trim().is_empty()
+            || environment.trim().is_empty()
+            || server_chain.is_empty()
+        {
+            return Err(AcceptorError::InvalidProfile);
+        }
+
+        let trust_anchor_sha256: [u8; 32] = Sha256::digest(trust_anchor.as_ref()).into();
+        let mut roots = RootCertStore::empty();
+        roots.add(trust_anchor).map_err(|_| AcceptorError::InvalidTrustAnchor)?;
+
+        let verifier = WebPkiClientVerifier::builder_with_provider(
+            Arc::new(roots),
+            provider.clone(),
+        )
+        .build()
+        .map_err(|_| AcceptorError::InvalidTrustAnchor)?;
+
+        let config = ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .map_err(AcceptorError::InvalidServerConfig)?
+            .with_client_cert_verifier(verifier)
+            .with_single_cert(server_chain, server_key)
+            .map_err(AcceptorError::InvalidServerConfig)?;
+
+        Ok(Self {
+            config: Arc::new(config),
+            profile: VerifierProfile {
+                id: profile_id,
+                version: profile_version,
+                tenant_id,
+                environment,
+                trust_anchor_sha256,
+            },
+        })
+    }
+
+    /// The returned connection is inseparably associated with this acceptor's
+    /// verifier profile; there is no API to supply a profile at connection time.
+    pub fn accept(&self) -> Result<AuthenticatedWorkloadConnection, AcceptorError> {
+        let connection = ServerConnection::new(Arc::clone(&self.config))
+            .map_err(AcceptorError::InvalidConnection)?;
+        Ok(AuthenticatedWorkloadConnection {
+            connection,
+            profile: self.profile.clone(),
+        })
+    }
+}
+
+/// Opaque connection evidence. Its fields and constructor remain private.
+pub struct AuthenticatedWorkloadConnection {
+    connection: ServerConnection,
+    profile: VerifierProfile,
+}
+
+impl AuthenticatedWorkloadConnection {
+    pub fn is_handshaking(&self) -> bool { self.connection.is_handshaking() }
+
+    pub fn complete_io<S: std::io::Read + std::io::Write>(
+        &mut self,
+        stream: &mut S,
+    ) -> std::io::Result<(usize, usize)> {
+        self.connection.complete_io(stream)
+    }
+
+    pub(crate) fn profile(&self) -> &VerifierProfile { &self.profile }
+
+    pub(crate) fn peer_identity(&self) -> Result<(String, Vec<u8>), ConnectionReject> {
+        self.validate_hybrid_mtls()?;
+        let leaf = self.connection.peer_certificates().and_then(|chain| chain.first()).ok_or(ConnectionReject::MissingPeerCertificate)?;
+        let (remaining, certificate) = x509_parser::prelude::X509Certificate::from_der(leaf.as_ref()).map_err(|_| ConnectionReject::InvalidPeerCertificate)?;
+        if !remaining.is_empty() { return Err(ConnectionReject::InvalidPeerCertificate); }
+        let san = certificate.subject_alternative_name().map_err(|_| ConnectionReject::InvalidPeerCertificate)?.ok_or(ConnectionReject::InvalidPeerCertificate)?;
+        let names: Vec<&str> = san.value.general_names.iter().filter_map(|name| match name { x509_parser::prelude::GeneralName::DNSName(value) => Some(*value), _ => None }).collect();
+        if names.len() != 1 { return Err(ConnectionReject::InvalidPeerCertificate); }
+        let name = names[0];
+        if name.is_empty() || name.len() > 253 || name.contains('*') || name.contains(':') || name.ends_with('.') || name != name.to_ascii_lowercase() || !name.contains('.') { return Err(ConnectionReject::InvalidPeerCertificate); }
+        Ok((name.to_owned(), sha2::Sha256::digest(leaf.as_ref()).to_vec()))
+    }
+
+    pub(crate) fn server_connection(&self) -> &ServerConnection { &self.connection }
+
+    /// Available only after a completed mandatory-mTLS handshake with the
+    /// required TLS profile. The profile metadata came from the owning acceptor.
+    pub fn validate_hybrid_mtls(&self) -> Result<(), ConnectionReject> {
+        if self.connection.is_handshaking() {
+            return Err(ConnectionReject::HandshakeIncomplete);
+        }
+        if self.connection.protocol_version() != Some(ProtocolVersion::TLSv1_3)
+            || self.connection.negotiated_key_exchange_group().map(|g| g.name())
+                != Some(NamedGroup::X25519MLKEM768)
+        {
+            return Err(ConnectionReject::WrongTlsProfile);
+        }
+        if self.connection.peer_certificates().is_none_or(|chain| chain.is_empty()) {
+            return Err(ConnectionReject::MissingPeerCertificate);
+        }
+        Ok(())
+    }
+
+    pub fn peer_chain_len(&self) -> Result<usize, ConnectionReject> {
+        self.validate_hybrid_mtls()?;
+        Ok(self.connection.peer_certificates().expect("validated peer chain").len())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConnectionReject {
+    HandshakeIncomplete,
+    WrongTlsProfile,
+    MissingPeerCertificate,
+    InvalidPeerCertificate,
+}
+
+#[cfg(test)]
+mod tests {
