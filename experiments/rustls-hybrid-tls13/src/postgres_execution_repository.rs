@@ -4,13 +4,13 @@
 //! providers; dispatch remains disabled until provider fencing/reconciliation
 //! has been independently implemented and reviewed.
 
-use rustls::server::ServerConnection;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::workload_identity_repository::{
-    IdentityError, VerifiedTenantContext, peer_evidence,
+    IdentityError, VerifiedTenantContext,
 };
+use crate::verifier_profile::AuthenticatedWorkloadConnection;
 
 async fn set_tenant(tx: &mut Transaction<'_, Postgres>, tenant_id: &str) -> Result<(), sqlx::Error> {
     if tenant_id.trim().is_empty() {
@@ -238,28 +238,66 @@ impl PostgresExecutionRepository {
         Ok(renewed.is_some())
     }
 
-    /// Authenticate the TLS workload and revalidate its registry state, agent
-    /// binding, grant, and lease in one PostgreSQL transaction immediately before
-    /// the dispatch-state transition. This method performs no provider/network I/O.
+    /// Revalidate an acceptor-bound TLS workload and its durable verifier profile,
+    /// issuer, certificate, agent binding, grant, and lease in one PostgreSQL
+    /// transaction immediately before dispatch. No provider/network I/O occurs.
     ///
-    /// The ServerConnection must have been configured with mandatory client
-    /// certificate verification and deployment-owned trust roots. Tenant and
-    /// environment must come from trusted server-side configuration.
+    /// The opaque connection can only be created by WorkloadTlsAcceptor. Tenant
+    /// and environment are compared with trusted server-side context and the
+    /// profile captured by the acceptor; neither is accepted as request metadata.
     pub async fn begin_dispatch_with_authenticated_workload(
         &self,
         tenant: &VerifiedTenantContext,
-        connection: &ServerConnection,
-        expected_environment: &str,
+        connection: &AuthenticatedWorkloadConnection,
         claim: &ClaimedExecution,
     ) -> Result<bool, IdentityError> {
-        if expected_environment.trim().is_empty() {
+        let profile = connection.profile();
+        if profile.tenant_id() != tenant.tenant_id()
+            || profile.environment().trim().is_empty()
+        {
             return Err(IdentityError::InvalidTrustedContext);
         }
-        let evidence = peer_evidence(connection)?;
+        let evidence = connection.validated_evidence()?;
         let tenant_id = tenant.tenant_id();
+        let expected_environment = profile.environment();
 
         let mut tx = self.pool.begin().await?;
         set_tenant(&mut tx, tenant_id).await?;
+
+        // The verifier profile's root is authoritative: it is captured by the
+        // acceptor that performed validation, not inferred from the peer chain.
+        let profile_issuer: Option<(String, Vec<u8>)> = sqlx::query_as(
+            "SELECT issuer_id,trust_anchor_sha256 FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id=$2 AND profile_version=$3 AND environment=$4 AND trust_anchor_sha256=$5 AND status='active' AND not_before <= clock_timestamp() AND not_after > clock_timestamp() FOR SHARE"
+        )
+        .bind(tenant_id)
+        .bind(profile.id())
+        .bind(profile.version())
+        .bind(expected_environment)
+        .bind(profile.trust_anchor_sha256().as_slice())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((profile_issuer_id, configured_anchor)) = profile_issuer else {
+            tx.rollback().await?;
+            return Ok(false);
+        };
+        if configured_anchor.as_slice() != profile.trust_anchor_sha256() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        let issuer_anchor: Option<Vec<u8>> = sqlx::query_scalar(
+            "SELECT certificate_fingerprint FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2 AND environment=$3 AND status='active' AND not_before <= clock_timestamp() AND not_after > clock_timestamp() AND certificate_fingerprint=$4 FOR SHARE"
+        )
+        .bind(tenant_id)
+        .bind(&profile_issuer_id)
+        .bind(expected_environment)
+        .bind(profile.trust_anchor_sha256().as_slice())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if issuer_anchor.is_none() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
 
         // Read immutable intent attributes to discover the authorization rows.
         // The intent is locked and rechecked after registry/authority locks.
@@ -298,17 +336,7 @@ impl PostgresExecutionRepository {
             tx.rollback().await?;
             return Ok(false);
         };
-
-        let issuer: Option<Vec<u8>> = sqlx::query_scalar(
-            "SELECT certificate_fingerprint FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2 AND environment=$3 AND status='active' AND not_before <= clock_timestamp() AND not_after > clock_timestamp() AND certificate_fingerprint=ANY($4::bytea[]) FOR SHARE"
-        )
-        .bind(tenant_id)
-        .bind(&issuer_id)
-        .bind(expected_environment)
-        .bind(&evidence.presented_chain_fingerprints)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if issuer.is_none() {
+        if issuer_id != profile_issuer_id {
             tx.rollback().await?;
             return Ok(false);
         }
@@ -542,11 +570,14 @@ mod tests {
     #[tokio::test]
     async fn concurrent_certificate_revocation_wins_before_dispatch_linearization() {
         let Some(pool) = pool().await else { return };
-        let (connection, client_der) =
-            crate::workload_identity_repository::tests::authenticated_hybrid_peer();
         let suffix = Uuid::new_v4().to_string();
         let tenant_id = format!("atomic-tenant-{suffix}");
         let issuer_id = format!("issuer-{suffix}");
+        let profile_id = format!("verifier-profile-{suffix}");
+        let (connection, client_der) =
+            crate::workload_identity_repository::tests::authenticated_hybrid_profile_peer(
+                tenant_id.clone(), "prod".to_owned(), profile_id.clone()
+            );
         let workload_id = format!("workload-{suffix}");
         let certificate_id = format!("certificate-{suffix}");
         let agent_id = format!("agent-{suffix}");
@@ -564,6 +595,10 @@ mod tests {
             "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','test-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
         ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
          .execute(&mut *fixture).await.expect("insert issuer");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,$2,1,$3,'prod',$4,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_id).bind(&profile_id).bind(&issuer_id).bind(fingerprint.clone())
+         .execute(&mut *fixture).await.expect("insert verifier profile");
         sqlx::query(
             "INSERT INTO aegis_authority.workload_identities (tenant_id,workload_id,principal_subject_id,environment,dns_san,status,created_by) VALUES ($1,$2,$3,'prod','worker.prod.workloads.example','active','test')"
         ).bind(&tenant_id).bind(&workload_id).bind(&subject_id)
@@ -616,7 +651,7 @@ mod tests {
             .expect("trusted tenant context");
         let gate = tokio::spawn(async move {
             PostgresExecutionRepository::new(gate_pool)
-                .begin_dispatch_with_authenticated_workload(&gate_tenant, &connection, "prod", &claim)
+                .begin_dispatch_with_authenticated_workload(&gate_tenant, &connection, &claim)
                 .await
         });
 
@@ -639,6 +674,8 @@ mod tests {
         set_tenant(&mut cleanup, &tenant_id).await.expect("set cleanup tenant");
         sqlx::query("DELETE FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND certificate_id=$2")
             .bind(&tenant_id).bind(&certificate_id).execute(&mut *cleanup).await.expect("delete certificate");
+        sqlx::query("DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id=$2")
+            .bind(&tenant_id).bind(&profile_id).execute(&mut *cleanup).await.expect("delete verifier profile");
         sqlx::query("DELETE FROM aegis_authority.workload_identities WHERE tenant_id=$1 AND workload_id=$2")
             .bind(&tenant_id).bind(&workload_id).execute(&mut *cleanup).await.expect("delete workload");
         sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
