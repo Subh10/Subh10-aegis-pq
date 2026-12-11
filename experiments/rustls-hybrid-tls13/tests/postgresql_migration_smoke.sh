@@ -18,6 +18,8 @@ VERIFIER_PROFILE_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migratio
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$VERIFIER_PROFILE_MIGRATION"
 VERIFIER_PROFILE_LIFECYCLE_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0007_verifier_profile_immutable_lifecycle.sql"
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$VERIFIER_PROFILE_LIFECYCLE_MIGRATION"
+VERIFIER_PROFILE_VERSION_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0008_verifier_profile_monotonic_versions.sql"
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$VERIFIER_PROFILE_VERSION_MIGRATION"
 
 # Exercise RLS as a non-owner role; table owners/superusers bypass RLS unless FORCE is set,
 # so this explicitly switches to a least-privilege role.
@@ -562,4 +564,134 @@ if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
   exit 1
 fi
 
-echo "PostgreSQL migrations 0001-0007, immutable verifier profile lifecycle and registry, workload identity lifecycle, durable execution, tenant isolation, provider idempotency, and append-only evidence smoke checks passed."
+
+# Monotonic verifier-profile versions: no gaps, duplicates, deletion/reuse, or
+# concurrent allocation collision. This is a separate profile family.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.workload_verifier_profiles (
+ tenant_id, profile_id, profile_version, issuer_id, environment,
+ trust_anchor_sha256, status, not_before, not_after, created_by
+) VALUES (
+ 'tenant-a', 'profile-version-test', 1, 'issuer-a', 'test',
+ decode(repeat('aa', 32), 'hex'), 'active',
+ clock_timestamp() - interval '1 hour', clock_timestamp() + interval '30 days',
+ 'human:security-admin'
+);
+SQL
+
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.workload_verifier_profiles (
+ tenant_id, profile_id, profile_version, issuer_id, environment,
+ trust_anchor_sha256, status, not_before, not_after, created_by
+) VALUES (
+ 'tenant-a', 'profile-version-test', 3, 'issuer-a', 'test',
+ decode(repeat('aa', 32), 'hex'), 'pending',
+ clock_timestamp() - interval '1 hour', clock_timestamp() + interval '30 days',
+ 'human:security-admin'
+);
+SQL
+then
+  echo "ERROR: verifier profile version gap unexpectedly accepted" >&2
+  exit 1
+fi
+
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.workload_verifier_profiles (
+ tenant_id, profile_id, profile_version, issuer_id, environment,
+ trust_anchor_sha256, status, not_before, not_after, created_by
+) VALUES (
+ 'tenant-a', 'profile-version-test', 2, 'issuer-a', 'test',
+ decode(repeat('aa', 32), 'hex'), 'pending',
+ clock_timestamp() - interval '1 hour', clock_timestamp() + interval '30 days',
+ 'human:security-admin'
+);
+SQL
+
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.workload_verifier_profiles (
+ tenant_id, profile_id, profile_version, issuer_id, environment,
+ trust_anchor_sha256, status, not_before, not_after, created_by
+) VALUES (
+ 'tenant-a', 'profile-version-test', 2, 'issuer-a', 'test',
+ decode(repeat('aa', 32), 'hex'), 'pending',
+ clock_timestamp() - interval '1 hour', clock_timestamp() + interval '30 days',
+ 'human:security-admin'
+);
+SQL
+then
+  echo "ERROR: duplicate verifier profile version unexpectedly accepted" >&2
+  exit 1
+fi
+
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
+ DELETE FROM aegis_authority.workload_verifier_profiles
+ WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-version-test' AND profile_version = 1;
+"; then
+  echo "ERROR: registered verifier profile version unexpectedly deleted" >&2
+  exit 1
+fi
+
+# Two independent transactions race to register version 3. The advisory lock
+# makes one commit; the second observes version 3 and must reject its duplicate.
+race_a="$(mktemp)"
+race_b="$(mktemp)"
+trap 'rm -f "$race_a" "$race_b"' EXIT
+set +e
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 >"$race_a" 2>&1 <<'SQL' &
+BEGIN;
+INSERT INTO aegis_authority.workload_verifier_profiles (
+ tenant_id, profile_id, profile_version, issuer_id, environment,
+ trust_anchor_sha256, status, not_before, not_after, created_by
+) VALUES (
+ 'tenant-a', 'profile-version-test', 3, 'issuer-a', 'test',
+ decode(repeat('aa', 32), 'hex'), 'pending',
+ clock_timestamp() - interval '1 hour', clock_timestamp() + interval '30 days',
+ 'human:security-admin'
+);
+SELECT pg_sleep(1);
+COMMIT;
+SQL
+pid_a=$!
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 >"$race_b" 2>&1 <<'SQL' &
+BEGIN;
+INSERT INTO aegis_authority.workload_verifier_profiles (
+ tenant_id, profile_id, profile_version, issuer_id, environment,
+ trust_anchor_sha256, status, not_before, not_after, created_by
+) VALUES (
+ 'tenant-a', 'profile-version-test', 3, 'issuer-a', 'test',
+ decode(repeat('aa', 32), 'hex'), 'pending',
+ clock_timestamp() - interval '1 hour', clock_timestamp() + interval '30 days',
+ 'human:security-admin'
+);
+SELECT pg_sleep(1);
+COMMIT;
+SQL
+pid_b=$!
+wait "$pid_a"; race_a_status=$?
+wait "$pid_b"; race_b_status=$?
+set -e
+if ! { [[ "$race_a_status" -eq 0 && "$race_b_status" -ne 0 ]] || [[ "$race_b_status" -eq 0 && "$race_a_status" -ne 0 ]]; }; then
+  echo "ERROR: concurrent verifier profile registration did not produce exactly one winner" >&2
+  cat "$race_a" "$race_b" >&2
+  exit 1
+fi
+
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align --command="
+ SELECT count(*) = 1 FROM aegis_authority.workload_verifier_profiles
+ WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-version-test' AND profile_version = 3;
+" | grep -qx t
+
+# The next sequential version is available only after version 3 commits.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.workload_verifier_profiles (
+ tenant_id, profile_id, profile_version, issuer_id, environment,
+ trust_anchor_sha256, status, not_before, not_after, created_by
+) VALUES (
+ 'tenant-a', 'profile-version-test', 4, 'issuer-a', 'test',
+ decode(repeat('aa', 32), 'hex'), 'pending',
+ clock_timestamp() - interval '1 hour', clock_timestamp() + interval '30 days',
+ 'human:security-admin'
+);
+SQL
+
+echo "PostgreSQL migrations 0001-0008, immutable verifier profile lifecycle, monotonic version allocation, and registry, workload identity lifecycle, durable execution, tenant isolation, provider idempotency, and append-only evidence smoke checks passed."
