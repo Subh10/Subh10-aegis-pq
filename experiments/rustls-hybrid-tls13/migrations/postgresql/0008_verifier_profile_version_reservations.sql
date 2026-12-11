@@ -328,12 +328,12 @@ CREATE POLICY tenant_isolation ON aegis_authority.workload_verifier_profile_rese
 DO $
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aegis_verifier_profile_allocator_owner') THEN
-        CREATE ROLE aegis_verifier_profile_allocator_owner NOLOGIN NOSUPERUSER NOBYPASSRLS;
+        EXECUTE 'CREATE ROLE aegis_verifier_profile_allocator_owner NOLOGIN NOSUPERUSER NOBYPASSRLS';
     END IF;
 END;
 $;
 
-GRANT USAGE ON SCHEMA aegis_authority TO aegis_verifier_profile_allocator_owner;
+GRANT USAGE, CREATE ON SCHEMA aegis_authority TO aegis_verifier_profile_allocator_owner;
 ALTER TABLE aegis_authority.workload_verifier_profile_counters
     OWNER TO aegis_verifier_profile_allocator_owner;
 ALTER TABLE aegis_authority.workload_verifier_profile_version_reservations
@@ -345,5 +345,6 @@ ALTER FUNCTION aegis_authority.reserve_workload_verifier_profile_version(
 ) OWNER TO aegis_verifier_profile_allocator_owner;
 ALTER FUNCTION aegis_authority.consume_verifier_profile_reservation()
     OWNER TO aegis_verifier_profile_allocator_owner;
+REVOKE CREATE ON SCHEMA aegis_authority FROM aegis_verifier_profile_allocator_owner;
 
 COMMIT;
