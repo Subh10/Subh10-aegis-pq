@@ -46,13 +46,14 @@ psql "$DATABASE_URL" --set ON_ERROR_STOP=1 \
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE aegis_allocator_test NOLOGIN;
 GRANT USAGE ON SCHEMA aegis_authority TO aegis_allocator_test;
-GRANT SELECT, INSERT, UPDATE, DELETE ON
+GRANT SELECT ON
  aegis_authority.workload_trust_issuers,
  aegis_authority.workload_verifier_profiles,
  aegis_authority.workload_verifier_profile_counters,
  aegis_authority.workload_verifier_profile_version_reservations,
  aegis_authority.workload_verifier_profile_reservation_events
  TO aegis_allocator_test;
+GRANT INSERT ON aegis_authority.workload_verifier_profiles TO aegis_allocator_test;
 GRANT EXECUTE ON FUNCTION aegis_authority.reserve_workload_verifier_profile_version(
  text, text, text, bytea, timestamptz, timestamptz, text
 ) TO aegis_allocator_test;
@@ -91,14 +92,6 @@ SELECT * FROM aegis_authority.reserve_workload_verifier_profile_version(
  clock_timestamp() - interval '1 hour', clock_timestamp() + interval '30 days',
  'rotation'
 ) \gset
-\if :{?allocated_version}
-\else
-  \quit 1
-\endif
-\if :allocated_version != 5
-  \echo 'expected first allocated version 5'
-  \quit 1
-\endif
 INSERT INTO aegis_authority.workload_verifier_profiles (
  tenant_id, profile_id, profile_version, version_reservation_id,
  issuer_id, environment, trust_anchor_sha256, status, not_before,
@@ -110,6 +103,10 @@ INSERT INTO aegis_authority.workload_verifier_profiles (
  'human:registrar-a'
 );
 COMMIT;
+SQL
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL' | grep -qx 1
+SELECT count(*) FROM aegis_authority.workload_verifier_profiles
+ WHERE tenant_id='tenant-a' AND profile_id='root-profile' AND profile_version=5;
 SQL
 
 # A reservation committed without registration is burned. The next allocation is 7.
