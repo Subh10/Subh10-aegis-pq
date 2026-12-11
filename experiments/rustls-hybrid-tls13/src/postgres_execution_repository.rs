@@ -570,11 +570,14 @@ mod tests {
     #[tokio::test]
     async fn concurrent_certificate_revocation_wins_before_dispatch_linearization() {
         let Some(pool) = pool().await else { return };
-        let (connection, client_der) =
-            crate::workload_identity_repository::tests::authenticated_hybrid_peer();
         let suffix = Uuid::new_v4().to_string();
         let tenant_id = format!("atomic-tenant-{suffix}");
         let issuer_id = format!("issuer-{suffix}");
+        let profile_id = format!("verifier-profile-{suffix}");
+        let (connection, client_der) =
+            crate::workload_identity_repository::tests::authenticated_hybrid_profile_peer(
+                tenant_id.clone(), "prod".to_owned(), profile_id.clone()
+            );
         let workload_id = format!("workload-{suffix}");
         let certificate_id = format!("certificate-{suffix}");
         let agent_id = format!("agent-{suffix}");
@@ -592,6 +595,10 @@ mod tests {
             "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','test-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
         ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
          .execute(&mut *fixture).await.expect("insert issuer");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,$2,1,$3,'prod',$4,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_id).bind(&profile_id).bind(&issuer_id).bind(fingerprint.clone())
+         .execute(&mut *fixture).await.expect("insert verifier profile");
         sqlx::query(
             "INSERT INTO aegis_authority.workload_identities (tenant_id,workload_id,principal_subject_id,environment,dns_san,status,created_by) VALUES ($1,$2,$3,'prod','worker.prod.workloads.example','active','test')"
         ).bind(&tenant_id).bind(&workload_id).bind(&subject_id)
@@ -667,6 +674,8 @@ mod tests {
         set_tenant(&mut cleanup, &tenant_id).await.expect("set cleanup tenant");
         sqlx::query("DELETE FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND certificate_id=$2")
             .bind(&tenant_id).bind(&certificate_id).execute(&mut *cleanup).await.expect("delete certificate");
+        sqlx::query("DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id=$2")
+            .bind(&tenant_id).bind(&profile_id).execute(&mut *cleanup).await.expect("delete verifier profile");
         sqlx::query("DELETE FROM aegis_authority.workload_identities WHERE tenant_id=$1 AND workload_id=$2")
             .bind(&tenant_id).bind(&workload_id).execute(&mut *cleanup).await.expect("delete workload");
         sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
