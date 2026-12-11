@@ -15,6 +15,14 @@ psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$PROVIDER_LEDGER_MIGRATION"
 WORKLOAD_IDENTITY_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0005_workload_identity_registry.sql"
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$WORKLOAD_IDENTITY_MIGRATION"
 
+# Exercise RLS as a non-owner role; table owners/superusers bypass RLS unless FORCE is set,
+# so this explicitly switches to a least-privilege role.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+CREATE ROLE aegis_tenant_test NOLOGIN;
+GRANT USAGE ON SCHEMA aegis_authority TO aegis_tenant_test;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA aegis_authority TO aegis_tenant_test;
+SQL
+
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
 INSERT INTO aegis_authority.agents (
     tenant_id, agent_id, display_name, purpose, owner_subject_id,
@@ -190,14 +198,6 @@ psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align --command="
  FROM aegis_authority.workload_certificates
  WHERE tenant_id = 'tenant-a' AND certificate_id = 'cert-a';
 " | grep -qx t
-
-# Exercise RLS as a non-owner role; table owners/superusers bypass RLS unless FORCE is set,
-# so this explicitly switches to a least-privilege role.
-psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
-CREATE ROLE aegis_tenant_test NOLOGIN;
-GRANT USAGE ON SCHEMA aegis_authority TO aegis_tenant_test;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA aegis_authority TO aegis_tenant_test;
-SQL
 
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL' | grep -qx 1
 BEGIN;
