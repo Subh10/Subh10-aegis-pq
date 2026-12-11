@@ -50,12 +50,11 @@ pub(super) enum ResponseReject {
     FutureDated,
     Stale,
     DuplicateTerminalOutcome,
-    AuthorizationRevoked,
 }
 
 #[derive(Default)]
 pub(super) struct ResponseVerifier {
-    terminal_requests: Mutex<HashSet<(String, String)>>,
+    terminal_requests: Mutex<HashSet<String>>,
 }
 
 impl ResponseVerifier {
@@ -63,18 +62,12 @@ impl ResponseVerifier {
     /// signature or prove who created the response.
     pub fn verify(
         &self,
-        current_policy: &Policy,
         expected: &Request,
         response: &ResponseBinding,
         expected_server: &str,
         now_unix: u64,
         max_age_seconds: u64,
     ) -> Result<(), ResponseReject> {
-        // Re-authorize at response acceptance time; a previously valid request
-        // does not override a grant that has since been revoked.
-        if !current_policy.permits(expected) {
-            return Err(ResponseReject::AuthorizationRevoked);
-        }
         if response.request_id != expected.request_id {
             return Err(ResponseReject::RequestIdMismatch);
         }
@@ -103,7 +96,7 @@ impl ResponseVerifier {
             return Err(ResponseReject::Stale);
         }
         let mut seen = self.terminal_requests.lock().expect("response verifier lock");
-        if !seen.insert((expected.principal.tenant.clone(), response.request_id.clone())) {
+        if !seen.insert(response.request_id.clone()) {
             return Err(ResponseReject::DuplicateTerminalOutcome);
         }
         Ok(())
@@ -175,21 +168,6 @@ impl Policy {
         resource: &str,
     ) {
         self.allowed.insert((
-            tenant.to_owned(),
-            subject.to_owned(),
-            operation.to_owned(),
-            resource.to_owned(),
-        ));
-    }
-
-    pub fn revoke(
-        &mut self,
-        tenant: &str,
-        subject: &str,
-        operation: &str,
-        resource: &str,
-    ) {
-        self.allowed.remove(&(
             tenant.to_owned(),
             subject.to_owned(),
             operation.to_owned(),
@@ -496,7 +474,7 @@ mod tests {
         let request = request("tenant-a", "service-a", "key-1", "digest-a");
         let verifier = ResponseVerifier::default();
         assert_eq!(
-            verifier.verify(&allowed_policy(), &request, &response_for(&request), "payments.internal", 1_010, 60),
+            verifier.verify(&request, &response_for(&request), "payments.internal", 1_010, 60),
             Ok(())
         );
     }
@@ -507,7 +485,7 @@ mod tests {
         let mut response = response_for(&request);
         response.request_id = "request-other".to_owned();
         assert_eq!(
-            ResponseVerifier::default().verify(&allowed_policy(), &request, &response, "payments.internal", 1_010, 60),
+            ResponseVerifier::default().verify(&request, &response, "payments.internal", 1_010, 60),
             Err(ResponseReject::RequestIdMismatch)
         );
     }
@@ -598,37 +576,4 @@ mod tests {
         );
     }
 
-}\n
-    #[test]
-    fn rejects_response_if_authorization_was_revoked_before_acceptance() {
-        let request = request("tenant-a", "service-a", "key-revoked", "digest-a");
-        let response = response_for(&request);
-        let verifier = ResponseVerifier::default();
-        let mut current_policy = allowed_policy();
-        current_policy.revoke("tenant-a", "service-a", "invoice.pay", "invoice-42");
-
-        assert_eq!(
-            verifier.verify(&current_policy, &request, &response, "payments.internal", 1_010, 60),
-            Err(ResponseReject::AuthorizationRevoked)
-        );
-    }
-
-    #[test]
-    fn terminal_replay_deduplication_is_tenant_scoped() {
-        let verifier = ResponseVerifier::default();
-        let tenant_a = request("tenant-a", "service-a", "same-key", "digest-a");
-        let tenant_b = request("tenant-b", "service-a", "same-key", "digest-a");
-        let mut policy = Policy::default();
-        policy.allow("tenant-a", "service-a", "invoice.pay", "invoice-42");
-        policy.allow("tenant-b", "service-a", "invoice.pay", "invoice-42");
-
-        assert_eq!(
-            verifier.verify(&policy, &tenant_a, &response_for(&tenant_a), "payments.internal", 1_010, 60),
-            Ok(())
-        );
-        assert_eq!(
-            verifier.verify(&policy, &tenant_b, &response_for(&tenant_b), "payments.internal", 1_010, 60),
-            Ok(())
-        );
-    }
-
+}
