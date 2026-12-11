@@ -624,6 +624,43 @@ mod tests {
         let claim = repo.claim_one(&tenant_id, "atomic-worker", 60).await
             .expect("claim intent").expect("one claim");
 
+        // A revoked verifier profile must block dispatch even when the leaf
+        // certificate, workload, issuer, agent, binding, grant, and lease remain
+        // otherwise valid. An active replacement version must not revive a
+        // connection authenticated under the old profile version.
+        let mut rotation_request = intent.clone();
+        rotation_request.idempotency_key = format!("profile-rotation-{suffix}");
+        let rotation_execution = repo.create_intent(&principal, &rotation_request)
+            .await.expect("create profile-rotation intent");
+        let rotation_claim = repo.claim_one(&tenant_id, "rotation-worker", 60).await
+            .expect("claim profile-rotation intent").expect("rotation claim");
+
+        sqlx::query(
+            "UPDATE aegis_authority.workload_verifier_profiles SET status='revoked',revoked_at=clock_timestamp(),updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
+        ).bind(&tenant_id).execute(&pool).await.expect("revoke old verifier profile");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',2,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-rotation')"
+        ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
+         .execute(&pool).await.expect("register active replacement profile version");
+
+        assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &rotation_claim)
+            .await.expect("revoked profile must deny dispatch"),
+            "old authenticated connection must not inherit the replacement profile version");
+        let rotation_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(rotation_execution.execution_id)
+         .fetch_one(&pool).await.expect("read denied rotation intent");
+        assert_eq!(rotation_status, "leased", "denial must not cross the dispatch boundary");
+
+        // Restore this isolated fixture so the independent concurrent certificate
+        // revocation race below can exercise its own lock-linearization behavior.
+        sqlx::query(
+            "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=2"
+        ).bind(&tenant_id).execute(&pool).await.expect("remove replacement profile fixture");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_verifier_profiles SET status='active',revoked_at=NULL,updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
+        ).bind(&tenant_id).execute(&pool).await.expect("restore original profile fixture");
+
         // Hold the certificate row in an uncommitted revocation. The dispatch
         // gate must block on its FOR SHARE lock, then observe the committed
         // revoked state and refuse the leased -> dispatching transition.
