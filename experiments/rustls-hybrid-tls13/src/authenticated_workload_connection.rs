@@ -115,6 +115,27 @@ pub struct AuthenticatedWorkloadConnection {
 }
 
 impl AuthenticatedWorkloadConnection {
+    #[cfg(test)]
+    pub(crate) fn from_test_connection(
+        connection: ServerConnection,
+        tenant_id: String,
+        environment: String,
+        profile_id: String,
+        profile_version: u64,
+        trust_anchor_sha256: [u8; 32],
+    ) -> Self {
+        Self {
+            connection,
+            profile: VerifierProfile {
+                id: profile_id,
+                version: profile_version,
+                tenant_id,
+                environment,
+                trust_anchor_sha256,
+            },
+        }
+    }
+
     pub fn is_handshaking(&self) -> bool { self.connection.is_handshaking() }
 
     pub fn complete_io<S: std::io::Read + std::io::Write>(
