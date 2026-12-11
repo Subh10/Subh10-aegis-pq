@@ -8,7 +8,7 @@
 //!
 //! This is experimental integration code, not a production PKI or deployment.
 
-use rustls::{pki_types::CertificateDer, server::ServerConnection, NamedGroup, ProtocolVersion};
+use rustls::{NamedGroup, ProtocolVersion, pki_types::CertificateDer, server::ServerConnection};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 use x509_parser::prelude::{FromDer, GeneralName, X509Certificate};
@@ -144,7 +144,9 @@ async fn set_tenant(
     tenant_id: &str,
 ) -> Result<(), sqlx::Error> {
     if tenant_id.trim().is_empty() {
-        return Err(sqlx::Error::Protocol("trusted tenant context is empty".into()));
+        return Err(sqlx::Error::Protocol(
+            "trusted tenant context is empty".into(),
+        ));
     }
     sqlx::query("SELECT set_config('aegis.tenant_id', $1, true)")
         .bind(tenant_id)
@@ -262,10 +264,9 @@ pub(crate) mod tests {
 
     #[test]
     fn extracts_only_one_canonical_dns_san_from_der_certificate() {
-        let identity = rcgen::generate_simple_self_signed(vec![
-            "worker.prod.workloads.example".to_owned(),
-        ])
-        .expect("generate certificate");
+        let identity =
+            rcgen::generate_simple_self_signed(vec!["worker.prod.workloads.example".to_owned()])
+                .expect("generate certificate");
         let cert: CertificateDer<'static> = identity.cert.der().clone();
         assert_eq!(
             canonical_dns_san(&cert).expect("canonical SAN"),
@@ -284,10 +285,7 @@ pub(crate) mod tests {
                 .expect("generate certificate");
             let cert: CertificateDer<'static> = identity.cert.der().clone();
             assert!(
-                matches!(
-                    canonical_dns_san(&cert),
-                    Err(IdentityError::InvalidDnsSan)
-                ),
+                matches!(canonical_dns_san(&cert), Err(IdentityError::InvalidDnsSan)),
                 "must reject {san}"
             );
         }
@@ -299,16 +297,18 @@ pub(crate) mod tests {
             pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
             server::WebPkiClientVerifier,
         };
-        use std::{net::{TcpListener, TcpStream}, sync::Arc, thread};
+        use std::{
+            net::{TcpListener, TcpStream},
+            sync::Arc,
+            thread,
+        };
 
-        let server_identity =
-            rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
-                .expect("server certificate");
+        let server_identity = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("server certificate");
         let server_cert: CertificateDer<'static> = server_identity.cert.der().clone();
-        let client_identity = rcgen::generate_simple_self_signed(vec![
-            "worker.prod.workloads.example".to_owned(),
-        ])
-        .expect("client certificate");
+        let client_identity =
+            rcgen::generate_simple_self_signed(vec!["worker.prod.workloads.example".to_owned()])
+                .expect("client certificate");
         let client_cert: CertificateDer<'static> = client_identity.cert.der().clone();
         let client_der = client_cert.as_ref().to_vec();
         let client_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
