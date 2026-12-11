@@ -188,7 +188,10 @@ CREATE FUNCTION aegis_authority.reserve_workload_verifier_profile_version(
 )
 RETURNS TABLE(allocated_version bigint, allocated_reservation_id uuid)
 LANGUAGE plpgsql
-AS $$
+SECURITY DEFINER
+SET search_path = pg_catalog, aegis_authority
+SET row_security = on
+AS $
 DECLARE
     v_tenant_id text := nullif(current_setting('aegis.tenant_id', true), '');
     v_actor text := nullif(current_setting('aegis.actor_subject_id', true), '');
@@ -243,11 +246,17 @@ $$;
 REVOKE ALL ON FUNCTION aegis_authority.reserve_workload_verifier_profile_version(
     text, text, text, bytea, timestamptz, timestamptz, text
 ) FROM PUBLIC;
+REVOKE ALL ON aegis_authority.workload_verifier_profile_counters,
+    aegis_authority.workload_verifier_profile_version_reservations,
+    aegis_authority.workload_verifier_profile_reservation_events FROM PUBLIC;
 
 CREATE FUNCTION aegis_authority.consume_verifier_profile_reservation()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $$
+SECURITY DEFINER
+SET search_path = pg_catalog, aegis_authority
+SET row_security = on
+AS $
 DECLARE
     v_reservation aegis_authority.workload_verifier_profile_version_reservations%ROWTYPE;
 BEGIN
