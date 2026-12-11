@@ -16,6 +16,8 @@ WORKLOAD_IDENTITY_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrati
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$WORKLOAD_IDENTITY_MIGRATION"
 VERIFIER_PROFILE_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0006_workload_verifier_profiles.sql"
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$VERIFIER_PROFILE_MIGRATION"
+VERIFIER_PROFILE_LIFECYCLE_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0007_verifier_profile_immutable_lifecycle.sql"
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$VERIFIER_PROFILE_LIFECYCLE_MIGRATION"
 
 # Exercise RLS as a non-owner role; table owners/superusers bypass RLS unless FORCE is set,
 # so this explicitly switches to a least-privilege role.
@@ -140,6 +142,45 @@ INSERT INTO aegis_authority.workload_verifier_profiles (
 SQL
 then
   echo "ERROR: verifier profile accepted a trust anchor not registered to its issuer" >&2
+  exit 1
+fi
+
+# Immutable verifier identity, trust anchor, and validity window cannot be edited in place.
+for mutation in "profile_version = 2" "issuer_id = 'issuer-other'" "trust_anchor_sha256 = decode(repeat('cc', 32), 'hex')" "not_after = not_after + interval '1 day'"; do
+  if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
+    UPDATE aegis_authority.workload_verifier_profiles
+    SET ${mutation}, row_version = row_version + 1, updated_at = clock_timestamp() + interval '1 second'
+    WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-prod-root-a' AND profile_version = 1;
+  "; then
+    echo "ERROR: immutable verifier profile field unexpectedly changed: ${mutation}" >&2
+    exit 1
+  fi
+done
+
+# Lifecycle transitions are one-way: active cannot be reactivated after disable;
+# every accepted update advances the row version exactly once.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+UPDATE aegis_authority.workload_verifier_profiles
+SET status = 'disabled', row_version = row_version + 1,
+    updated_at = clock_timestamp() + interval '1 second'
+WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-prod-root-a' AND profile_version = 1;
+SQL
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
+ UPDATE aegis_authority.workload_verifier_profiles
+ SET status = 'active', row_version = row_version + 1,
+     updated_at = clock_timestamp() + interval '2 seconds'
+ WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-prod-root-a' AND profile_version = 1;
+"; then
+  echo "ERROR: disabled verifier profile unexpectedly reactivated" >&2
+  exit 1
+fi
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
+ UPDATE aegis_authority.workload_verifier_profiles
+ SET status = 'revoked', row_version = row_version + 2,
+     updated_at = clock_timestamp() + interval '3 seconds'
+ WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-prod-root-a' AND profile_version = 1;
+"; then
+  echo "ERROR: verifier profile accepted a non-unit row_version increment" >&2
   exit 1
 fi
 
