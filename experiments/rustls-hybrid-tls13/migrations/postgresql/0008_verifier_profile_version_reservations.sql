@@ -88,7 +88,7 @@ ALTER TABLE aegis_authority.workload_verifier_profiles
 CREATE OR REPLACE FUNCTION aegis_authority.enforce_verifier_profile_immutability()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $$
 BEGIN
     IF NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
        OR NEW.profile_id IS DISTINCT FROM OLD.profile_id
@@ -129,7 +129,7 @@ BEGIN
 
     RETURN NEW;
 END;
-$;
+$$;
 
 INSERT INTO aegis_authority.workload_verifier_profile_version_reservations (
     tenant_id, profile_id, profile_version, reservation_id, issuer_id,
@@ -386,7 +386,7 @@ BEGIN
         EXECUTE 'CREATE ROLE aegis_verifier_profile_allocator_owner NOLOGIN NOSUPERUSER NOBYPASSRLS';
     END IF;
 END;
-$;
+$$;
 
 GRANT USAGE, CREATE ON SCHEMA aegis_authority TO aegis_verifier_profile_allocator_owner;
 ALTER TABLE aegis_authority.workload_verifier_profile_counters
