@@ -1026,6 +1026,43 @@ mod tests {
         positive_status_tx.commit().await.expect("commit positive status read");
         assert_eq!(positive_status, "dispatching", "positive control is only the durable database boundary");
 
+        // Authorized rotation overlap: register v2 in an uncommitted transaction
+        // while an already-authenticated connection remains pinned to v1. The
+        // v1 dispatch must evaluate the exact v1 row, not wait for or inherit v2.
+        // Both versions are active during the explicit overlap window.
+        let mut overlap_request = intent.clone();
+        overlap_request.idempotency_key = format!("profile-overlap-{suffix}");
+        let overlap_execution = repo.create_intent(&principal, &overlap_request)
+            .await.expect("create rotation-overlap intent");
+        let overlap_claim = repo.claim_one(&tenant_id, "rotation-overlap-worker", 60).await
+            .expect("claim rotation-overlap intent").expect("rotation-overlap claim");
+
+        let mut register_v2 = pool.begin().await.expect("begin v2 registration during overlap");
+        set_tenant(&mut register_v2, &tenant_id).await.expect("set v2 registration tenant");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',2,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-overlap-rotation')"
+        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
+         .execute(&mut *register_v2).await.expect("register active v2 during overlap");
+
+        assert!(repo.begin_dispatch_with_authenticated_workload(&connection, &overlap_claim).await
+            .expect("v1-pinned connection should remain valid during authorized overlap"),
+            "an active v1 connection must continue to resolve exact v1 while v2 is being registered");
+        register_v2.commit().await.expect("commit v2 registration");
+
+        let mut overlap_status_tx = pool.begin().await.expect("begin overlap status read");
+        set_tenant(&mut overlap_status_tx, &tenant_id).await.expect("set overlap status tenant");
+        let overlap_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(overlap_execution.execution_id)
+         .fetch_one(&mut *overlap_status_tx).await.expect("read overlap execution status");
+        let active_versions: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND status='active' AND profile_version IN (1,2)"
+        ).bind(&tenant_id).fetch_one(&mut *overlap_status_tx).await
+         .expect("count active overlapping profile versions");
+        overlap_status_tx.commit().await.expect("commit overlap status read");
+        assert_eq!(overlap_status, "dispatching", "overlap permits only the database transition");
+        assert_eq!(active_versions, 2, "both explicitly active versions must coexist during overlap");
+
         // Concurrent verifier-profile revocation: hold the profile row's
         // UPDATE lock before dispatch begins. The dispatch transaction must
         // block on its FOR SHARE read, then observe the committed revocation
