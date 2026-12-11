@@ -281,13 +281,13 @@ mod tests {
         let (server_cert, server_key) = server_identity();
         let mut provider = rustls::crypto::aws_lc_rs::default_provider();
         provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
-        WorkloadTlsAcceptor::new(
+        let acceptor = WorkloadTlsAcceptor::new(
             "profile-prod-root-a".to_owned(),
             1,
             tenant.to_owned(),
             "prod".to_owned(),
             root,
-            vec![server_cert],
+            vec![server_cert.clone()],
             server_key,
             Arc::new(provider),
         )
