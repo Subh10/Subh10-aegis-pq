@@ -1007,6 +1007,25 @@ mod tests {
         ).bind(&tenant_id).execute(&mut *restore_future).await.expect("restore current profile validity");
         restore_future.commit().await.expect("commit not-yet-valid restore");
 
+        // Positive control: the exact active, current profile and matching
+        // tenant/environment/anchor still permit only the database transition.
+        let mut positive_request = intent.clone();
+        positive_request.idempotency_key = format!("profile-positive-{suffix}");
+        let positive_execution = repo.create_intent(&principal, &positive_request)
+            .await.expect("create positive-control intent");
+        let positive_claim = repo.claim_one(&tenant_id, "positive-control-worker", 60).await
+            .expect("claim positive-control intent").expect("positive-control claim");
+        assert!(repo.begin_dispatch_with_authenticated_workload(&connection, &positive_claim).await
+            .expect("valid exact verifier profile should permit test-only transition"));
+        let mut positive_status_tx = pool.begin().await.expect("begin positive status read");
+        set_tenant(&mut positive_status_tx, &tenant_id).await.expect("set positive status tenant");
+        let positive_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(positive_execution.execution_id)
+         .fetch_one(&mut *positive_status_tx).await.expect("read positive-control status");
+        positive_status_tx.commit().await.expect("commit positive status read");
+        assert_eq!(positive_status, "dispatching", "positive control is only the durable database boundary");
+
         let _ = created;
         pool.close().await;
     }
