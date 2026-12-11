@@ -4,12 +4,12 @@
 //! providers; dispatch remains disabled until provider fencing/reconciliation
 //! has been independently implemented and reviewed.
 
-use rustls::server::ServerConnection;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::workload_identity_repository::{
-    IdentityError, VerifiedTenantContext, peer_evidence,
+use crate::{
+    authenticated_workload_connection::{AuthenticatedWorkloadConnection, ConnectionReject},
+    workload_identity_repository::IdentityError,
 };
 
 async fn set_tenant(tx: &mut Transaction<'_, Postgres>, tenant_id: &str) -> Result<(), sqlx::Error> {
@@ -238,25 +238,20 @@ impl PostgresExecutionRepository {
         Ok(renewed.is_some())
     }
 
-    /// Authenticate the TLS workload and revalidate its registry state, agent
-    /// binding, grant, and lease in one PostgreSQL transaction immediately before
-    /// the dispatch-state transition. This method performs no provider/network I/O.
-    ///
-    /// The ServerConnection must have been configured with mandatory client
-    /// certificate verification and deployment-owned trust roots. Tenant and
-    /// environment must come from trusted server-side configuration.
+    /// Authenticate the workload through an opaque connection created by a
+    /// server-owned acceptor. Tenant, environment, profile version, and trust
+    /// anchor are inseparably bound to the verifier configuration used at handshake.
+    /// This transaction performs no provider/network I/O.
     pub async fn begin_dispatch_with_authenticated_workload(
         &self,
-        tenant: &VerifiedTenantContext,
-        connection: &ServerConnection,
-        expected_environment: &str,
+        connection: &AuthenticatedWorkloadConnection,
         claim: &ClaimedExecution,
     ) -> Result<bool, IdentityError> {
-        if expected_environment.trim().is_empty() {
-            return Err(IdentityError::InvalidTrustedContext);
-        }
-        let evidence = peer_evidence(connection)?;
-        let tenant_id = tenant.tenant_id();
+        connection.validate_hybrid_mtls().map_err(|_| IdentityError::WrongTlsProfile)?;
+        let profile = connection.profile();
+        let tenant_id = profile.tenant_id();
+        let expected_environment = profile.environment();
+        let (dns_san, leaf_fingerprint) = connection.peer_identity().map_err(|_| IdentityError::InvalidCertificate)?;
 
         let mut tx = self.pool.begin().await?;
         set_tenant(&mut tx, tenant_id).await?;
@@ -290,8 +285,8 @@ impl PostgresExecutionRepository {
         )
         .bind(tenant_id)
         .bind(expected_environment)
-        .bind(&evidence.dns_san)
-        .bind(&evidence.leaf_fingerprint)
+        .bind(&dns_san)
+        .bind(&leaf_fingerprint)
         .fetch_optional(&mut *tx)
         .await?;
         let Some((certificate_id, workload_id, issuer_id)) = registry_keys else {
@@ -299,13 +294,33 @@ impl PostgresExecutionRepository {
             return Ok(false);
         };
 
+        // Resolve the exact immutable verifier profile bound by the acceptor.
+        // The configured anchor, not the peer-presented chain, selects the issuer.
+        let profile_row: Option<(String, Vec<u8>)> = sqlx::query_as(
+            "SELECT issuer_id, trust_anchor_sha256 FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id=$2 AND profile_version=$3 AND environment=$4 AND trust_anchor_sha256=$5 AND status='active' AND not_before <= clock_timestamp() AND not_after > clock_timestamp() FOR SHARE"
+        )
+        .bind(tenant_id)
+        .bind(profile.id())
+        .bind(i64::try_from(profile.version()).map_err(|_| IdentityError::InvalidTrustedContext)?)
+        .bind(expected_environment)
+        .bind(profile.trust_anchor_sha256().as_slice())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((profile_issuer_id, configured_anchor)) = profile_row else {
+            tx.rollback().await?;
+            return Ok(false);
+        };
+        if profile_issuer_id != issuer_id {
+            tx.rollback().await?;
+            return Ok(false);
+        }
         let issuer: Option<Vec<u8>> = sqlx::query_scalar(
-            "SELECT certificate_fingerprint FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2 AND environment=$3 AND status='active' AND not_before <= clock_timestamp() AND not_after > clock_timestamp() AND certificate_fingerprint=ANY($4::bytea[]) FOR SHARE"
+            "SELECT certificate_fingerprint FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2 AND environment=$3 AND status='active' AND not_before <= clock_timestamp() AND not_after > clock_timestamp() AND certificate_fingerprint=$4 FOR SHARE"
         )
         .bind(tenant_id)
         .bind(&issuer_id)
         .bind(expected_environment)
-        .bind(&evidence.presented_chain_fingerprints)
+        .bind(&configured_anchor)
         .fetch_optional(&mut *tx)
         .await?;
         if issuer.is_none() {
