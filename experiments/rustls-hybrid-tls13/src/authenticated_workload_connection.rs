@@ -154,7 +154,7 @@ impl AuthenticatedWorkloadConnection {
         self.connection.complete_io(stream)
     }
 
-    pub(crate) fn profile(&self) -> &VerifierProfile { &self.profile }
+    pub fn verifier_profile(&self) -> &VerifierProfile { &self.profile }
 
     pub(crate) fn peer_identity(&self) -> Result<(String, Vec<u8>), ConnectionReject> {
         self.validate_hybrid_mtls()?;
