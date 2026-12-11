@@ -47,7 +47,7 @@ pub struct WorkloadTlsAcceptor {
 }
 
 impl WorkloadTlsAcceptor {
-    fn new(
+    pub(crate) fn new(
         profile_id: String,
         profile_version: u64,
         tenant_id: String,
@@ -191,6 +191,3 @@ pub enum ConnectionReject {
     MissingPeerCertificate,
     InvalidPeerCertificate,
 }
-
-#[cfg(test)]
-mod tests {
