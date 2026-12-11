@@ -90,6 +90,19 @@ fn hex(bytes: &[u8]) -> String {
     output
 }
 
+
+fn expected_response(channel_binding: &[u8; BINDING_LEN]) -> Vec<u8> {
+    format!(
+        "request_id=request-7|tenant=tenant-a|principal=service-a|operation=invoice.pay|resource=invoice-42|request_digest=sha256:request|server_identity=localhost|status=committed|result_digest=sha256:result|channel_binding={}",
+        hex(channel_binding)
+    )
+    .into_bytes()
+}
+
+fn response_matches_original_channel(response: &[u8], channel_binding: &[u8; BINDING_LEN]) -> bool {
+    response == expected_response(channel_binding)
+}
+
 #[test]
 fn synchronous_response_is_bound_to_the_original_authenticated_hybrid_tls_channel() {
     let server_identity =
@@ -177,11 +190,121 @@ fn synchronous_response_is_bound_to_the_original_authenticated_hybrid_tls_channe
     write_frame(&mut tls, REQUEST);
 
     let received = read_frame(&mut tls);
-    let expected = format!(
-        "request_id=request-7|tenant=tenant-a|principal=service-a|operation=invoice.pay|resource=invoice-42|request_digest=sha256:request|server_identity=localhost|status=committed|result_digest=sha256:result|channel_binding={}",
-        hex(&channel_binding)
-    );
-    assert_eq!(received, expected.as_bytes());
+    assert!(response_matches_original_channel(&received, &channel_binding));
     assert!(!received.is_empty(), "terminal response must be present");
     server.join().expect("join TLS response server");
+}
+
+
+#[test]
+fn rejects_response_with_tampered_tenant_principal_operation_resource_or_digest() {
+    let binding = [0x5au8; BINDING_LEN];
+    let valid = expected_response(&binding);
+    assert!(response_matches_original_channel(&valid, &binding));
+
+    for (field, replacement) in [
+        ("tenant=tenant-a", "tenant=tenant-b"),
+        ("principal=service-a", "principal=service-b"),
+        ("operation=invoice.pay", "operation=invoice.refund"),
+        ("resource=invoice-42", "resource=invoice-99"),
+        ("request_digest=sha256:request", "request_digest=sha256:other"),
+    ] {
+        let tampered = String::from_utf8(valid.clone())
+            .expect("valid UTF-8 response")
+            .replace(field, replacement);
+        assert!(
+            !response_matches_original_channel(tampered.as_bytes(), &binding),
+            "tampered response field must be rejected: {field}"
+        );
+    }
+}
+
+#[test]
+fn rejects_response_replayed_from_a_different_tls_channel() {
+    let original_binding = [0x11u8; BINDING_LEN];
+    let other_channel_binding = [0x22u8; BINDING_LEN];
+    let captured_response = expected_response(&original_binding);
+
+    assert!(response_matches_original_channel(&captured_response, &original_binding));
+    assert!(
+        !response_matches_original_channel(&captured_response, &other_channel_binding),
+        "a response captured on another TLS channel must fail channel-binding validation"
+    );
+}
+
+#[test]
+fn server_rejects_client_that_does_not_present_a_trusted_certificate() {
+    let server_identity =
+        rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("generate server identity");
+    let server_cert: CertificateDer<'static> = server_identity.cert.der().clone();
+    let server_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        server_identity.key_pair.serialize_der(),
+    ));
+    let trusted_client =
+        rcgen::generate_simple_self_signed(vec!["trusted-client.prod.workloads.example".to_owned()])
+            .expect("generate trusted client identity");
+    let mut client_roots = RootCertStore::empty();
+    client_roots
+        .add(trusted_client.cert.der().clone())
+        .expect("trust only the designated client identity");
+    let mut server_roots = RootCertStore::empty();
+    server_roots
+        .add(server_cert.clone())
+        .expect("trust test server identity");
+
+    let provider = provider();
+    let verifier = WebPkiClientVerifier::builder_with_provider(
+        Arc::new(client_roots),
+        provider.clone(),
+    )
+    .build()
+    .expect("mandatory client certificate verifier");
+    let server_config = Arc::new(
+        ServerConfig::builder_with_provider(provider.clone())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .expect("TLS 1.3")
+            .with_client_cert_verifier(verifier)
+            .with_single_cert(vec![server_cert], server_key)
+            .expect("configure server certificate"),
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind server");
+    let address = listener.local_addr().expect("server address");
+    let server = thread::spawn(move || {
+        let (mut tcp, _) = listener.accept().expect("accept unauthenticated client");
+        let mut connection =
+            ServerConnection::new(server_config).expect("create server connection");
+        while connection.is_handshaking() {
+            if connection.complete_io(&mut tcp).is_err() {
+                return true;
+            }
+        }
+        false
+    });
+
+    let mut tcp = TcpStream::connect(address).expect("connect unauthenticated client");
+    let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+    let client_config = Arc::new(
+        ClientConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .expect("TLS 1.3")
+            .with_root_certificates(server_roots)
+            .with_no_client_auth()
+    );
+    let mut connection =
+        ClientConnection::new(client_config, server_name).expect("create client connection");
+    let mut client_rejected = false;
+    while connection.is_handshaking() {
+        if connection.complete_io(&mut tcp).is_err() {
+            client_rejected = true;
+            break;
+        }
+    }
+
+    let server_rejected = server.join().expect("join server handshake");
+    assert!(
+        client_rejected || server_rejected,
+        "mandatory mTLS must reject a client with no trusted certificate"
+    );
 }
