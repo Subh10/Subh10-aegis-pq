@@ -298,7 +298,7 @@ mod tests {
     #[test]
     fn binds_configured_root_when_client_omits_root_certificate() {
         let chain = make_client_chain();
-        let expected_root = Sha256::digest(chain.root.as_ref()).into();
+        let expected_root: [u8; 32] = Sha256::digest(chain.root.as_ref()).into();
         let (acceptor, server_cert) = acceptor(chain.root.clone(), "tenant-a");
         let result = run_handshake(acceptor, server_cert, chain)
             .expect("root-omission chain must validate");
