@@ -245,7 +245,7 @@ impl PostgresWorkloadIdentityRepository {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -289,7 +289,7 @@ mod tests {
         }
     }
 
-    fn authenticated_hybrid_peer() -> (ServerConnection, Vec<u8>) {
+    pub(crate) fn authenticated_hybrid_peer() -> (ServerConnection, Vec<u8>) {
         use rustls::{
             ClientConfig, ClientConnection, RootCertStore, ServerConfig,
             pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
