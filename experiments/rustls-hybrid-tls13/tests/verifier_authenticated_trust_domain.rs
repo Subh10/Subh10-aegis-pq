@@ -14,9 +14,11 @@ mod tests {
         BasicConstraints, CertificateParams, IsCa, KeyPair, SanType,
     };
     use rustls::{
-        ClientConfig, ClientConnection,
-        pki_types::{PrivatePkcs8KeyDer, ServerName},
+        ClientConfig, ClientConnection, RootCertStore,
+        crypto::CryptoProvider,
+        pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
     };
+    use sha2::{Digest, Sha256};
 
     fn hybrid_provider() -> Arc<CryptoProvider> {
         let mut provider = rustls::crypto::aws_lc_rs::default_provider();
@@ -86,7 +88,7 @@ mod tests {
             }
             conn.validate_hybrid_mtls().map_err(|e| format!("{e:?}"))?;
             let len = conn.peer_chain_len().map_err(|e| format!("{e:?}"))?;
-            Ok((conn.profile().clone(), len))
+            Ok((conn.verifier_profile().clone(), len))
         });
 
         // Server cert is self-signed for this local harness.
