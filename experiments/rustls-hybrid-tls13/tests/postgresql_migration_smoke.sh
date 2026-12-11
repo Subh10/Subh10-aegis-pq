@@ -223,7 +223,7 @@ if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
   'tenant-b', 'cross-cert', 'workload-a', 'issuer-a', 'test',
   'payments.test.workloads.example', '02ab', decode(repeat('dd', 32), 'hex'),
   clock_timestamp() - interval '1 day', clock_timestamp() + interval '1 day',
-  clock_timestamp() - interval '1 day', clock_timestamp() + interval '1 day',
+  clock_timestamp() - interval '1 day', clock_timestamp() + interval '23 hours',
   'pending', 'human:attacker'
  );
 "; then

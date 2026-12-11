@@ -4,6 +4,7 @@
 //! TLS support. It tests one Rustls/AWS-LC client-server handshake through a
 //! byte-forwarding TCP proxy. The proxy does not terminate TLS.
 
+pub mod authenticated_workload_connection;
 pub mod postgres_agent_repository;
 pub mod postgres_execution_repository;
 pub mod provider_reconciliation;
