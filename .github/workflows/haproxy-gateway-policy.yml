@@ -1,0 +1,25 @@
+name: HAProxy Gateway Policy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  config-policy:
+    name: TCP-only gateway configuration policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate reference configuration
+        run: python3 scripts/validate_haproxy_config.py deploy/haproxy/aegis-tcp.cfg
+      - name: Test fail-closed policy checks
+        run: python3 -m unittest tests.test_haproxy_config -v
