@@ -16,8 +16,6 @@ use x509_parser::prelude::{FromDer, GeneralName, X509Certificate};
 #[derive(Clone, Debug)]
 pub struct VerifiedTenantContext {
     tenant_id: String,
-
-
 }
 
 impl VerifiedTenantContext {
@@ -261,9 +259,6 @@ mod tests {
             rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
                 .expect("server certificate");
         let server_cert: CertificateDer<'static> = server_identity.cert.der().clone();
-        let server_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-            server_identity.key_pair.serialize_der(),
-        ));
         let client_identity = rcgen::generate_simple_self_signed(vec![
             "worker.prod.workloads.example".to_owned(),
         ])
