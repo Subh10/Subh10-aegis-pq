@@ -17,205 +17,6 @@ use x509_parser::prelude::{FromDer, GeneralName, X509Certificate};
 pub struct VerifiedTenantContext {
     tenant_id: String,
 
-    fn authenticated_hybrid_peer() -> (ServerConnection, Vec<u8>) {
-        use rustls::{
-            ClientConfig, ClientConnection, RootCertStore, ServerConfig,
-            pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
-            server::WebPkiClientVerifier,
-        };
-        use std::{net::{TcpListener, TcpStream}, sync::Arc, thread};
-
-        let server_identity =
-            rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
-                .expect("server certificate");
-        let server_cert: CertificateDer<'static> = server_identity.cert.der().clone();
-        let server_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-            server_identity.key_pair.serialize_der(),
-        ));
-        let client_identity = rcgen::generate_simple_self_signed(vec![
-            "worker.prod.workloads.example".to_owned(),
-        ])
-        .expect("client certificate");
-        let client_cert: CertificateDer<'static> = client_identity.cert.der().clone();
-        let client_der = client_cert.as_ref().to_vec();
-        let client_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-            client_identity.key_pair.serialize_der(),
-        ));
-
-        let mut server_roots = RootCertStore::empty();
-        server_roots.add(server_cert.clone()).expect("server root");
-        let mut client_roots = RootCertStore::empty();
-        client_roots.add(client_cert.clone()).expect("client root");
-        let mut provider = rustls::crypto::aws_lc_rs::default_provider();
-        provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
-        let provider = Arc::new(provider);
-        let verifier = WebPkiClientVerifier::builder_with_provider(
-            Arc::new(client_roots),
-            provider.clone(),
-        )
-        .build()
-        .expect("mandatory mTLS verifier");
-        let server_config = Arc::new(
-            ServerConfig::builder_with_provider(provider.clone())
-                .with_protocol_versions(&[&rustls::version::TLS13])
-                .expect("TLS 1.3")
-                .with_client_cert_verifier(verifier)
-                .with_single_cert(
-                    vec![server_cert],
-                    PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-                        server_identity.key_pair.serialize_der(),
-                    )),
-                )
-                .expect("server config"),
-        );
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind listener");
-        let address = listener.local_addr().expect("listener address");
-        let server = thread::spawn(move || {
-            let (mut tcp, _) = listener.accept().expect("accept client");
-            let mut connection =
-                ServerConnection::new(server_config).expect("server connection");
-            while connection.is_handshaking() {
-                connection.complete_io(&mut tcp).expect("server handshake");
-            }
-            connection
-        });
-        let mut tcp = TcpStream::connect(address).expect("connect");
-        let client_config = Arc::new(
-            ClientConfig::builder_with_provider(provider)
-                .with_protocol_versions(&[&rustls::version::TLS13])
-                .expect("TLS 1.3")
-                .with_root_certificates(server_roots)
-                .with_client_auth_cert(
-                    vec![client_cert],
-                    client_key,
-                )
-                .expect("client mTLS config"),
-        );
-        let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
-        let mut client = ClientConnection::new(client_config, server_name)
-            .expect("client connection");
-        while client.is_handshaking() {
-            client.complete_io(&mut tcp).expect("client handshake");
-        }
-        drop(client);
-        drop(tcp);
-        (server.join().expect("server thread"), client_der)
-    }
-
-    #[tokio::test]
-    async fn postgres_revocation_is_checked_on_each_resolution() {
-        use sqlx::postgres::PgPoolOptions;
-        use uuid::Uuid;
-
-        let Ok(database_url) = std::env::var("DATABASE_URL") else {
-            return;
-        };
-        let pool = PgPoolOptions::new()
-            .max_connections(2)
-            .connect(&database_url)
-            .await
-            .expect("connect test PostgreSQL");
-        let (connection, client_der) = authenticated_hybrid_peer();
-        let tenant_id = format!("runtime-tenant-{}", Uuid::new_v4());
-        let issuer_id = Uuid::new_v4().to_string();
-        let workload_id = Uuid::new_v4().to_string();
-        let certificate_id = Uuid::new_v4().to_string();
-        let fingerprint = sha256(&client_der);
-        let tenant = VerifiedTenantContext::from_verified_server_context(tenant_id.clone())
-            .expect("trusted test tenant context");
-
-        let mut tx = pool.begin().await.expect("begin registry fixture");
-        set_tenant(&mut tx, &tenant_id).await.expect("set fixture tenant");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_trust_issuers \
-             (tenant_id, issuer_id, environment, trust_domain, issuer_name, certificate_fingerprint, status, not_before, not_after, created_by) \
-             VALUES ($1,$2,'prod','workloads.example','test-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')",
-        )
-        .bind(&tenant_id)
-        .bind(&issuer_id)
-        .bind(fingerprint.to_vec())
-        .execute(&mut *tx)
-        .await
-        .expect("insert issuer");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_identities \
-             (tenant_id, workload_id, principal_subject_id, environment, dns_san, status, created_by) \
-             VALUES ($1,$2,'worker-service','prod','worker.prod.workloads.example','active','test')",
-        )
-        .bind(&tenant_id)
-        .bind(&workload_id)
-        .execute(&mut *tx)
-        .await
-        .expect("insert workload");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_certificates \
-             (tenant_id, certificate_id, workload_id, issuer_id, environment, dns_san, certificate_serial_hex, certificate_fingerprint, certificate_not_before, certificate_not_after, registration_not_before, registration_not_after, status, activated_at, created_by) \
-             VALUES ($1,$2,$3,$4,'prod','worker.prod.workloads.example','01',$5,clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','active',clock_timestamp(),'test')",
-        )
-        .bind(&tenant_id)
-        .bind(&certificate_id)
-        .bind(&workload_id)
-        .bind(&issuer_id)
-        .bind(fingerprint.to_vec())
-        .execute(&mut *tx)
-        .await
-        .expect("insert certificate");
-        tx.commit().await.expect("commit registry fixture");
-
-        let repository = PostgresWorkloadIdentityRepository::new(pool.clone());
-        let resolved = repository
-            .resolve_authenticated_peer(&tenant, &connection, "prod")
-            .await
-            .expect("active identity resolves");
-        assert_eq!(resolved.tenant_id, tenant_id);
-        assert_eq!(resolved.workload_id, workload_id);
-        assert_eq!(resolved.subject_id, "worker-service");
-
-        let other_tenant =
-            VerifiedTenantContext::from_verified_server_context("different-tenant".to_owned())
-                .expect("trusted other tenant context");
-        assert!(matches!(
-            repository
-                .resolve_authenticated_peer(&other_tenant, &connection, "prod")
-                .await,
-            Err(IdentityError::RegistryRejected)
-        ));
-
-        let mut revoke = pool.begin().await.expect("begin revocation");
-        set_tenant(&mut revoke, &tenant_id).await.expect("set revoke tenant");
-        sqlx::query(
-            "UPDATE aegis_authority.workload_certificates \
-             SET status='revoked', revoked_at=clock_timestamp(), updated_at=clock_timestamp() \
-             WHERE tenant_id=$1 AND certificate_id=$2",
-        )
-        .bind(&tenant_id)
-        .bind(&certificate_id)
-        .execute(&mut *revoke)
-        .await
-        .expect("revoke certificate");
-        revoke.commit().await.expect("commit revocation");
-
-        assert!(matches!(
-            repository
-                .resolve_authenticated_peer(&tenant, &connection, "prod")
-                .await,
-            Err(IdentityError::RegistryRejected)
-        ), "revocation must be observed on the next resolution");
-
-        let mut cleanup = pool.begin().await.expect("begin cleanup");
-        set_tenant(&mut cleanup, &tenant_id).await.expect("set cleanup tenant");
-        sqlx::query("DELETE FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND certificate_id=$2")
-            .bind(&tenant_id).bind(&certificate_id)
-            .execute(&mut *cleanup).await.expect("delete test certificate");
-        sqlx::query("DELETE FROM aegis_authority.workload_identities WHERE tenant_id=$1 AND workload_id=$2")
-            .bind(&tenant_id).bind(&workload_id)
-            .execute(&mut *cleanup).await.expect("delete test workload");
-        sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
-            .bind(&tenant_id).bind(&issuer_id)
-            .execute(&mut *cleanup).await.expect("delete test issuer");
-        cleanup.commit().await.expect("commit cleanup");
-        pool.close().await;
-    }
 
 }
 
@@ -447,4 +248,205 @@ mod tests {
             );
         }
     }
+
+    fn authenticated_hybrid_peer() -> (ServerConnection, Vec<u8>) {
+        use rustls::{
+            ClientConfig, ClientConnection, RootCertStore, ServerConfig,
+            pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
+            server::WebPkiClientVerifier,
+        };
+        use std::{net::{TcpListener, TcpStream}, sync::Arc, thread};
+
+        let server_identity =
+            rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+                .expect("server certificate");
+        let server_cert: CertificateDer<'static> = server_identity.cert.der().clone();
+        let server_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            server_identity.key_pair.serialize_der(),
+        ));
+        let client_identity = rcgen::generate_simple_self_signed(vec![
+            "worker.prod.workloads.example".to_owned(),
+        ])
+        .expect("client certificate");
+        let client_cert: CertificateDer<'static> = client_identity.cert.der().clone();
+        let client_der = client_cert.as_ref().to_vec();
+        let client_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            client_identity.key_pair.serialize_der(),
+        ));
+
+        let mut server_roots = RootCertStore::empty();
+        server_roots.add(server_cert.clone()).expect("server root");
+        let mut client_roots = RootCertStore::empty();
+        client_roots.add(client_cert.clone()).expect("client root");
+        let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+        provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
+        let provider = Arc::new(provider);
+        let verifier = WebPkiClientVerifier::builder_with_provider(
+            Arc::new(client_roots),
+            provider.clone(),
+        )
+        .build()
+        .expect("mandatory mTLS verifier");
+        let server_config = Arc::new(
+            ServerConfig::builder_with_provider(provider.clone())
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .expect("TLS 1.3")
+                .with_client_cert_verifier(verifier)
+                .with_single_cert(
+                    vec![server_cert],
+                    PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+                        server_identity.key_pair.serialize_der(),
+                    )),
+                )
+                .expect("server config"),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind listener");
+        let address = listener.local_addr().expect("listener address");
+        let server = thread::spawn(move || {
+            let (mut tcp, _) = listener.accept().expect("accept client");
+            let mut connection =
+                ServerConnection::new(server_config).expect("server connection");
+            while connection.is_handshaking() {
+                connection.complete_io(&mut tcp).expect("server handshake");
+            }
+            connection
+        });
+        let mut tcp = TcpStream::connect(address).expect("connect");
+        let client_config = Arc::new(
+            ClientConfig::builder_with_provider(provider)
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .expect("TLS 1.3")
+                .with_root_certificates(server_roots)
+                .with_client_auth_cert(
+                    vec![client_cert],
+                    client_key,
+                )
+                .expect("client mTLS config"),
+        );
+        let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+        let mut client = ClientConnection::new(client_config, server_name)
+            .expect("client connection");
+        while client.is_handshaking() {
+            client.complete_io(&mut tcp).expect("client handshake");
+        }
+        drop(client);
+        drop(tcp);
+        (server.join().expect("server thread"), client_der)
+    }
+
+    #[tokio::test]
+    async fn postgres_revocation_is_checked_on_each_resolution() {
+        use sqlx::postgres::PgPoolOptions;
+        use uuid::Uuid;
+
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&database_url)
+            .await
+            .expect("connect test PostgreSQL");
+        let (connection, client_der) = authenticated_hybrid_peer();
+        let tenant_id = format!("runtime-tenant-{}", Uuid::new_v4());
+        let issuer_id = Uuid::new_v4().to_string();
+        let workload_id = Uuid::new_v4().to_string();
+        let certificate_id = Uuid::new_v4().to_string();
+        let fingerprint = sha256(&client_der);
+        let tenant = VerifiedTenantContext::from_verified_server_context(tenant_id.clone())
+            .expect("trusted test tenant context");
+
+        let mut tx = pool.begin().await.expect("begin registry fixture");
+        set_tenant(&mut tx, &tenant_id).await.expect("set fixture tenant");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_trust_issuers \
+             (tenant_id, issuer_id, environment, trust_domain, issuer_name, certificate_fingerprint, status, not_before, not_after, created_by) \
+             VALUES ($1,$2,'prod','workloads.example','test-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')",
+        )
+        .bind(&tenant_id)
+        .bind(&issuer_id)
+        .bind(fingerprint.to_vec())
+        .execute(&mut *tx)
+        .await
+        .expect("insert issuer");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_identities \
+             (tenant_id, workload_id, principal_subject_id, environment, dns_san, status, created_by) \
+             VALUES ($1,$2,'worker-service','prod','worker.prod.workloads.example','active','test')",
+        )
+        .bind(&tenant_id)
+        .bind(&workload_id)
+        .execute(&mut *tx)
+        .await
+        .expect("insert workload");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_certificates \
+             (tenant_id, certificate_id, workload_id, issuer_id, environment, dns_san, certificate_serial_hex, certificate_fingerprint, certificate_not_before, certificate_not_after, registration_not_before, registration_not_after, status, activated_at, created_by) \
+             VALUES ($1,$2,$3,$4,'prod','worker.prod.workloads.example','01',$5,clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','active',clock_timestamp(),'test')",
+        )
+        .bind(&tenant_id)
+        .bind(&certificate_id)
+        .bind(&workload_id)
+        .bind(&issuer_id)
+        .bind(fingerprint.to_vec())
+        .execute(&mut *tx)
+        .await
+        .expect("insert certificate");
+        tx.commit().await.expect("commit registry fixture");
+
+        let repository = PostgresWorkloadIdentityRepository::new(pool.clone());
+        let resolved = repository
+            .resolve_authenticated_peer(&tenant, &connection, "prod")
+            .await
+            .expect("active identity resolves");
+        assert_eq!(resolved.tenant_id, tenant_id);
+        assert_eq!(resolved.workload_id, workload_id);
+        assert_eq!(resolved.subject_id, "worker-service");
+
+        let other_tenant =
+            VerifiedTenantContext::from_verified_server_context("different-tenant".to_owned())
+                .expect("trusted other tenant context");
+        assert!(matches!(
+            repository
+                .resolve_authenticated_peer(&other_tenant, &connection, "prod")
+                .await,
+            Err(IdentityError::RegistryRejected)
+        ));
+
+        let mut revoke = pool.begin().await.expect("begin revocation");
+        set_tenant(&mut revoke, &tenant_id).await.expect("set revoke tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_certificates \
+             SET status='revoked', revoked_at=clock_timestamp(), updated_at=clock_timestamp() \
+             WHERE tenant_id=$1 AND certificate_id=$2",
+        )
+        .bind(&tenant_id)
+        .bind(&certificate_id)
+        .execute(&mut *revoke)
+        .await
+        .expect("revoke certificate");
+        revoke.commit().await.expect("commit revocation");
+
+        assert!(matches!(
+            repository
+                .resolve_authenticated_peer(&tenant, &connection, "prod")
+                .await,
+            Err(IdentityError::RegistryRejected)
+        ), "revocation must be observed on the next resolution");
+
+        let mut cleanup = pool.begin().await.expect("begin cleanup");
+        set_tenant(&mut cleanup, &tenant_id).await.expect("set cleanup tenant");
+        sqlx::query("DELETE FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND certificate_id=$2")
+            .bind(&tenant_id).bind(&certificate_id)
+            .execute(&mut *cleanup).await.expect("delete test certificate");
+        sqlx::query("DELETE FROM aegis_authority.workload_identities WHERE tenant_id=$1 AND workload_id=$2")
+            .bind(&tenant_id).bind(&workload_id)
+            .execute(&mut *cleanup).await.expect("delete test workload");
+        sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
+            .bind(&tenant_id).bind(&issuer_id)
+            .execute(&mut *cleanup).await.expect("delete test issuer");
+        cleanup.commit().await.expect("commit cleanup");
+        pool.close().await;
+    }
+
 }
