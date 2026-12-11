@@ -8,7 +8,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
-    authenticated_workload_connection::{AuthenticatedWorkloadConnection, ConnectionReject},
+    authenticated_workload_connection::AuthenticatedWorkloadConnection,
     workload_identity_repository::IdentityError,
 };
 
@@ -334,7 +334,7 @@ impl PostgresExecutionRepository {
         .bind(tenant_id)
         .bind(&workload_id)
         .bind(expected_environment)
-        .bind(&evidence.dns_san)
+        .bind(&dns_san)
         .fetch_optional(&mut *tx)
         .await?;
         let Some((locked_workload_id, authenticated_subject)) = workload else {
@@ -350,8 +350,8 @@ impl PostgresExecutionRepository {
         .bind(&locked_workload_id)
         .bind(&issuer_id)
         .bind(expected_environment)
-        .bind(&evidence.dns_san)
-        .bind(&evidence.leaf_fingerprint)
+        .bind(&dns_san)
+        .bind(&leaf_fingerprint)
         .fetch_optional(&mut *tx)
         .await?;
         if certificate.is_none() {
