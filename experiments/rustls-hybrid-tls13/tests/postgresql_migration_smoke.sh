@@ -93,7 +93,7 @@ INSERT INTO aegis_authority.workload_certificates (
  'payments.test.workloads.example', '01ab',
  decode(repeat('bb', 32), 'hex'),
  clock_timestamp() - interval '1 day', clock_timestamp() + interval '30 days',
- clock_timestamp() - interval '1 day', clock_timestamp() + interval '30 days',
+ clock_timestamp() - interval '12 hours', clock_timestamp() + interval '29 days',
  'active', clock_timestamp(), 'human:security-admin'
 );
 
