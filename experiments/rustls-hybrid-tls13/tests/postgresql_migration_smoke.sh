@@ -145,12 +145,25 @@ then
   exit 1
 fi
 
+# Use a dedicated fixture so lifecycle tests do not alter the active profile used below.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.workload_verifier_profiles (
+ tenant_id, profile_id, profile_version, issuer_id, environment,
+ trust_anchor_sha256, status, not_before, not_after, created_by
+) VALUES (
+ 'tenant-a', 'profile-lifecycle-test', 1, 'issuer-a', 'test',
+ decode(repeat('aa', 32), 'hex'), 'active',
+ clock_timestamp() - interval '1 hour', clock_timestamp() + interval '30 days',
+ 'human:security-admin'
+);
+SQL
+
 # Immutable verifier identity, trust anchor, and validity window cannot be edited in place.
 for mutation in "profile_version = 2" "issuer_id = 'issuer-other'" "trust_anchor_sha256 = decode(repeat('cc', 32), 'hex')" "not_after = not_after + interval '1 day'"; do
   if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
     UPDATE aegis_authority.workload_verifier_profiles
     SET ${mutation}, row_version = row_version + 1, updated_at = clock_timestamp() + interval '1 second'
-    WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-prod-root-a' AND profile_version = 1;
+    WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-lifecycle-test' AND profile_version = 1;
   "; then
     echo "ERROR: immutable verifier profile field unexpectedly changed: ${mutation}" >&2
     exit 1
@@ -163,13 +176,13 @@ psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
 UPDATE aegis_authority.workload_verifier_profiles
 SET status = 'disabled', row_version = row_version + 1,
     updated_at = clock_timestamp() + interval '1 second'
-WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-prod-root-a' AND profile_version = 1;
+WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-lifecycle-test' AND profile_version = 1;
 SQL
 if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
  UPDATE aegis_authority.workload_verifier_profiles
  SET status = 'active', row_version = row_version + 1,
      updated_at = clock_timestamp() + interval '2 seconds'
- WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-prod-root-a' AND profile_version = 1;
+ WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-lifecycle-test' AND profile_version = 1;
 "; then
   echo "ERROR: disabled verifier profile unexpectedly reactivated" >&2
   exit 1
@@ -178,7 +191,7 @@ if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
  UPDATE aegis_authority.workload_verifier_profiles
  SET status = 'revoked', row_version = row_version + 2,
      updated_at = clock_timestamp() + interval '3 seconds'
- WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-prod-root-a' AND profile_version = 1;
+ WHERE tenant_id = 'tenant-a' AND profile_id = 'profile-lifecycle-test' AND profile_version = 1;
 "; then
   echo "ERROR: verifier profile accepted a non-unit row_version increment" >&2
   exit 1
