@@ -72,9 +72,64 @@ CREATE TRIGGER verifier_profile_reservation_events_no_mutation
 ALTER TABLE aegis_authority.workload_verifier_profiles
     ADD COLUMN version_reservation_id uuid;
 
+-- The existing lifecycle trigger correctly protects immutable profile fields.
+-- Temporarily disable it only while adding the migration-owned reservation ID
+-- to historical rows; the entire migration is transactional.
+ALTER TABLE aegis_authority.workload_verifier_profiles
+    DISABLE TRIGGER workload_verifier_profile_immutable_config;
+
 UPDATE aegis_authority.workload_verifier_profiles
 SET version_reservation_id = gen_random_uuid()
 WHERE version_reservation_id IS NULL;
+
+ALTER TABLE aegis_authority.workload_verifier_profiles
+    ENABLE TRIGGER workload_verifier_profile_immutable_config;
+
+CREATE OR REPLACE FUNCTION aegis_authority.enforce_verifier_profile_immutability()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+BEGIN
+    IF NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+       OR NEW.profile_id IS DISTINCT FROM OLD.profile_id
+       OR NEW.profile_version IS DISTINCT FROM OLD.profile_version
+       OR NEW.version_reservation_id IS DISTINCT FROM OLD.version_reservation_id
+       OR NEW.issuer_id IS DISTINCT FROM OLD.issuer_id
+       OR NEW.environment IS DISTINCT FROM OLD.environment
+       OR NEW.trust_anchor_sha256 IS DISTINCT FROM OLD.trust_anchor_sha256
+       OR NEW.not_before IS DISTINCT FROM OLD.not_before
+       OR NEW.not_after IS DISTINCT FROM OLD.not_after
+       OR NEW.created_by IS DISTINCT FROM OLD.created_by
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+        RAISE EXCEPTION 'verifier profile identity and trust configuration are immutable'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF NEW.status IS DISTINCT FROM OLD.status THEN
+        IF NOT (
+            (OLD.status = 'pending' AND NEW.status IN ('active', 'disabled', 'revoked'))
+            OR (OLD.status = 'active' AND NEW.status IN ('disabled', 'revoked'))
+            OR (OLD.status = 'disabled' AND NEW.status = 'revoked')
+        ) THEN
+            RAISE EXCEPTION 'invalid verifier profile lifecycle transition: % -> %',
+                OLD.status, NEW.status
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+
+    IF NEW.row_version <> OLD.row_version + 1 THEN
+        RAISE EXCEPTION 'verifier profile row_version must increase by exactly one'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF NEW.updated_at <= OLD.updated_at THEN
+        RAISE EXCEPTION 'verifier profile updated_at must advance'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    RETURN NEW;
+END;
+$;
 
 INSERT INTO aegis_authority.workload_verifier_profile_version_reservations (
     tenant_id, profile_id, profile_version, reservation_id, issuer_id,
