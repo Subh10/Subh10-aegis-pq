@@ -635,13 +635,16 @@ mod tests {
         let rotation_claim = repo.claim_one(&tenant_id, "rotation-worker", 60).await
             .expect("claim profile-rotation intent").expect("rotation claim");
 
+        let mut rotate = pool.begin().await.expect("begin profile rotation");
+        set_tenant(&mut rotate, &tenant_id).await.expect("set profile-rotation tenant");
         sqlx::query(
             "UPDATE aegis_authority.workload_verifier_profiles SET status='revoked',revoked_at=clock_timestamp(),updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&pool).await.expect("revoke old verifier profile");
+        ).bind(&tenant_id).execute(&mut *rotate).await.expect("revoke old verifier profile");
         sqlx::query(
             "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',2,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-rotation')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
-         .execute(&pool).await.expect("register active replacement profile version");
+        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
+         .execute(&mut *rotate).await.expect("register active replacement profile version");
+        rotate.commit().await.expect("commit verifier-profile rotation");
 
         assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &rotation_claim)
             .await.expect("revoked profile must deny dispatch"),
@@ -654,12 +657,15 @@ mod tests {
 
         // Restore this isolated fixture so the independent concurrent certificate
         // revocation race below can exercise its own lock-linearization behavior.
+        let mut restore_profile = pool.begin().await.expect("begin profile fixture restore");
+        set_tenant(&mut restore_profile, &tenant_id).await.expect("set profile-restore tenant");
         sqlx::query(
             "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=2"
-        ).bind(&tenant_id).execute(&pool).await.expect("remove replacement profile fixture");
+        ).bind(&tenant_id).execute(&mut *restore_profile).await.expect("remove replacement profile fixture");
         sqlx::query(
             "UPDATE aegis_authority.workload_verifier_profiles SET status='active',revoked_at=NULL,updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&pool).await.expect("restore original profile fixture");
+        ).bind(&tenant_id).execute(&mut *restore_profile).await.expect("restore original profile fixture");
+        restore_profile.commit().await.expect("commit profile fixture restore");
 
         // Hold the certificate row in an uncommitted revocation. The dispatch
         // gate must block on its FOR SHARE lock, then observe the committed
