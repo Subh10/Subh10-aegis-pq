@@ -718,6 +718,139 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn expired_exact_verifier_profile_keeps_execution_leased() {
+        let Some(pool) = pool().await else { return };
+        let (raw_connection, client_der) =
+            crate::workload_identity_repository::tests::authenticated_hybrid_peer();
+        let suffix = Uuid::new_v4().to_string();
+        let tenant_id = format!("atomic-tenant-{suffix}");
+        let issuer_id = format!("issuer-{suffix}");
+        let workload_id = format!("workload-{suffix}");
+        let certificate_id = format!("certificate-{suffix}");
+        let agent_id = format!("agent-{suffix}");
+        let binding_id = format!("binding-{suffix}");
+        let grant_id = format!("grant-{suffix}");
+        let subject_id = "worker-service".to_owned();
+        let fingerprint = crate::workload_identity_repository::tests::sha256_for_test(&client_der);
+        let anchor: [u8; 32] = fingerprint.as_slice().try_into().expect("32-byte trust anchor fingerprint");
+        let connection = crate::authenticated_workload_connection::AuthenticatedWorkloadConnection::from_test_connection(
+            raw_connection, tenant_id.clone(), "prod".into(), "test-profile".into(), 1, anchor,
+        );
+        let principal = VerifiedExecutionPrincipal::from_verified_context(
+            tenant_id.clone(), "service".into(), subject_id.clone()
+        ).expect("verified service principal");
+
+        let mut fixture = pool.begin().await.expect("begin fixture");
+        set_tenant(&mut fixture, &tenant_id).await.expect("set fixture tenant");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','test-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
+         .execute(&mut *fixture).await.expect("insert issuer");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '2 hours',clock_timestamp()-interval '1 second','test')"
+        ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
+         .execute(&mut *fixture).await.expect("insert verifier profile");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_identities (tenant_id,workload_id,principal_subject_id,environment,dns_san,status,created_by) VALUES ($1,$2,$3,'prod','worker.prod.workloads.example','active','test')"
+        ).bind(&tenant_id).bind(&workload_id).bind(&subject_id)
+         .execute(&mut *fixture).await.expect("insert workload");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_certificates (tenant_id,certificate_id,workload_id,issuer_id,environment,dns_san,certificate_serial_hex,certificate_fingerprint,certificate_not_before,certificate_not_after,registration_not_before,registration_not_after,status,activated_at,created_by) VALUES ($1,$2,$3,$4,'prod','worker.prod.workloads.example','01',$5,clock_timestamp()-interval '1 hour',clock_timestamp()+interval '2 hours',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','active',clock_timestamp(),'test')"
+        ).bind(&tenant_id).bind(&certificate_id).bind(&workload_id).bind(&issuer_id).bind(fingerprint)
+         .execute(&mut *fixture).await.expect("insert certificate");
+        sqlx::query(
+            "INSERT INTO aegis_authority.agents (tenant_id,agent_id,display_name,purpose,owner_subject_id,agent_type,environment,status,model_policy_id) VALUES ($1,$2,'Atomic dispatch test','Test workload dispatch','owner','service','prod','active','model-policy:test')"
+        ).bind(&tenant_id).bind(&agent_id)
+         .execute(&mut *fixture).await.expect("insert agent");
+        sqlx::query(
+            "INSERT INTO aegis_authority.agent_invocation_bindings (tenant_id,agent_id,binding_id,principal_type,subject_id,environment,not_before,expires_at,created_by) VALUES ($1,$2,$3,'service',$4,'prod',clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_id).bind(&agent_id).bind(&binding_id).bind(&subject_id)
+         .execute(&mut *fixture).await.expect("insert binding");
+        sqlx::query(
+            "INSERT INTO aegis_authority.tool_grants (tenant_id,agent_id,grant_id,grant_version,tool_id,operation_id,schema_version,side_effect_class,resource_scope,constraints,not_before,expires_at,created_by) VALUES ($1,$2,$3,1,'inventory.read','list',1,'read',$4,'{}'::jsonb,clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_id).bind(&agent_id).bind(&grant_id)
+         .bind(serde_json::json!({"ids":["app:crm"]}))
+         .execute(&mut *fixture).await.expect("insert grant");
+        fixture.commit().await.expect("commit fixture");
+
+        let repo = PostgresExecutionRepository::new(pool.clone());
+        let intent = NewExecutionIntent {
+            agent_id: agent_id.clone(),
+            grant_id,
+            operation_id: "list".into(),
+            resource_id: "app:crm".into(),
+            idempotency_key: format!("atomic-gate-{suffix}"),
+            request_digest: [9u8; 32],
+            intent: serde_json::json!({"resource":"app:crm"}),
+        };
+        let created = repo.create_intent(&principal, &intent).await.expect("create service intent");
+        let claim = repo.claim_one(&tenant_id, "atomic-worker", 60).await
+            .expect("claim intent").expect("one claim");
+
+        // A revoked verifier profile must block dispatch even when the leaf
+        // certificate, workload, issuer, agent, binding, grant, and lease remain
+        // otherwise valid. An active replacement version must not revive a
+        // connection authenticated under the old profile version.
+        let mut rotation_request = intent.clone();
+        rotation_request.idempotency_key = format!("profile-rotation-{suffix}");
+        let rotation_execution = repo.create_intent(&principal, &rotation_request)
+            .await.expect("create profile-rotation intent");
+        let rotation_claim = repo.claim_one(&tenant_id, "rotation-worker", 60).await
+            .expect("claim profile-rotation intent").expect("rotation claim");
+
+        let mut rotate = pool.begin().await.expect("begin profile rotation");
+        set_tenant(&mut rotate, &tenant_id).await.expect("set profile-rotation tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_verifier_profiles SET status='revoked',revoked_at=clock_timestamp(),updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
+        ).bind(&tenant_id).execute(&mut *rotate).await.expect("revoke old verifier profile");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',2,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-rotation')"
+        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
+         .execute(&mut *rotate).await.expect("register active replacement profile version");
+        rotate.commit().await.expect("commit verifier-profile rotation");
+
+        assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &rotation_claim)
+            .await.expect("revoked profile must deny dispatch"),
+            "old authenticated connection must not inherit the replacement profile version");
+        let mut status_tx = pool.begin().await.expect("begin rotation status read");
+        set_tenant(&mut status_tx, &tenant_id).await.expect("set rotation status tenant");
+        let rotation_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(rotation_execution.execution_id)
+         .fetch_one(&mut *status_tx).await.expect("read denied rotation intent");
+        status_tx.commit().await.expect("commit rotation status read");
+        assert_eq!(rotation_status, "leased", "denial must not cross the dispatch boundary");
+
+        // Restore this isolated fixture so the independent concurrent certificate
+        // revocation race below can exercise its own lock-linearization behavior.
+        let mut restore_profile = pool.begin().await.expect("begin profile fixture restore");
+        set_tenant(&mut restore_profile, &tenant_id).await.expect("set profile-restore tenant");
+        sqlx::query(
+            "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=2"
+        ).bind(&tenant_id).execute(&mut *restore_profile).await.expect("remove replacement profile fixture");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_verifier_profiles SET status='active',revoked_at=NULL,updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
+        ).bind(&tenant_id).execute(&mut *restore_profile).await.expect("restore original profile fixture");
+        restore_profile.commit().await.expect("commit profile fixture restore");
+
+        // The acceptor is pinned to profile v1, but its durable registry row
+        // is expired. Dispatch must fail closed and leave the intent leased.
+        assert!(matches!(
+            repo.begin_dispatch_with_authenticated_workload(&connection, &claim).await,
+            Ok(false)
+        ));
+        let persisted_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        )
+        .bind(&tenant_id).bind(created.execution_id)
+        .fetch_one(&pool).await.expect("read denied execution status");
+        assert_eq!(persisted_status, "leased", "expired verifier profile must not cross dispatch boundary");
+
+        let _ = created;
+        pool.close().await;
+    }
+
+    #[tokio::test]
     async fn durable_intent_is_idempotent_and_claim_is_tenant_scoped() {
         let Some(pool) = pool().await else { return };
         let repo = PostgresExecutionRepository::new(pool.clone());
