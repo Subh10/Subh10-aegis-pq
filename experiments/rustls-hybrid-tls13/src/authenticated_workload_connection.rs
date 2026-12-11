@@ -13,7 +13,7 @@ use rustls::{
     server::WebPkiClientVerifier,
 };
 use sha2::{Digest, Sha256};
-use x509_parser::prelude::{FromDer, GeneralName};
+use x509_parser::prelude::FromDer;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerifierProfile {
@@ -159,8 +159,6 @@ impl AuthenticatedWorkloadConnection {
         if name.is_empty() || name.len() > 253 || name.contains('*') || name.contains(':') || name.ends_with('.') || name != name.to_ascii_lowercase() || !name.contains('.') { return Err(ConnectionReject::InvalidPeerCertificate); }
         Ok((name.to_owned(), sha2::Sha256::digest(leaf.as_ref()).to_vec()))
     }
-
-    pub(crate) fn server_connection(&self) -> &ServerConnection { &self.connection }
 
     /// Available only after a completed mandatory-mTLS handshake with the
     /// required TLS profile. The profile metadata came from the owning acceptor.
