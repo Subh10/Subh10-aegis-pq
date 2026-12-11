@@ -641,7 +641,7 @@ mod tests {
         let gate_pool = pool.clone();
         let gate = tokio::spawn(async move {
             PostgresExecutionRepository::new(gate_pool)
-                .begin_dispatch_with_authenticated_workload(&race_connection, &claim)
+                .begin_dispatch_with_authenticated_workload(&connection, &claim)
                 .await
         });
 
