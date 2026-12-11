@@ -1,0 +1,37 @@
+name: PostgreSQL verifier-profile version allocation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verifier-profile-allocation:
+    name: PostgreSQL 16 reservation and concurrency contract
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: aegis
+          POSTGRES_PASSWORD: aegis_test_only
+          POSTGRES_DB: aegis_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aegis -d aegis_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://aegis:aegis_test_only@localhost:5432/aegis_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Test migration backfill, monotonic allocation, rollback safety, RLS, and concurrent allocators
+        run: bash experiments/rustls-hybrid-tls13/tests/postgresql_verifier_profile_allocation.sh
