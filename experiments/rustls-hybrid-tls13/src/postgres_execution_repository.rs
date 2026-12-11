@@ -4,8 +4,13 @@
 //! providers; dispatch remains disabled until provider fencing/reconciliation
 //! has been independently implemented and reviewed.
 
+use rustls::server::ServerConnection;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
+
+use crate::workload_identity_repository::{
+    IdentityError, VerifiedTenantContext, peer_evidence,
+};
 
 async fn set_tenant(tx: &mut Transaction<'_, Postgres>, tenant_id: &str) -> Result<(), sqlx::Error> {
     if tenant_id.trim().is_empty() {
@@ -231,6 +236,142 @@ impl PostgresExecutionRepository {
         }
         tx.commit().await?;
         Ok(renewed.is_some())
+    }
+
+    /// Authenticate the TLS workload and revalidate its registry state, agent
+    /// binding, grant, and lease in one PostgreSQL transaction immediately before
+    /// the dispatch-state transition. This method performs no provider/network I/O.
+    ///
+    /// The ServerConnection must have been configured with mandatory client
+    /// certificate verification and deployment-owned trust roots. Tenant and
+    /// environment must come from trusted server-side configuration.
+    pub async fn begin_dispatch_with_authenticated_workload(
+        &self,
+        tenant: &VerifiedTenantContext,
+        connection: &ServerConnection,
+        expected_environment: &str,
+        claim: &ClaimedExecution,
+    ) -> Result<bool, IdentityError> {
+        if expected_environment.trim().is_empty() {
+            return Err(IdentityError::InvalidTrustedContext);
+        }
+        let evidence = peer_evidence(connection)?;
+        let tenant_id = tenant.tenant_id();
+
+        let mut tx = self.pool.begin().await?;
+        set_tenant(&mut tx, tenant_id).await?;
+
+        // Read immutable intent attributes to discover the authorization rows.
+        // The intent is locked and rechecked after registry/authority locks.
+        let intent: Option<(String, String, String, String, String, i64, String)> =
+            sqlx::query_as(
+                "SELECT agent_id,grant_id,principal_type,principal_subject_id,operation_id,grant_version,COALESCE(intent->>'resource','') FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+            )
+            .bind(tenant_id)
+            .bind(claim.execution_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let Some((agent_id, grant_id, principal_type, subject_id, operation_id, grant_version, resource_id)) = intent else {
+            tx.rollback().await?;
+            return Ok(false);
+        };
+        if principal_type != "service" || resource_id.is_empty() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        // Global lock order: issuer -> workload -> certificate -> agent ->
+        // invocation binding -> grant -> execution intent. Lifecycle/revocation
+        // writers must use the same order for conflicting updates.
+        let registered: Option<(String, String)> = sqlx::query_as(
+            "SELECT wi.workload_id, wi.principal_subject_id \
+             FROM aegis_authority.workload_certificates AS wc \
+             JOIN aegis_authority.workload_identities AS wi \
+               ON wi.tenant_id=wc.tenant_id AND wi.workload_id=wc.workload_id \
+              AND wi.environment=wc.environment AND wi.dns_san=wc.dns_san \
+             JOIN aegis_authority.workload_trust_issuers AS issuer \
+               ON issuer.tenant_id=wc.tenant_id AND issuer.issuer_id=wc.issuer_id \
+              AND issuer.environment=wc.environment \
+             WHERE wc.tenant_id=$1 AND wc.environment=$2 AND wc.dns_san=$3 \
+               AND wc.certificate_fingerprint=$4 \
+               AND issuer.certificate_fingerprint=ANY($5::bytea[]) \
+               AND wc.status='active' AND wi.status='active' AND issuer.status='active' \
+               AND wc.certificate_not_before <= clock_timestamp() \
+               AND wc.certificate_not_after > clock_timestamp() \
+               AND wc.registration_not_before <= clock_timestamp() \
+               AND wc.registration_not_after > clock_timestamp() \
+               AND issuer.not_before <= clock_timestamp() AND issuer.not_after > clock_timestamp() \
+             FOR SHARE OF issuer, wi, wc"
+        )
+        .bind(tenant_id)
+        .bind(expected_environment)
+        .bind(&evidence.dns_san)
+        .bind(&evidence.leaf_fingerprint)
+        .bind(&evidence.presented_chain_fingerprints)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((_workload_id, authenticated_subject)) = registered else {
+            tx.rollback().await?;
+            return Ok(false);
+        };
+        if authenticated_subject != subject_id {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        let principal = VerifiedExecutionPrincipal::from_verified_context(
+            tenant_id.to_owned(),
+            "service".to_owned(),
+            authenticated_subject,
+        ).map_err(|_| IdentityError::InvalidTrustedContext)?;
+
+        let agent: Option<String> = sqlx::query_scalar(
+            "SELECT agent_id FROM aegis_authority.agents WHERE tenant_id=$1 AND agent_id=$2 AND status='active' AND (expires_at IS NULL OR expires_at > clock_timestamp()) FOR SHARE"
+        )
+        .bind(tenant_id).bind(&agent_id)
+        .fetch_optional(&mut *tx).await?;
+        let binding: Option<String> = sqlx::query_scalar(
+            "SELECT binding_id FROM aegis_authority.agent_invocation_bindings WHERE tenant_id=$1 AND agent_id=$2 AND principal_type='service' AND subject_id=$3 AND environment=$4 AND not_before <= clock_timestamp() AND expires_at > clock_timestamp() AND revoked_at IS NULL FOR SHARE"
+        )
+        .bind(tenant_id).bind(&agent_id)
+        .bind(&principal.subject_id).bind(expected_environment)
+        .fetch_optional(&mut *tx).await?;
+        let grant: Option<i64> = sqlx::query_scalar(
+            "SELECT grant_version FROM aegis_authority.tool_grants WHERE tenant_id=$1 AND agent_id=$2 AND grant_id=$3 AND operation_id=$4 AND grant_version=$5 AND resource_scope @> jsonb_build_object('ids',jsonb_build_array($6::text)) AND not_before <= clock_timestamp() AND expires_at > clock_timestamp() AND revoked_at IS NULL FOR SHARE"
+        )
+        .bind(tenant_id).bind(&agent_id).bind(&grant_id)
+        .bind(&operation_id).bind(grant_version).bind(&resource_id)
+        .fetch_optional(&mut *tx).await?;
+        if agent.is_none() || binding.is_none() || grant.is_none() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        // Lock and re-read the intent only after the authority rows, then make
+        // the conditional transition under the same transaction snapshot/locks.
+        let current: Option<(String, String, String, i64)> = sqlx::query_as(
+            "SELECT principal_type,principal_subject_id,agent_id,grant_version FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2 AND status='leased' AND lease_owner=$3 AND fencing_token=$4 AND lease_expires_at > clock_timestamp() FOR UPDATE"
+        )
+        .bind(tenant_id).bind(claim.execution_id)
+        .bind(&claim.lease_owner).bind(claim.fencing_token)
+        .fetch_optional(&mut *tx).await?;
+        let valid_intent = current.as_ref().is_some_and(|(kind, subject, agent, version)| {
+            kind == "service" && subject == &principal.subject_id
+                && agent == &agent_id && *version == grant_version
+        });
+        if !valid_intent {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        let transitioned: Option<Uuid> = sqlx::query_scalar(
+            "UPDATE aegis_authority.tool_execution_intents SET status='dispatching',dispatch_started_at=clock_timestamp(),updated_at=clock_timestamp() WHERE tenant_id=$1 AND execution_id=$2 AND status='leased' AND lease_owner=$3 AND fencing_token=$4 AND lease_expires_at > clock_timestamp() AND grant_version=$5 RETURNING execution_id"
+        )
+        .bind(tenant_id).bind(claim.execution_id)
+        .bind(&claim.lease_owner).bind(claim.fencing_token).bind(grant_version)
+        .fetch_optional(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(transitioned.is_some())
     }
 
     /// Moves expired dispatch attempts to UNKNOWN rather than retrying them.
