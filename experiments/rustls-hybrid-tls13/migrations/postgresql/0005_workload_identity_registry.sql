@@ -33,7 +33,7 @@ CREATE TABLE aegis_authority.workload_identities (
     dns_san text NOT NULL
         CHECK (length(dns_san) BETWEEN 3 AND 253)
         CHECK (dns_san = lower(dns_san))
-        CHECK (dns_san !~ '[*:]')
+        CHECK (dns_san !~ '[*:]'),
         CHECK (dns_san !~ '[.]$')
         CHECK (dns_san ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'),
     status text NOT NULL CHECK (status IN ('pending', 'active', 'disabled', 'revoked')),
@@ -45,7 +45,7 @@ CREATE TABLE aegis_authority.workload_identities (
     reason_code text,
     row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
     PRIMARY KEY (tenant_id, workload_id),
-    UNIQUE (tenant_id, workload_id, environment, dns_san),
+    UNIQUE (tenant_id, workload_id, environment, dns_san)
 );
 
 CREATE INDEX workload_identity_lookup_idx
@@ -90,7 +90,7 @@ CREATE TABLE aegis_authority.workload_certificates (
     CHECK (certificate_not_after > certificate_not_before),
     CHECK (registration_not_after > registration_not_before),
     CHECK (registration_not_before >= certificate_not_before),
-    CHECK (registration_not_after <= certificate_not_after),
+    CHECK (registration_not_after <= certificate_not_after)
 );
 
 CREATE INDEX workload_certificate_auth_lookup_idx
