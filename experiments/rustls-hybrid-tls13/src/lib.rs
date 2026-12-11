@@ -10,6 +10,7 @@ pub mod provider_reconciliation;
 pub mod stripe_payment_intents;
 pub mod tool_execution;
 pub mod workload_identity_repository;
+pub mod verifier_profile;
 
 #[cfg(test)]
 mod tests {
