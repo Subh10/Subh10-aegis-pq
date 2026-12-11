@@ -15,7 +15,7 @@ x509-parser = "=0.16.0"
 sha2 = "0.10"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 rustls-pki-types = "1"
 rcgen = "0.13"
 
