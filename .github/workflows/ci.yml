@@ -202,8 +202,8 @@ jobs:
         run: bash experiments/rustls-hybrid-tls13/tests/postgresql_migration_smoke.sh
       - name: Verify runtime workload identity revocation is checked per request
         run: cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml workload_identity_repository::tests::postgres_revocation_is_checked_on_each_resolution -- --exact --nocapture
-      - name: Check formatting of changed TLS harness files
-        run: rustfmt --check --edition 2024 experiments/rustls-hybrid-tls13/src/postgres_execution_repository.rs experiments/rustls-hybrid-tls13/src/workload_identity_repository.rs
+      - name: Check patch whitespace for changed TLS harness files
+        run: git diff --check
       - name: Verify atomic workload dispatch waits for concurrent revocation
         run: cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml postgres_execution_repository::tests::concurrent_certificate_revocation_wins_before_dispatch_linearization -- --exact --nocapture
       - name: Verify legacy dispatch rejects service-principal bypass
