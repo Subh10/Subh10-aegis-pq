@@ -66,3 +66,28 @@ Do not accept an envelope merely because its JSON fields match an expected reque
 ## Explicit non-claims
 
 This document does not authenticate responses, approve a signature algorithm, select COSE/JWS, establish production PKI, or authorize production deployment. The existing semantic response verifier remains correlation-only until a reviewed cryptographic profile is implemented and tested.
+
+## Initial implementation scope decision
+
+The first AEGIS-PQ response path is **synchronous-only on the original authenticated TLS connection**. Detached, queued, persisted, and forwarded response envelopes are out of the first implementation scope. This avoids selecting a signature envelope and key profile before interoperability and independent review are available. Any future detached-response feature must return through a separate protocol decision and acceptance review.
+
+This scope decision does not mean the current harness already provides authenticated responses. Before synchronous response authentication can be implemented or claimed, the following gaps must be closed:
+
+- The experimental `ResponseVerifier` checks semantic correspondence only; its source explicitly states that it does not authenticate a signature or prove who created the response.
+- The current TLS 1.3 resumption smoke test configures no client authentication. It demonstrates a resumed handshake, but does not establish an mTLS workload identity on a resumed connection.
+- The current resumption test asserts `HandshakeKind::Resumed`; it does not independently establish that the resumed handshake negotiated PSK-DHE rather than PSK-only. The resumption policy requires PSK-DHE and prohibits PSK-only.
+- The existing workload identity mapping accepts DNS SAN strings that are described as already validated; it does not itself parse certificates, validate certificate chains, or authenticate the TLS peer.
+- The production gateway topology, service certificate issuance/trust lifecycle, and real deployment path remain unverified.
+
+Therefore, implementation order is: (1) close and test the TLS peer identity and mTLS resumption acceptance gaps, (2) establish the supported TLS channel-binding/exporter API and reviewed context construction if channel binding is required, (3) implement response binding only on that authenticated channel, and (4) add fail-closed negative integration tests. If the chosen TLS stack cannot expose and test the required channel binding, keep the feature disabled rather than substituting an ad hoc MAC or signature.
+
+## First-scope acceptance tests
+
+- Request and response use one authenticated TLS connection with the exact expected server identity.
+- Client/workload identity is authenticated from the certificate chain and exact registered SAN; tenant and principal are derived server-side.
+- A response received over another connection or detached transport is rejected by this synchronous-only profile.
+- The response binds tenant, request ID, principal, operation, resource, canonical request digest, and terminal outcome.
+- Authorization and revocation are re-evaluated when the result is consumed.
+- A resumed connection is accepted only after the separate resumption gates prove mTLS identity continuity and PSK-DHE; otherwise use a full handshake or fail closed.
+- No 0-RTT application data is accepted.
+- Cross-tenant substitution, wrong peer identity, stale response, duplicate terminal outcome, and mismatched request fields fail closed.
