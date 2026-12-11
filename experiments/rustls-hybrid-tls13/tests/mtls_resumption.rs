@@ -119,8 +119,7 @@ fn tls13_hybrid_mtls_resumption_preserves_peer_identity_and_uses_psk_dhe() {
             let group = connection
                 .negotiated_key_exchange_group()
                 .expect("full and resumed handshakes must negotiate a key-exchange group")
-                .name()
-                .to_owned();
+                .name();
 
             connection.writer().write_all(b"R").expect("write server marker");
             connection.complete_io(&mut stream).expect("flush marker and session ticket");
@@ -143,7 +142,7 @@ fn tls13_hybrid_mtls_resumption_preserves_peer_identity_and_uses_psk_dhe() {
         let group = connection
             .negotiated_key_exchange_group()
             .expect("full and resumed handshakes must negotiate a key-exchange group");
-        assert_eq!(group, rustls::NamedGroup::X25519MLKEM768);
+        assert_eq!(group.name(), rustls::NamedGroup::X25519MLKEM768);
 
         read_marker(&mut connection, &mut stream);
         drop(connection);
@@ -154,6 +153,6 @@ fn tls13_hybrid_mtls_resumption_preserves_peer_identity_and_uses_psk_dhe() {
     assert_eq!(outcomes.len(), 2);
     assert_eq!(outcomes[0].0, HandshakeKind::Full);
     assert_eq!(outcomes[1].0, HandshakeKind::Resumed);
-    assert_eq!(outcomes[0].1, "X25519MLKEM768");
-    assert_eq!(outcomes[1].1, "X25519MLKEM768");
+    assert_eq!(outcomes[0].1, rustls::NamedGroup::X25519MLKEM768);
+    assert_eq!(outcomes[1].1, rustls::NamedGroup::X25519MLKEM768);
 }
