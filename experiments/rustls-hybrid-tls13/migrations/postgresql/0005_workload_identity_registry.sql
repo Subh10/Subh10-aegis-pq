@@ -33,7 +33,7 @@ CREATE TABLE aegis_authority.workload_identities (
     dns_san text NOT NULL CHECK (
         length(dns_san) BETWEEN 3 AND 253
         AND dns_san = lower(dns_san)
-        AND dns_san !~ '[*: ]'
+        AND dns_san !~ '[*:]'
         AND dns_san !~ '[.]$'
         AND dns_san ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
     ),
