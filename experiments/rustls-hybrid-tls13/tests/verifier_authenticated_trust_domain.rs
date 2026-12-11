@@ -314,12 +314,9 @@ mod tests {
     fn rejects_chain_when_acceptor_uses_wrong_trust_root() {
         let chain = make_client_chain();
         let unrelated = make_client_chain();
+        let (wrong_acceptor, server_cert) = acceptor(unrelated.root, "tenant-a");
         assert!(
-            run_handshake(
-                acceptor(unrelated.root, "tenant-a").0,
-                acceptor(make_client_chain().root, "tenant-a").1,
-                chain,
-            ).is_err(),
+            run_handshake(wrong_acceptor, server_cert, chain).is_err(),
             "untrusted chain must fail closed"
         );
     }
