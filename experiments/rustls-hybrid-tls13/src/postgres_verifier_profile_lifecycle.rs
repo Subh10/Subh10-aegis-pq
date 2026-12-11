@@ -1,0 +1,291 @@
+//! Authorized runtime operations for the durable verifier-profile lifecycle.
+//!
+//! The authorization context is constructed only by trusted in-crate server
+//! authentication/authorization code. Each transition and its append-only audit
+//! event are committed in one tenant-scoped PostgreSQL transaction.
+//! This is an experimental reference implementation, not production PKI control.
+
+use std::collections::BTreeSet;
+
+use sqlx::{PgPool, Postgres, Transaction};
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum ProfileLifecycleAction {
+    Activate,
+    Disable,
+    Revoke,
+}
+
+impl ProfileLifecycleAction {
+    fn audit_event(self) -> &'static str {
+        match self {
+            Self::Activate => "profile_activated",
+            Self::Disable => "profile_disabled",
+            Self::Revoke => "profile_revoked",
+        }
+    }
+
+    fn target_status(self) -> &'static str {
+        match self {
+            Self::Activate => "active",
+            Self::Disable => "disabled",
+            Self::Revoke => "revoked",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct VerifiedProfileLifecycleContext {
+    tenant_id: String,
+    actor_subject_id: String,
+    allowed_actions: BTreeSet<ProfileLifecycleAction>,
+}
+
+impl VerifiedProfileLifecycleContext {
+    /// Trusted server-side authorization code is the only constructor.
+    /// Never construct this context from request fields, model output, or jobs.
+    pub(crate) fn from_verified_server_context(
+        tenant_id: String,
+        actor_subject_id: String,
+        allowed_actions: impl IntoIterator<Item = ProfileLifecycleAction>,
+    ) -> Result<Self, ProfileLifecycleError> {
+        if tenant_id.trim().is_empty() || actor_subject_id.trim().is_empty() {
+            return Err(ProfileLifecycleError::InvalidTrustedContext);
+        }
+        Ok(Self {
+            tenant_id,
+            actor_subject_id,
+            allowed_actions: allowed_actions.into_iter().collect(),
+        })
+    }
+
+    fn authorize(&self, action: ProfileLifecycleAction) -> Result<(), ProfileLifecycleError> {
+        if self.allowed_actions.contains(&action) {
+            Ok(())
+        } else {
+            Err(ProfileLifecycleError::NotAuthorized)
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProfileLifecycleResult {
+    pub profile_id: String,
+    pub profile_version: i64,
+    pub status: String,
+    pub row_version: i64,
+    pub tenant_id: String,
+}
+
+#[derive(Debug)]
+pub enum ProfileLifecycleError {
+    InvalidTrustedContext,
+    NotAuthorized,
+    InvalidInput,
+    StaleOrInvalidTransition,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ProfileLifecycleError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+pub struct PostgresVerifierProfileLifecycleRepository {
+    pool: PgPool,
+}
+
+impl PostgresVerifierProfileLifecycleRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub async fn activate(
+        &self,
+        context: &VerifiedProfileLifecycleContext,
+        profile_id: &str,
+        profile_version: i64,
+        expected_row_version: i64,
+        reason_code: &str,
+        correlation_id: &str,
+    ) -> Result<ProfileLifecycleResult, ProfileLifecycleError> {
+        self.transition(
+            context, ProfileLifecycleAction::Activate, profile_id, profile_version,
+            expected_row_version, reason_code, correlation_id,
+        ).await
+    }
+
+    pub async fn disable(
+        &self,
+        context: &VerifiedProfileLifecycleContext,
+        profile_id: &str,
+        profile_version: i64,
+        expected_row_version: i64,
+        reason_code: &str,
+        correlation_id: &str,
+    ) -> Result<ProfileLifecycleResult, ProfileLifecycleError> {
+        self.transition(
+            context, ProfileLifecycleAction::Disable, profile_id, profile_version,
+            expected_row_version, reason_code, correlation_id,
+        ).await
+    }
+
+    pub async fn revoke(
+        &self,
+        context: &VerifiedProfileLifecycleContext,
+        profile_id: &str,
+        profile_version: i64,
+        expected_row_version: i64,
+        reason_code: &str,
+        correlation_id: &str,
+    ) -> Result<ProfileLifecycleResult, ProfileLifecycleError> {
+        self.transition(
+            context, ProfileLifecycleAction::Revoke, profile_id, profile_version,
+            expected_row_version, reason_code, correlation_id,
+        ).await
+    }
+
+    async fn transition(
+        &self,
+        context: &VerifiedProfileLifecycleContext,
+        action: ProfileLifecycleAction,
+        profile_id: &str,
+        profile_version: i64,
+        expected_row_version: i64,
+        reason_code: &str,
+        correlation_id: &str,
+    ) -> Result<ProfileLifecycleResult, ProfileLifecycleError> {
+        context.authorize(action)?;
+        if profile_id.trim().is_empty()
+            || profile_id.len() > 200
+            || profile_version <= 0
+            || expected_row_version <= 0
+            || reason_code.trim().is_empty()
+            || reason_code.len() > 200
+            || correlation_id.trim().is_empty()
+            || correlation_id.len() > 200
+        {
+            return Err(ProfileLifecycleError::InvalidInput);
+        }
+
+        let mut tx = self.pool.begin().await?;
+        set_verified_context(&mut tx, &context.tenant_id, &context.actor_subject_id).await?;
+
+        // The expected row version is an optimistic concurrency guard. The
+        // database trigger independently enforces the one-way state machine.
+        // The row update and immutable audit event are atomic.
+        let updated: Option<(String, i64)> = sqlx::query_as(
+            r#"UPDATE aegis_authority.workload_verifier_profiles
+                  SET status = $4,
+                      revoked_at = CASE WHEN $4 = 'revoked' THEN clock_timestamp() ELSE NULL END,
+                      reason_code = $5,
+                      row_version = row_version + 1,
+                      updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
+                WHERE tenant_id = $1
+                  AND profile_id = $2
+                  AND profile_version = $3
+                  AND row_version = $6
+                  AND status = CASE
+                      WHEN $4 = 'active' THEN 'pending'
+                      WHEN $4 = 'disabled' THEN 'active'
+                      WHEN $4 = 'revoked' THEN 'disabled'
+                      ELSE 'invalid'
+                  END
+                RETURNING status, row_version"#
+        )
+        .bind(&context.tenant_id)
+        .bind(profile_id)
+        .bind(profile_version)
+        .bind(action.target_status())
+        .bind(reason_code)
+        .bind(expected_row_version)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        let Some((status, row_version)) = updated else {
+            tx.rollback().await?;
+            return Err(ProfileLifecycleError::StaleOrInvalidTransition);
+        };
+
+        sqlx::query(
+            r#"INSERT INTO aegis_authority.workload_verifier_profile_audit_events
+                (tenant_id, event_id, profile_id, profile_version, event_type,
+                 actor_subject_id, correlation_id, reason_code, details)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+                       jsonb_build_object('status', $9::text,
+                                          'row_version', $10::bigint))"#
+        )
+        .bind(&context.tenant_id)
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(profile_id)
+        .bind(profile_version)
+        .bind(action.audit_event())
+        .bind(&context.actor_subject_id)
+        .bind(correlation_id)
+        .bind(reason_code)
+        .bind(&status)
+        .bind(row_version)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        Ok(ProfileLifecycleResult {
+            profile_id: profile_id.to_owned(),
+            profile_version,
+            status,
+            row_version,
+            tenant_id: context.tenant_id.clone(),
+        })
+    }
+}
+
+async fn set_verified_context(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: &str,
+    actor_subject_id: &str,
+) -> Result<(), sqlx::Error> {
+    if tenant_id.trim().is_empty() || actor_subject_id.trim().is_empty() {
+        return Err(sqlx::Error::Protocol(
+            "verified tenant and actor context are required".into(),
+        ));
+    }
+    sqlx::query(
+        r#"SELECT set_config('aegis.tenant_id', $1, true),
+                  set_config('aegis.actor_subject_id', $2, true)"#,
+    )
+    .bind(tenant_id)
+    .bind(actor_subject_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lifecycle_context_rejects_missing_verified_identity() {
+        assert!(matches!(
+            VerifiedProfileLifecycleContext::from_verified_server_context(
+                String::new(), "human:1".into(), [ProfileLifecycleAction::Activate]
+            ),
+            Err(ProfileLifecycleError::InvalidTrustedContext)
+        ));
+    }
+
+    #[test]
+    fn lifecycle_context_enforces_action_specific_authority() {
+        let context = VerifiedProfileLifecycleContext::from_verified_server_context(
+            "tenant-a".into(),
+            "human:registrar".into(),
+            [ProfileLifecycleAction::Activate],
+        ).expect("trusted context");
+        assert!(context.authorize(ProfileLifecycleAction::Activate).is_ok());
+        assert!(matches!(
+            context.authorize(ProfileLifecycleAction::Revoke),
+            Err(ProfileLifecycleError::NotAuthorized)
+        ));
+    }
+}
