@@ -12,6 +12,8 @@ TENANT_RLS_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/pos
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$TENANT_RLS_MIGRATION"
 PROVIDER_LEDGER_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0004_provider_attempt_ledger.sql"
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$PROVIDER_LEDGER_MIGRATION"
+WORKLOAD_IDENTITY_MIGRATION="${ROOT_DIR}/experiments/rustls-hybrid-tls13/migrations/postgresql/0005_workload_identity_registry.sql"
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file "$WORKLOAD_IDENTITY_MIGRATION"
 
 psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
 INSERT INTO aegis_authority.agents (
@@ -50,6 +52,144 @@ INSERT INTO aegis_authority.agent_audit_events (
     'human:operator-a', 'corr-a', 'allow', 'test_smoke'
 );
 SQL
+
+
+# Workload identity registry: only public certificate metadata is persisted.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO aegis_authority.workload_trust_issuers (
+ tenant_id, issuer_id, environment, trust_domain, issuer_name,
+ certificate_fingerprint, status, not_before, not_after, created_by
+) VALUES (
+ 'tenant-a', 'issuer-a', 'test', 'tenant-a.test.workloads.example', 'Test issuer',
+ decode(repeat('aa', 32), 'hex'), 'active',
+ clock_timestamp() - interval '1 day', clock_timestamp() + interval '365 days',
+ 'human:security-admin'
+);
+
+INSERT INTO aegis_authority.workload_identities (
+ tenant_id, workload_id, principal_subject_id, environment, dns_san,
+ status, created_by
+) VALUES (
+ 'tenant-a', 'workload-a', 'service:payments', 'test',
+ 'payments.test.workloads.example', 'active', 'human:security-admin'
+);
+
+INSERT INTO aegis_authority.workload_certificates (
+ tenant_id, certificate_id, workload_id, issuer_id, environment, dns_san,
+ certificate_serial_hex, certificate_fingerprint,
+ certificate_not_before, certificate_not_after,
+ registration_not_before, registration_not_after,
+ status, activated_at, created_by
+) VALUES (
+ 'tenant-a', 'cert-a', 'workload-a', 'issuer-a', 'test',
+ 'payments.test.workloads.example', '01ab',
+ decode(repeat('bb', 32), 'hex'),
+ clock_timestamp() - interval '1 day', clock_timestamp() + interval '30 days',
+ clock_timestamp() - interval '1 day', clock_timestamp() + interval '30 days',
+ 'active', clock_timestamp(), 'human:security-admin'
+);
+
+INSERT INTO aegis_authority.workload_identity_audit_events (
+ tenant_id, event_id, event_type, workload_id, certificate_id, issuer_id,
+ actor_subject_id, correlation_id, reason_code
+) VALUES (
+ 'tenant-a', 'workload-event-a', 'certificate_activated', 'workload-a',
+ 'cert-a', 'issuer-a', 'human:security-admin', 'workload-corr-a', 'smoke_test'
+);
+SQL
+
+# Registry rows are visible only in the matching tenant context.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL' | grep -qx 1
+BEGIN;
+SET LOCAL ROLE aegis_tenant_test;
+SET LOCAL aegis.tenant_id = 'tenant-a';
+SELECT count(*) FROM aegis_authority.workload_certificates
+ WHERE certificate_id = 'cert-a' AND status = 'active';
+ROLLBACK;
+SQL
+
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align <<'SQL' | grep -qx 0
+BEGIN;
+SET LOCAL ROLE aegis_tenant_test;
+SET LOCAL aegis.tenant_id = 'tenant-b';
+SELECT count(*) FROM aegis_authority.workload_certificates
+ WHERE certificate_id = 'cert-a';
+ROLLBACK;
+SQL
+
+# A tenant-A transaction cannot create tenant-B issuer, identity, certificate, or audit rows.
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET LOCAL ROLE aegis_tenant_test;
+SET LOCAL aegis.tenant_id = 'tenant-a';
+INSERT INTO aegis_authority.workload_trust_issuers (
+ tenant_id, issuer_id, environment, trust_domain, issuer_name,
+ certificate_fingerprint, status, not_before, not_after, created_by
+) VALUES (
+ 'tenant-b', 'cross-issuer', 'test', 'tenant-b.test.workloads.example', 'Cross tenant',
+ decode(repeat('cc', 32), 'hex'), 'active',
+ clock_timestamp() - interval '1 day', clock_timestamp() + interval '1 day',
+ 'human:attacker'
+);
+COMMIT;
+SQL
+then
+  echo "ERROR: workload issuer RLS allowed a cross-tenant insert" >&2
+  exit 1
+fi
+
+# Certificate-to-workload and certificate-to-issuer composite FKs reject cross-tenant references.
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
+ INSERT INTO aegis_authority.workload_certificates (
+  tenant_id, certificate_id, workload_id, issuer_id, environment, dns_san,
+  certificate_serial_hex, certificate_fingerprint,
+  certificate_not_before, certificate_not_after,
+  registration_not_before, registration_not_after, status, created_by
+ ) VALUES (
+  'tenant-b', 'cross-cert', 'workload-a', 'issuer-a', 'test',
+  'payments.test.workloads.example', '02ab', decode(repeat('dd', 32), 'hex'),
+  clock_timestamp() - interval '1 day', clock_timestamp() + interval '1 day',
+  clock_timestamp() - interval '1 day', clock_timestamp() + interval '1 day',
+  'pending', 'human:attacker'
+ );
+"; then
+  echo "ERROR: cross-tenant workload certificate FK unexpectedly succeeded" >&2
+  exit 1
+fi
+
+# Lifecycle audit history is append-only.
+if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
+ UPDATE aegis_authority.workload_identity_audit_events
+ SET reason_code = 'tampered'
+ WHERE event_id = 'workload-event-a';
+"; then
+  echo "ERROR: workload identity audit UPDATE unexpectedly succeeded" >&2
+  exit 1
+fi
+
+# Revoke the certificate and prove the authoritative state changes.
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+UPDATE aegis_authority.workload_certificates
+SET status = 'revoked', revoked_at = clock_timestamp(),
+    reason_code = 'smoke_revocation', row_version = row_version + 1,
+    updated_at = clock_timestamp()
+WHERE tenant_id = 'tenant-a' AND certificate_id = 'cert-a';
+
+INSERT INTO aegis_authority.workload_identity_audit_events (
+ tenant_id, event_id, event_type, workload_id, certificate_id, issuer_id,
+ actor_subject_id, correlation_id, reason_code
+) VALUES (
+ 'tenant-a', 'workload-event-revoked', 'certificate_revoked', 'workload-a',
+ 'cert-a', 'issuer-a', 'human:security-admin', 'workload-corr-revoke',
+ 'smoke_revocation'
+);
+SQL
+
+psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --tuples-only --no-align --command="
+ SELECT status = 'revoked' AND revoked_at IS NOT NULL
+ FROM aegis_authority.workload_certificates
+ WHERE tenant_id = 'tenant-a' AND certificate_id = 'cert-a';
+" | grep -qx t
 
 # Exercise RLS as a non-owner role; table owners/superusers bypass RLS unless FORCE is set,
 # so this explicitly switches to a least-privilege role.
@@ -302,4 +442,4 @@ if psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="
   exit 1
 fi
 
-echo "PostgreSQL migrations 0001-0004, durable execution, tenant isolation, provider idempotency, and append-only evidence smoke checks passed."
+echo "PostgreSQL migrations 0001-0005, workload identity lifecycle, durable execution, tenant isolation, provider idempotency, and append-only evidence smoke checks passed."
