@@ -4,8 +4,13 @@
 //! providers; dispatch remains disabled until provider fencing/reconciliation
 //! has been independently implemented and reviewed.
 
+use rustls::server::ServerConnection;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
+
+use crate::workload_identity_repository::{
+    IdentityError, VerifiedTenantContext, peer_evidence,
+};
 
 async fn set_tenant(tx: &mut Transaction<'_, Postgres>, tenant_id: &str) -> Result<(), sqlx::Error> {
     if tenant_id.trim().is_empty() {
@@ -233,6 +238,178 @@ impl PostgresExecutionRepository {
         Ok(renewed.is_some())
     }
 
+    /// Authenticate the TLS workload and revalidate its registry state, agent
+    /// binding, grant, and lease in one PostgreSQL transaction immediately before
+    /// the dispatch-state transition. This method performs no provider/network I/O.
+    ///
+    /// The ServerConnection must have been configured with mandatory client
+    /// certificate verification and deployment-owned trust roots. Tenant and
+    /// environment must come from trusted server-side configuration.
+    pub async fn begin_dispatch_with_authenticated_workload(
+        &self,
+        tenant: &VerifiedTenantContext,
+        connection: &ServerConnection,
+        expected_environment: &str,
+        claim: &ClaimedExecution,
+    ) -> Result<bool, IdentityError> {
+        if expected_environment.trim().is_empty() {
+            return Err(IdentityError::InvalidTrustedContext);
+        }
+        let evidence = peer_evidence(connection)?;
+        let tenant_id = tenant.tenant_id();
+
+        let mut tx = self.pool.begin().await?;
+        set_tenant(&mut tx, tenant_id).await?;
+
+        // Read immutable intent attributes to discover the authorization rows.
+        // The intent is locked and rechecked after registry/authority locks.
+        let intent: Option<(String, String, String, String, String, i64, String)> =
+            sqlx::query_as(
+                "SELECT agent_id,grant_id,principal_type,principal_subject_id,operation_id,grant_version,COALESCE(intent->>'resource','') FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+            )
+            .bind(tenant_id)
+            .bind(claim.execution_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let Some((agent_id, grant_id, principal_type, subject_id, operation_id, grant_version, resource_id)) = intent else {
+            tx.rollback().await?;
+            return Ok(false);
+        };
+        if principal_type != "service" || resource_id.is_empty() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        // Global lock order: issuer -> workload -> certificate -> agent ->
+        // invocation binding -> grant -> execution intent. Lifecycle/revocation
+        // writers must use the same order for conflicting updates.
+        // First discover the immutable relationship, then lock each mutable row
+        // explicitly in the documented order. Every locked row is revalidated.
+        let registry_keys: Option<(String, String, String)> = sqlx::query_as(
+            "SELECT certificate_id, workload_id, issuer_id FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND environment=$2 AND dns_san=$3 AND certificate_fingerprint=$4"
+        )
+        .bind(tenant_id)
+        .bind(expected_environment)
+        .bind(&evidence.dns_san)
+        .bind(&evidence.leaf_fingerprint)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((certificate_id, workload_id, issuer_id)) = registry_keys else {
+            tx.rollback().await?;
+            return Ok(false);
+        };
+
+        let issuer: Option<Vec<u8>> = sqlx::query_scalar(
+            "SELECT certificate_fingerprint FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2 AND environment=$3 AND status='active' AND not_before <= clock_timestamp() AND not_after > clock_timestamp() AND certificate_fingerprint=ANY($4::bytea[]) FOR SHARE"
+        )
+        .bind(tenant_id)
+        .bind(&issuer_id)
+        .bind(expected_environment)
+        .bind(&evidence.presented_chain_fingerprints)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if issuer.is_none() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        let workload: Option<(String, String)> = sqlx::query_as(
+            "SELECT workload_id,principal_subject_id FROM aegis_authority.workload_identities WHERE tenant_id=$1 AND workload_id=$2 AND environment=$3 AND dns_san=$4 AND status='active' FOR SHARE"
+        )
+        .bind(tenant_id)
+        .bind(&workload_id)
+        .bind(expected_environment)
+        .bind(&evidence.dns_san)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((locked_workload_id, authenticated_subject)) = workload else {
+            tx.rollback().await?;
+            return Ok(false);
+        };
+
+        let certificate: Option<String> = sqlx::query_scalar(
+            "SELECT certificate_id FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND certificate_id=$2 AND workload_id=$3 AND issuer_id=$4 AND environment=$5 AND dns_san=$6 AND certificate_fingerprint=$7 AND status='active' AND certificate_not_before <= clock_timestamp() AND certificate_not_after > clock_timestamp() AND registration_not_before <= clock_timestamp() AND registration_not_after > clock_timestamp() FOR SHARE"
+        )
+        .bind(tenant_id)
+        .bind(&certificate_id)
+        .bind(&locked_workload_id)
+        .bind(&issuer_id)
+        .bind(expected_environment)
+        .bind(&evidence.dns_san)
+        .bind(&evidence.leaf_fingerprint)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if certificate.is_none() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        if authenticated_subject != subject_id {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        let principal = VerifiedExecutionPrincipal::from_verified_context(
+            tenant_id.to_owned(),
+            "service".to_owned(),
+            authenticated_subject,
+        ).map_err(|_| IdentityError::InvalidTrustedContext)?;
+
+        let agent: Option<String> = sqlx::query_scalar(
+            "SELECT agent_id FROM aegis_authority.agents WHERE tenant_id=$1 AND agent_id=$2 AND status='active' AND (expires_at IS NULL OR expires_at > clock_timestamp()) FOR SHARE"
+        )
+        .bind(tenant_id).bind(&agent_id)
+        .fetch_optional(&mut *tx).await?;
+        let binding: Option<String> = sqlx::query_scalar(
+            "SELECT binding_id FROM aegis_authority.agent_invocation_bindings WHERE tenant_id=$1 AND agent_id=$2 AND principal_type='service' AND subject_id=$3 AND environment=$4 AND not_before <= clock_timestamp() AND expires_at > clock_timestamp() AND revoked_at IS NULL FOR SHARE"
+        )
+        .bind(tenant_id).bind(&agent_id)
+        .bind(&principal.subject_id).bind(expected_environment)
+        .fetch_optional(&mut *tx).await?;
+        let grant: Option<i64> = sqlx::query_scalar(
+            "SELECT grant_version FROM aegis_authority.tool_grants WHERE tenant_id=$1 AND agent_id=$2 AND grant_id=$3 AND operation_id=$4 AND grant_version=$5 AND resource_scope @> jsonb_build_object('ids',jsonb_build_array($6::text)) AND not_before <= clock_timestamp() AND expires_at > clock_timestamp() AND revoked_at IS NULL FOR SHARE"
+        )
+        .bind(tenant_id).bind(&agent_id).bind(&grant_id)
+        .bind(&operation_id).bind(grant_version).bind(&resource_id)
+        .fetch_optional(&mut *tx).await?;
+        if agent.is_none() || binding.is_none() || grant.is_none() {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        // Lock and re-read the intent only after the authority rows, then make
+        // the conditional transition under the same transaction snapshot/locks.
+        let current: Option<(String, String, String, String, String, i64, String)> = sqlx::query_as(
+            "SELECT principal_type,principal_subject_id,agent_id,grant_id,operation_id,grant_version,COALESCE(intent->>'resource','') FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2 AND status='leased' AND lease_owner=$3 AND fencing_token=$4 AND lease_expires_at > clock_timestamp() FOR UPDATE"
+        )
+        .bind(tenant_id).bind(claim.execution_id)
+        .bind(&claim.lease_owner).bind(claim.fencing_token)
+        .fetch_optional(&mut *tx).await?;
+        let valid_intent = current.as_ref().is_some_and(
+            |(kind, subject, agent, current_grant, current_operation, version, current_resource)| {
+                kind == "service"
+                    && subject == &principal.subject_id
+                    && agent == &agent_id
+                    && current_grant == &grant_id
+                    && current_operation == &operation_id
+                    && *version == grant_version
+                    && current_resource == &resource_id
+            },
+        );
+        if !valid_intent {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        let transitioned: Option<Uuid> = sqlx::query_scalar(
+            "UPDATE aegis_authority.tool_execution_intents SET status='dispatching',dispatch_started_at=clock_timestamp(),updated_at=clock_timestamp() WHERE tenant_id=$1 AND execution_id=$2 AND status='leased' AND lease_owner=$3 AND fencing_token=$4 AND lease_expires_at > clock_timestamp() AND grant_version=$5 RETURNING execution_id"
+        )
+        .bind(tenant_id).bind(claim.execution_id)
+        .bind(&claim.lease_owner).bind(claim.fencing_token).bind(grant_version)
+        .fetch_optional(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(transitioned.is_some())
+    }
+
     /// Moves expired dispatch attempts to UNKNOWN rather than retrying them.
     /// A worker crash or timeout cannot prove whether the external side effect
     /// happened; provider-specific reconciliation must resolve these records.
@@ -271,6 +448,11 @@ impl PostgresExecutionRepository {
         principal: &VerifiedExecutionPrincipal,
         claim: &ClaimedExecution,
     ) -> Result<bool, sqlx::Error> {
+        // Service workloads must use the certificate-derived atomic gate below.
+        // Keep this legacy path available only for non-workload principals.
+        if principal.principal_type == "service" {
+            return Ok(false);
+        }
         let mut tx = self.pool.begin().await?;
         set_tenant(&mut tx, &principal.tenant_id).await?;
 
@@ -335,6 +517,135 @@ mod tests {
     async fn pool() -> Option<PgPool> {
         let url = std::env::var("DATABASE_URL").ok()?;
         Some(PgPoolOptions::new().max_connections(5).connect(&url).await.expect("connect disposable PostgreSQL"))
+    }
+
+    #[tokio::test]
+    async fn legacy_dispatch_rejects_service_principal_without_database_access() {
+        let pool = PgPoolOptions::new()
+            .connect_lazy("postgres://unused:unused@127.0.0.1:1/unused")
+            .expect("lazy pool");
+        let repo = PostgresExecutionRepository::new(pool);
+        let principal = VerifiedExecutionPrincipal::from_verified_context(
+            "tenant-test".into(),
+            "service".into(),
+            "service:worker-test".into(),
+        ).expect("verified service principal");
+        let claim = ClaimedExecution {
+            execution_id: Uuid::new_v4(),
+            fencing_token: 1,
+            lease_owner: "worker-test".into(),
+        };
+        assert!(!repo.begin_dispatch(&principal, &claim).await
+            .expect("legacy path denies service principal before DB access"));
+    }
+
+    #[tokio::test]
+    async fn concurrent_certificate_revocation_wins_before_dispatch_linearization() {
+        let Some(pool) = pool().await else { return };
+        let (connection, client_der) =
+            crate::workload_identity_repository::tests::authenticated_hybrid_peer();
+        let suffix = Uuid::new_v4().to_string();
+        let tenant_id = format!("atomic-tenant-{suffix}");
+        let issuer_id = format!("issuer-{suffix}");
+        let workload_id = format!("workload-{suffix}");
+        let certificate_id = format!("certificate-{suffix}");
+        let agent_id = format!("agent-{suffix}");
+        let binding_id = format!("binding-{suffix}");
+        let grant_id = format!("grant-{suffix}");
+        let subject_id = "worker-service".to_owned();
+        let fingerprint = crate::workload_identity_repository::tests::sha256_for_test(&client_der);
+        let principal = VerifiedExecutionPrincipal::from_verified_context(
+            tenant_id.clone(), "service".into(), subject_id.clone()
+        ).expect("verified service principal");
+
+        let mut fixture = pool.begin().await.expect("begin fixture");
+        set_tenant(&mut fixture, &tenant_id).await.expect("set fixture tenant");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','test-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
+         .execute(&mut *fixture).await.expect("insert issuer");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_identities (tenant_id,workload_id,principal_subject_id,environment,dns_san,status,created_by) VALUES ($1,$2,$3,'prod','worker.prod.workloads.example','active','test')"
+        ).bind(&tenant_id).bind(&workload_id).bind(&subject_id)
+         .execute(&mut *fixture).await.expect("insert workload");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_certificates (tenant_id,certificate_id,workload_id,issuer_id,environment,dns_san,certificate_serial_hex,certificate_fingerprint,certificate_not_before,certificate_not_after,registration_not_before,registration_not_after,status,activated_at,created_by) VALUES ($1,$2,$3,$4,'prod','worker.prod.workloads.example','01',$5,clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','active',clock_timestamp(),'test')"
+        ).bind(&tenant_id).bind(&certificate_id).bind(&workload_id).bind(&issuer_id).bind(fingerprint)
+         .execute(&mut *fixture).await.expect("insert certificate");
+        sqlx::query(
+            "INSERT INTO aegis_authority.agents (tenant_id,agent_id,display_name,purpose,owner_subject_id,agent_type,environment,status,model_policy_id) VALUES ($1,$2,'Atomic dispatch test','Test workload dispatch','owner','service','prod','active','model-policy:test')"
+        ).bind(&tenant_id).bind(&agent_id)
+         .execute(&mut *fixture).await.expect("insert agent");
+        sqlx::query(
+            "INSERT INTO aegis_authority.agent_invocation_bindings (tenant_id,agent_id,binding_id,principal_type,subject_id,environment,not_before,expires_at,created_by) VALUES ($1,$2,$3,'service',$4,'prod',clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_id).bind(&agent_id).bind(&binding_id).bind(&subject_id)
+         .execute(&mut *fixture).await.expect("insert binding");
+        sqlx::query(
+            "INSERT INTO aegis_authority.tool_grants (tenant_id,agent_id,grant_id,grant_version,tool_id,operation_id,schema_version,side_effect_class,resource_scope,constraints,not_before,expires_at,created_by) VALUES ($1,$2,$3,1,'inventory.read','list',1,'read',$4,'{}'::jsonb,clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_id).bind(&agent_id).bind(&grant_id)
+         .bind(serde_json::json!({"ids":["app:crm"]}))
+         .execute(&mut *fixture).await.expect("insert grant");
+        fixture.commit().await.expect("commit fixture");
+
+        let repo = PostgresExecutionRepository::new(pool.clone());
+        let intent = NewExecutionIntent {
+            agent_id: agent_id.clone(),
+            grant_id,
+            operation_id: "list".into(),
+            resource_id: "app:crm".into(),
+            idempotency_key: format!("atomic-gate-{suffix}"),
+            request_digest: [9u8; 32],
+            intent: serde_json::json!({"resource":"app:crm"}),
+        };
+        let created = repo.create_intent(&principal, &intent).await.expect("create service intent");
+        let claim = repo.claim_one(&tenant_id, "atomic-worker", 60).await
+            .expect("claim intent").expect("one claim");
+
+        // Hold the certificate row in an uncommitted revocation. The dispatch
+        // gate must block on its FOR SHARE lock, then observe the committed
+        // revoked state and refuse the leased -> dispatching transition.
+        let mut revoke = pool.begin().await.expect("begin concurrent revocation");
+        set_tenant(&mut revoke, &tenant_id).await.expect("set revocation tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_certificates SET status='revoked',revoked_at=clock_timestamp(),updated_at=clock_timestamp() WHERE tenant_id=$1 AND certificate_id=$2"
+        ).bind(&tenant_id).bind(&certificate_id)
+         .execute(&mut *revoke).await.expect("stage certificate revocation");
+
+        let gate_pool = pool.clone();
+        let gate_tenant = crate::workload_identity_repository::VerifiedTenantContext::from_verified_server_context(tenant_id.clone())
+            .expect("trusted tenant context");
+        let gate = tokio::spawn(async move {
+            PostgresExecutionRepository::new(gate_pool)
+                .begin_dispatch_with_authenticated_workload(&gate_tenant, &connection, "prod", &claim)
+                .await
+        });
+
+        let wait_for_lock = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%workload_certificates%' AND query LIKE '%FOR SHARE%')"
+                ).fetch_one(&pool).await.expect("inspect PostgreSQL lock wait");
+                if waiting { break; }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await;
+        assert!(wait_for_lock.is_ok(), "dispatch gate should wait on the revocation row lock");
+
+        revoke.commit().await.expect("commit revocation");
+        assert!(matches!(gate.await.expect("join dispatch gate"), Ok(false)),
+            "dispatch must be denied after concurrent revocation commits");
+
+        let mut cleanup = pool.begin().await.expect("begin fixture cleanup");
+        set_tenant(&mut cleanup, &tenant_id).await.expect("set cleanup tenant");
+        sqlx::query("DELETE FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND certificate_id=$2")
+            .bind(&tenant_id).bind(&certificate_id).execute(&mut *cleanup).await.expect("delete certificate");
+        sqlx::query("DELETE FROM aegis_authority.workload_identities WHERE tenant_id=$1 AND workload_id=$2")
+            .bind(&tenant_id).bind(&workload_id).execute(&mut *cleanup).await.expect("delete workload");
+        sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
+            .bind(&tenant_id).bind(&issuer_id).execute(&mut *cleanup).await.expect("delete issuer");
+        cleanup.commit().await.expect("commit cleanup");
+        let _ = created;
+        pool.close().await;
     }
 
     #[tokio::test]
