@@ -592,7 +592,7 @@ mod tests {
         ).bind(&tenant_id).bind(&workload_id).bind(&subject_id)
          .execute(&mut *fixture).await.expect("insert workload");
         sqlx::query(
-            "INSERT INTO aegis_authority.workload_certificates (tenant_id,certificate_id,workload_id,issuer_id,environment,dns_san,certificate_serial_hex,certificate_fingerprint,certificate_not_before,certificate_not_after,registration_not_before,registration_not_after,status,activated_at,created_by) VALUES ($1,$2,$3,$4,'prod','worker.prod.workloads.example','01',$5,clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','active',clock_timestamp(),'test')"
+            "INSERT INTO aegis_authority.workload_certificates (tenant_id,certificate_id,workload_id,issuer_id,environment,dns_san,certificate_serial_hex,certificate_fingerprint,certificate_not_before,certificate_not_after,registration_not_before,registration_not_after,status,activated_at,created_by) VALUES ($1,$2,$3,$4,'prod','worker.prod.workloads.example','01',$5,clock_timestamp()-interval '1 hour',clock_timestamp()+interval '2 hours',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','active',clock_timestamp(),'test')"
         ).bind(&tenant_id).bind(&certificate_id).bind(&workload_id).bind(&issuer_id).bind(fingerprint)
          .execute(&mut *fixture).await.expect("insert certificate");
         sqlx::query(
