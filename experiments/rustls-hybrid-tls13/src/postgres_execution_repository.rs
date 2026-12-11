@@ -441,6 +441,11 @@ impl PostgresExecutionRepository {
         principal: &VerifiedExecutionPrincipal,
         claim: &ClaimedExecution,
     ) -> Result<bool, sqlx::Error> {
+        // Service workloads must use the certificate-derived atomic gate below.
+        // Keep this legacy path available only for non-workload principals.
+        if principal.principal_type == "service" {
+            return Ok(false);
+        }
         let mut tx = self.pool.begin().await?;
         set_tenant(&mut tx, &principal.tenant_id).await?;
 
