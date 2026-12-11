@@ -378,16 +378,23 @@ impl PostgresExecutionRepository {
 
         // Lock and re-read the intent only after the authority rows, then make
         // the conditional transition under the same transaction snapshot/locks.
-        let current: Option<(String, String, String, i64)> = sqlx::query_as(
-            "SELECT principal_type,principal_subject_id,agent_id,grant_version FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2 AND status='leased' AND lease_owner=$3 AND fencing_token=$4 AND lease_expires_at > clock_timestamp() FOR UPDATE"
+        let current: Option<(String, String, String, String, String, i64, String)> = sqlx::query_as(
+            "SELECT principal_type,principal_subject_id,agent_id,grant_id,operation_id,grant_version,COALESCE(intent->>'resource','') FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2 AND status='leased' AND lease_owner=$3 AND fencing_token=$4 AND lease_expires_at > clock_timestamp() FOR UPDATE"
         )
         .bind(tenant_id).bind(claim.execution_id)
         .bind(&claim.lease_owner).bind(claim.fencing_token)
         .fetch_optional(&mut *tx).await?;
-        let valid_intent = current.as_ref().is_some_and(|(kind, subject, agent, version)| {
-            kind == "service" && subject == &principal.subject_id
-                && agent == &agent_id && *version == grant_version
-        });
+        let valid_intent = current.as_ref().is_some_and(
+            |(kind, subject, agent, current_grant, current_operation, version, current_resource)| {
+                kind == "service"
+                    && subject == &principal.subject_id
+                    && agent == &agent_id
+                    && current_grant == &grant_id
+                    && current_operation == &operation_id
+                    && *version == grant_version
+                    && current_resource == &resource_id
+            },
+        );
         if !valid_intent {
             tx.rollback().await?;
             return Ok(false);
