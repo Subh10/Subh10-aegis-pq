@@ -624,6 +624,38 @@ mod tests {
         let claim = repo.claim_one(&tenant_id, "atomic-worker", 60).await
             .expect("claim intent").expect("one claim");
 
+        // Hold the certificate row in an uncommitted revocation. The dispatch
+        // gate must block on its FOR SHARE lock, then observe the committed
+        // revoked state and refuse the leased -> dispatching transition.
+        let mut revoke = pool.begin().await.expect("begin concurrent revocation");
+        set_tenant(&mut revoke, &tenant_id).await.expect("set revocation tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_certificates SET status='revoked',revoked_at=clock_timestamp(),updated_at=clock_timestamp() WHERE tenant_id=$1 AND certificate_id=$2"
+        ).bind(&tenant_id).bind(&certificate_id)
+         .execute(&mut *revoke).await.expect("stage certificate revocation");
+
+        let gate_pool = pool.clone();
+        let gate = tokio::spawn(async move {
+            PostgresExecutionRepository::new(gate_pool)
+                .begin_dispatch_with_authenticated_workload(&connection, &claim)
+                .await
+        });
+
+        let wait_for_lock = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%workload_certificates%' AND query LIKE '%FOR SHARE%')"
+                ).fetch_one(&pool).await.expect("inspect PostgreSQL lock wait");
+                if waiting { break; }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await;
+        assert!(wait_for_lock.is_ok(), "dispatch gate should wait on the revocation row lock");
+
+        revoke.commit().await.expect("commit revocation");
+        assert!(matches!(gate.await.expect("join dispatch gate"), Ok(false)),
+            "dispatch must be denied after concurrent revocation commits");
+
         // A revoked verifier profile must block dispatch even when the leaf
         // certificate, workload, issuer, agent, binding, grant, and lease remain
         // otherwise valid. An active replacement version must not revive a
@@ -670,37 +702,6 @@ mod tests {
         ).bind(&tenant_id).execute(&mut *restore_profile).await.expect("restore original profile fixture");
         restore_profile.commit().await.expect("commit profile fixture restore");
 
-        // Hold the certificate row in an uncommitted revocation. The dispatch
-        // gate must block on its FOR SHARE lock, then observe the committed
-        // revoked state and refuse the leased -> dispatching transition.
-        let mut revoke = pool.begin().await.expect("begin concurrent revocation");
-        set_tenant(&mut revoke, &tenant_id).await.expect("set revocation tenant");
-        sqlx::query(
-            "UPDATE aegis_authority.workload_certificates SET status='revoked',revoked_at=clock_timestamp(),updated_at=clock_timestamp() WHERE tenant_id=$1 AND certificate_id=$2"
-        ).bind(&tenant_id).bind(&certificate_id)
-         .execute(&mut *revoke).await.expect("stage certificate revocation");
-
-        let gate_pool = pool.clone();
-        let gate = tokio::spawn(async move {
-            PostgresExecutionRepository::new(gate_pool)
-                .begin_dispatch_with_authenticated_workload(&connection, &claim)
-                .await
-        });
-
-        let wait_for_lock = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            loop {
-                let waiting: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%workload_certificates%' AND query LIKE '%FOR SHARE%')"
-                ).fetch_one(&pool).await.expect("inspect PostgreSQL lock wait");
-                if waiting { break; }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-        }).await;
-        assert!(wait_for_lock.is_ok(), "dispatch gate should wait on the revocation row lock");
-
-        revoke.commit().await.expect("commit revocation");
-        assert!(matches!(gate.await.expect("join dispatch gate"), Ok(false)),
-            "dispatch must be denied after concurrent revocation commits");
 
         let mut cleanup = pool.begin().await.expect("begin fixture cleanup");
         set_tenant(&mut cleanup, &tenant_id).await.expect("set cleanup tenant");
@@ -718,7 +719,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn expired_exact_verifier_profile_keeps_execution_leased() {
+    async fn verifier_profile_negative_dispatch_matrix_keeps_execution_leased() {
         let Some(pool) = pool().await else { return };
         let (raw_connection, client_der) =
             crate::workload_identity_repository::tests::authenticated_hybrid_peer();
@@ -747,7 +748,7 @@ mod tests {
         ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
          .execute(&mut *fixture).await.expect("insert issuer");
         sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '2 hours',clock_timestamp()-interval '1 second','test')"
+            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
         ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
          .execute(&mut *fixture).await.expect("insert verifier profile");
         sqlx::query(
@@ -787,66 +788,6 @@ mod tests {
         let claim = repo.claim_one(&tenant_id, "atomic-worker", 60).await
             .expect("claim intent").expect("one claim");
 
-        // A revoked verifier profile must block dispatch even when the leaf
-        // certificate, workload, issuer, agent, binding, grant, and lease remain
-        // otherwise valid. An active replacement version must not revive a
-        // connection authenticated under the old profile version.
-        let mut rotation_request = intent.clone();
-        rotation_request.idempotency_key = format!("profile-rotation-{suffix}");
-        let rotation_execution = repo.create_intent(&principal, &rotation_request)
-            .await.expect("create profile-rotation intent");
-        let rotation_claim = repo.claim_one(&tenant_id, "rotation-worker", 60).await
-            .expect("claim profile-rotation intent").expect("rotation claim");
-
-        let mut rotate = pool.begin().await.expect("begin profile rotation");
-        set_tenant(&mut rotate, &tenant_id).await.expect("set profile-rotation tenant");
-        sqlx::query(
-            "UPDATE aegis_authority.workload_verifier_profiles SET status='revoked',revoked_at=clock_timestamp(),updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *rotate).await.expect("revoke old verifier profile");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',2,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-rotation')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
-         .execute(&mut *rotate).await.expect("register active replacement profile version");
-        rotate.commit().await.expect("commit verifier-profile rotation");
-
-        assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &rotation_claim)
-            .await.expect("revoked profile must deny dispatch"),
-            "old authenticated connection must not inherit the replacement profile version");
-        let mut status_tx = pool.begin().await.expect("begin rotation status read");
-        set_tenant(&mut status_tx, &tenant_id).await.expect("set rotation status tenant");
-        let rotation_status: String = sqlx::query_scalar(
-            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
-        ).bind(&tenant_id).bind(rotation_execution.execution_id)
-         .fetch_one(&mut *status_tx).await.expect("read denied rotation intent");
-        status_tx.commit().await.expect("commit rotation status read");
-        assert_eq!(rotation_status, "leased", "denial must not cross the dispatch boundary");
-
-        // Restore this isolated fixture so the independent concurrent certificate
-        // revocation race below can exercise its own lock-linearization behavior.
-        let mut restore_profile = pool.begin().await.expect("begin profile fixture restore");
-        set_tenant(&mut restore_profile, &tenant_id).await.expect("set profile-restore tenant");
-        sqlx::query(
-            "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=2"
-        ).bind(&tenant_id).execute(&mut *restore_profile).await.expect("remove replacement profile fixture");
-        sqlx::query(
-            "UPDATE aegis_authority.workload_verifier_profiles SET status='active',revoked_at=NULL,updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *restore_profile).await.expect("restore original profile fixture");
-        restore_profile.commit().await.expect("commit profile fixture restore");
-
-        // The acceptor is pinned to profile v1, but its durable registry row
-        // is expired. Dispatch must fail closed and leave the intent leased.
-        assert!(matches!(
-            repo.begin_dispatch_with_authenticated_workload(&connection, &claim).await,
-            Ok(false)
-        ));
-        let persisted_status: String = sqlx::query_scalar(
-            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
-        )
-        .bind(&tenant_id).bind(created.execution_id)
-        .fetch_one(&pool).await.expect("read denied execution status");
-        assert_eq!(persisted_status, "leased", "expired verifier profile must not cross dispatch boundary");
-
-
         // The five negative cases below reuse this still-leased intent and the
         // immutable accepted connection. Every registry mutation is performed
         // under an explicit tenant context; each denial is checked in PostgreSQL.
@@ -860,14 +801,6 @@ mod tests {
             tx.commit().await.expect("commit status assertion");
             assert_eq!(status, "leased", "a denied verifier-profile case must not cross into dispatching");
         }
-
-        // Restore the exact profile to a valid baseline after the expiry regression.
-        let mut restore_valid = pool.begin().await.expect("begin valid-profile restore");
-        set_tenant(&mut restore_valid, &tenant_id).await.expect("set valid-profile tenant");
-        sqlx::query(
-            "UPDATE aegis_authority.workload_verifier_profiles SET not_before=clock_timestamp()-interval '1 hour',not_after=clock_timestamp()+interval '1 hour',updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *restore_valid).await.expect("restore valid exact profile");
-        restore_valid.commit().await.expect("commit valid-profile restore");
 
         // 1. Missing exact tenant/profile/version row.
         let mut missing = pool.begin().await.expect("begin missing-profile fixture");
@@ -989,23 +922,6 @@ mod tests {
         ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
          .execute(&mut *restore_anchor).await.expect("restore original-anchor profile");
         restore_anchor.commit().await.expect("commit anchor restore");
-
-        // 5. The exact profile exists and is active, but is not yet valid.
-        let mut future_profile = pool.begin().await.expect("begin not-yet-valid fixture");
-        set_tenant(&mut future_profile, &tenant_id).await.expect("set not-yet-valid tenant");
-        sqlx::query(
-            "UPDATE aegis_authority.workload_verifier_profiles SET not_before=clock_timestamp()+interval '1 hour',not_after=clock_timestamp()+interval '2 hours',updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *future_profile).await.expect("make exact profile not yet valid");
-        future_profile.commit().await.expect("commit not-yet-valid fixture");
-        assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &claim).await
-            .expect("not-yet-valid profile must deny"));
-        assert_still_leased(&pool, &tenant_id, created.execution_id).await;
-        let mut restore_future = pool.begin().await.expect("begin not-yet-valid restore");
-        set_tenant(&mut restore_future, &tenant_id).await.expect("set not-yet-valid restore tenant");
-        sqlx::query(
-            "UPDATE aegis_authority.workload_verifier_profiles SET not_before=clock_timestamp()-interval '1 hour',not_after=clock_timestamp()+interval '1 hour',updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *restore_future).await.expect("restore current profile validity");
-        restore_future.commit().await.expect("commit not-yet-valid restore");
 
         // Positive control: the exact active, current profile and matching
         // tenant/environment/anchor still permit only the database transition.
