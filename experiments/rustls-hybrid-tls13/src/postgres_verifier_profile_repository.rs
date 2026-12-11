@@ -209,3 +209,385 @@ mod tests {
         ));
 }
 }
+
+
+// Runtime lifecycle operations are deliberately separate from profile allocation.
+// A server authorization layer must construct this context after checking the
+// operator's tenant-scoped lifecycle permissions.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProfileLifecycleAction {
+    Activate,
+    Disable,
+    Revoke,
+}
+
+#[derive(Clone, Debug)]
+pub struct VerifiedProfileLifecycleContext {
+    tenant_id: String,
+    actor_subject_id: String,
+    correlation_id: String,
+    allowed_actions: Vec<ProfileLifecycleAction>,
+}
+
+impl VerifiedProfileLifecycleContext {
+    pub(crate) fn from_authorized_server_context(
+        tenant_id: String,
+        actor_subject_id: String,
+        correlation_id: String,
+        allowed_actions: Vec<ProfileLifecycleAction>,
+    ) -> Result<Self, ProfileLifecycleError> {
+        if tenant_id.trim().is_empty()
+            || actor_subject_id.trim().is_empty()
+            || correlation_id.trim().is_empty()
+            || allowed_actions.is_empty()
+        {
+            return Err(ProfileLifecycleError::InvalidTrustedContext);
+        }
+        Ok(Self { tenant_id, actor_subject_id, correlation_id, allowed_actions })
+    }
+
+    fn permits(&self, action: ProfileLifecycleAction) -> bool {
+        self.allowed_actions.contains(&action)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ProfileLifecycleCommand {
+    pub profile_id: String,
+    pub profile_version: i64,
+    pub expected_row_version: i64,
+    pub action: ProfileLifecycleAction,
+    pub reason_code: String,
+    /// When activating a replacement, name the currently active version.
+    /// The old version remains active during an explicit overlap window.
+    pub rotation_from: Option<(i64, i64)>, // (old profile version, expected row_version)
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProfileLifecycleResult {
+    pub profile_id: String,
+    pub profile_version: i64,
+    pub status: String,
+    pub row_version: i64,
+    pub audit_event_type: String,
+}
+
+#[derive(Debug)]
+pub enum ProfileLifecycleError {
+    InvalidTrustedContext,
+    Unauthorized,
+    InvalidInput,
+    NotFound,
+    StaleVersion,
+    InvalidTransition,
+    InvalidRotation,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ProfileLifecycleError {
+    fn from(error: sqlx::Error) -> Self { Self::Database(error) }
+}
+
+impl PostgresVerifierProfileRepository {
+    /// Apply a tenant-scoped, optimistic-concurrency-guarded lifecycle change.
+    ///
+    /// For rotation, the replacement activation and verification of the old
+    /// active version occur under row locks in ascending version order. Both
+    /// versions remain active after this operation; retirement of the old
+    /// version is a separate, explicit disable/revoke command.
+    pub async fn apply_lifecycle(
+        &self,
+        operator: &VerifiedProfileLifecycleContext,
+        command: &ProfileLifecycleCommand,
+    ) -> Result<ProfileLifecycleResult, ProfileLifecycleError> {
+        if !operator.permits(command.action) {
+            return Err(ProfileLifecycleError::Unauthorized);
+        }
+        if command.profile_id.trim().is_empty()
+            || command.profile_version <= 0
+            || command.expected_row_version <= 0
+            || command.reason_code.trim().is_empty()
+            || command.reason_code.len() > 200
+            || (command.rotation_from.is_some()
+                && command.action != ProfileLifecycleAction::Activate)
+            || command.rotation_from.is_some_and(|(version, row_version)| {
+                version <= 0 || version == command.profile_version || row_version <= 0
+            })
+        {
+            return Err(ProfileLifecycleError::InvalidInput);
+        }
+
+        let mut tx = self.pool.begin().await?;
+        set_verified_context(&mut tx, &operator.tenant_id, &operator.actor_subject_id).await?;
+
+        // Lock both versions in a stable order to avoid rotation deadlocks.
+        let mut versions = vec![command.profile_version];
+        if let Some((old_version, _)) = command.rotation_from {
+            versions.push(old_version);
+            versions.sort_unstable();
+        }
+        let rows: Vec<(i64, String, i64)> = sqlx::query_as(
+            r#"SELECT profile_version, status, row_version
+                 FROM aegis_authority.workload_verifier_profiles
+                WHERE tenant_id = $1 AND profile_id = $2
+                  AND profile_version = ANY($3)
+                ORDER BY profile_version
+                FOR UPDATE"#
+        )
+        .bind(&operator.tenant_id)
+        .bind(&command.profile_id)
+        .bind(&versions)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let Some((_, current_status, current_row_version)) =
+            rows.iter().find(|(version, _, _)| *version == command.profile_version)
+        else {
+            tx.rollback().await?;
+            return Err(ProfileLifecycleError::NotFound);
+        };
+        if *current_row_version != command.expected_row_version {
+            tx.rollback().await?;
+            return Err(ProfileLifecycleError::StaleVersion);
+        }
+
+        let (new_status, event_type, rotation_from_version) = match command.action {
+            ProfileLifecycleAction::Activate => {
+                if current_status != "pending" {
+                    tx.rollback().await?;
+                    return Err(ProfileLifecycleError::InvalidTransition);
+                }
+                if let Some((old_version, old_row_version)) = command.rotation_from {
+                    let Some((_, old_status, actual_old_row_version)) =
+                        rows.iter().find(|(version, _, _)| *version == old_version)
+                    else {
+                        tx.rollback().await?;
+                        return Err(ProfileLifecycleError::InvalidRotation);
+                    };
+                    if old_status != "active" || *actual_old_row_version != old_row_version {
+                        tx.rollback().await?;
+                        return Err(ProfileLifecycleError::InvalidRotation);
+                    }
+                    ("active", "profile_rotated", Some(old_version))
+                } else {
+                    ("active", "profile_activated", None)
+                }
+            }
+            ProfileLifecycleAction::Disable => {
+                if current_status != "active" {
+                    tx.rollback().await?;
+                    return Err(ProfileLifecycleError::InvalidTransition);
+                }
+                ("disabled", "profile_disabled", None)
+            }
+            ProfileLifecycleAction::Revoke => {
+                if !matches!(current_status.as_str(), "pending" | "active" | "disabled") {
+                    tx.rollback().await?;
+                    return Err(ProfileLifecycleError::InvalidTransition);
+                }
+                ("revoked", "profile_revoked", None)
+            }
+        };
+
+        let updated: Option<i64> = sqlx::query_scalar(
+            r#"UPDATE aegis_authority.workload_verifier_profiles
+                  SET status = $1,
+                      revoked_at = CASE WHEN $1 = 'revoked'
+                                        THEN clock_timestamp() ELSE NULL END,
+                      reason_code = $2,
+                      row_version = row_version + 1,
+                      updated_at = clock_timestamp()
+                WHERE tenant_id = $3 AND profile_id = $4
+                  AND profile_version = $5 AND row_version = $6
+                RETURNING row_version"#
+        )
+        .bind(new_status)
+        .bind(&command.reason_code)
+        .bind(&operator.tenant_id)
+        .bind(&command.profile_id)
+        .bind(command.profile_version)
+        .bind(command.expected_row_version)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(new_row_version) = updated else {
+            tx.rollback().await?;
+            return Err(ProfileLifecycleError::StaleVersion);
+        };
+
+        let details = match rotation_from_version {
+            Some(old_version) => serde_json::json!({
+                "from_profile_version": old_version,
+                "to_profile_version": command.profile_version,
+                "overlap": "explicit"
+            }),
+            None => serde_json::json!({
+                "profile_version": command.profile_version
+            }),
+        };
+        sqlx::query(
+            r#"INSERT INTO aegis_authority.workload_verifier_profile_audit_events
+               (tenant_id, event_id, profile_id, profile_version, event_type,
+                actor_subject_id, correlation_id, reason_code, details)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"#
+        )
+        .bind(&operator.tenant_id)
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&command.profile_id)
+        .bind(command.profile_version)
+        .bind(event_type)
+        .bind(&operator.actor_subject_id)
+        .bind(&operator.correlation_id)
+        .bind(&command.reason_code)
+        .bind(details)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        Ok(ProfileLifecycleResult {
+            profile_id: command.profile_id.clone(),
+            profile_version: command.profile_version,
+            status: new_status.to_owned(),
+            row_version: new_row_version,
+            audit_event_type: event_type.to_owned(),
+        })
+    }
+}
+
+
+// PostgreSQL-backed lifecycle contract tests. The CI job supplies a disposable
+// PostgreSQL 16 database; without DATABASE_URL these tests are skipped locally.
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+    use sqlx::postgres::PgPoolOptions;
+
+    async fn seed_issuer(pool: &PgPool, tenant: &str, issuer: &str, fingerprint: &[u8; 32]) {
+        let mut tx = pool.begin().await.expect("begin issuer fixture");
+        set_verified_context(&mut tx, tenant, "human:lifecycle-test")
+            .await.expect("set trusted fixture context");
+        sqlx::query(
+            r#"INSERT INTO aegis_authority.workload_trust_issuers
+               (tenant_id, issuer_id, environment, trust_domain, issuer_name,
+                certificate_fingerprint, status, not_before, not_after, created_by)
+               VALUES ($1, $2, 'prod', 'lifecycle.test', 'Lifecycle test issuer',
+                       $3, 'active', clock_timestamp() - interval '1 hour',
+                       clock_timestamp() + interval '2 days', 'human:lifecycle-test')"#
+        )
+        .bind(tenant)
+        .bind(issuer)
+        .bind(fingerprint.as_slice())
+        .execute(&mut *tx).await.expect("insert test issuer");
+        tx.commit().await.expect("commit issuer fixture");
+    }
+
+    #[tokio::test]
+    async fn runtime_lifecycle_enforces_rotation_overlap_permissions_and_audit() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else { return; };
+        let pool = PgPoolOptions::new().max_connections(6)
+            .connect(&database_url).await.expect("connect PostgreSQL");
+        let tenant = format!("lifecycle-tenant-{}", uuid::Uuid::new_v4());
+        let issuer = uuid::Uuid::new_v4().to_string();
+        let profile_id = format!("verifier-{}", uuid::Uuid::new_v4());
+        let fingerprint = [0x5au8; 32];
+        seed_issuer(&pool, &tenant, &issuer, &fingerprint).await;
+
+        let registrar = VerifiedRegistrarContext::from_verified_server_context(
+            tenant.clone(), "human:registrar".into()
+        ).expect("verified registrar");
+        let repository = PostgresVerifierProfileRepository::new(pool.clone());
+        let now = Utc::now();
+        let make_profile = |reason: &str| NewVerifierProfile {
+            profile_id: profile_id.clone(),
+            issuer_id: issuer.clone(),
+            environment: "prod".into(),
+            trust_anchor_sha256: fingerprint,
+            not_before: now - chrono::Duration::minutes(1),
+            not_after: now + chrono::Duration::hours(2),
+            reason_code: reason.into(),
+        };
+        let v1 = repository.reserve_and_register(&registrar, &make_profile("initial"))
+            .await.expect("register v1");
+        let v2 = repository.reserve_and_register(&registrar, &make_profile("rotation"))
+            .await.expect("register v2");
+        assert_eq!((v1.profile_version, v2.profile_version), (1, 2));
+
+        let operator = VerifiedProfileLifecycleContext::from_authorized_server_context(
+            tenant.clone(), "human:security-admin".into(), uuid::Uuid::new_v4().to_string(),
+            vec![ProfileLifecycleAction::Activate, ProfileLifecycleAction::Disable,
+                 ProfileLifecycleAction::Revoke]
+        ).expect("authorized lifecycle operator");
+
+        let activated = repository.apply_lifecycle(&operator, &ProfileLifecycleCommand {
+            profile_id: profile_id.clone(), profile_version: 1, expected_row_version: 1,
+            action: ProfileLifecycleAction::Activate, reason_code: "initial-activation".into(),
+            rotation_from: None,
+        }).await.expect("activate v1");
+        assert_eq!(activated.status, "active");
+        assert_eq!(activated.row_version, 2);
+
+        let rotated = repository.apply_lifecycle(&operator, &ProfileLifecycleCommand {
+            profile_id: profile_id.clone(), profile_version: 2, expected_row_version: 1,
+            action: ProfileLifecycleAction::Activate, reason_code: "planned-rotation".into(),
+            rotation_from: Some((1, activated.row_version)),
+        }).await.expect("activate v2 for explicit overlap");
+        assert_eq!(rotated.audit_event_type, "profile_rotated");
+
+        let statuses: Vec<(i64, String)> = {
+            let mut tx = pool.begin().await.expect("begin status read");
+            set_verified_context(&mut tx, &tenant, "human:security-admin")
+                .await.expect("set status tenant");
+            let rows = sqlx::query_as(
+                r#"SELECT profile_version, status
+                     FROM aegis_authority.workload_verifier_profiles
+                    WHERE tenant_id=$1 AND profile_id=$2 ORDER BY profile_version"#
+            ).bind(&tenant).bind(&profile_id).fetch_all(&mut *tx).await
+                .expect("read overlap statuses");
+            tx.commit().await.expect("commit status read");
+            rows
+        };
+        assert_eq!(statuses, vec![(1, "active".into()), (2, "active".into())]);
+
+        let unauthorized = VerifiedProfileLifecycleContext::from_authorized_server_context(
+            tenant.clone(), "human:read-only".into(), uuid::Uuid::new_v4().to_string(),
+            vec![ProfileLifecycleAction::Activate]
+        ).expect("verified read-only principal");
+        let denied = repository.apply_lifecycle(&unauthorized, &ProfileLifecycleCommand {
+            profile_id: profile_id.clone(), profile_version: 1,
+            expected_row_version: activated.row_version, action: ProfileLifecycleAction::Disable,
+            reason_code: "not-authorized".into(), rotation_from: None,
+        }).await;
+        assert!(matches!(denied, Err(ProfileLifecycleError::Unauthorized)));
+
+        let disabled = repository.apply_lifecycle(&operator, &ProfileLifecycleCommand {
+            profile_id: profile_id.clone(), profile_version: 1,
+            expected_row_version: activated.row_version, action: ProfileLifecycleAction::Disable,
+            reason_code: "retire-old-version".into(), rotation_from: None,
+        }).await.expect("disable old version after overlap");
+        assert_eq!(disabled.status, "disabled");
+
+        let stale = repository.apply_lifecycle(&operator, &ProfileLifecycleCommand {
+            profile_id: profile_id.clone(), profile_version: 1,
+            expected_row_version: activated.row_version, action: ProfileLifecycleAction::Revoke,
+            reason_code: "stale-command".into(), rotation_from: None,
+        }).await;
+        assert!(matches!(stale, Err(ProfileLifecycleError::StaleVersion)));
+
+        let revoked = repository.apply_lifecycle(&operator, &ProfileLifecycleCommand {
+            profile_id: profile_id.clone(), profile_version: 2,
+            expected_row_version: rotated.row_version, action: ProfileLifecycleAction::Revoke,
+            reason_code: "emergency-revoke".into(), rotation_from: None,
+        }).await.expect("revoke replacement");
+        assert_eq!(revoked.status, "revoked");
+
+        let mut tx = pool.begin().await.expect("begin audit read");
+        set_verified_context(&mut tx, &tenant, "human:security-admin")
+            .await.expect("set audit tenant");
+        let audit_count: i64 = sqlx::query_scalar(
+            r#"SELECT count(*) FROM aegis_authority.workload_verifier_profile_audit_events
+                WHERE tenant_id=$1 AND profile_id=$2"#
+        ).bind(&tenant).bind(&profile_id).fetch_one(&mut *tx).await
+            .expect("count lifecycle audit");
+        tx.commit().await.expect("commit audit read");
+        assert_eq!(audit_count, 4);
+    }
+}
