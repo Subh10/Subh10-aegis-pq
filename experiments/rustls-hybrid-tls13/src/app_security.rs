@@ -50,11 +50,12 @@ pub(super) enum ResponseReject {
     FutureDated,
     Stale,
     DuplicateTerminalOutcome,
+    AuthorizationRevoked,
 }
 
 #[derive(Default)]
 pub(super) struct ResponseVerifier {
-    terminal_requests: Mutex<HashSet<String>>,
+    terminal_requests: Mutex<HashSet<(String, String)>>,
 }
 
 impl ResponseVerifier {
@@ -62,12 +63,16 @@ impl ResponseVerifier {
     /// signature or prove who created the response.
     pub fn verify(
         &self,
+        current_policy: &Policy,
         expected: &Request,
         response: &ResponseBinding,
         expected_server: &str,
         now_unix: u64,
         max_age_seconds: u64,
     ) -> Result<(), ResponseReject> {
+        if !current_policy.permits(expected) {
+            return Err(ResponseReject::AuthorizationRevoked);
+        }
         if response.request_id != expected.request_id {
             return Err(ResponseReject::RequestIdMismatch);
         }
@@ -96,7 +101,7 @@ impl ResponseVerifier {
             return Err(ResponseReject::Stale);
         }
         let mut seen = self.terminal_requests.lock().expect("response verifier lock");
-        if !seen.insert(response.request_id.clone()) {
+        if !seen.insert((expected.principal.tenant.clone(), response.request_id.clone())) {
             return Err(ResponseReject::DuplicateTerminalOutcome);
         }
         Ok(())
@@ -173,6 +178,10 @@ impl Policy {
             operation.to_owned(),
             resource.to_owned(),
         ));
+    }
+
+    pub fn revoke(&mut self, tenant: &str, subject: &str, operation: &str, resource: &str) {
+        self.allowed.remove(&(tenant.to_owned(), subject.to_owned(), operation.to_owned(), resource.to_owned()));
     }
 
     fn permits(&self, request: &Request) -> bool {
@@ -474,7 +483,7 @@ mod tests {
         let request = request("tenant-a", "service-a", "key-1", "digest-a");
         let verifier = ResponseVerifier::default();
         assert_eq!(
-            verifier.verify(&request, &response_for(&request), "payments.internal", 1_010, 60),
+            verifier.verify(&allowed_policy(), &request, &response_for(&request), "payments.internal", 1_010, 60),
             Ok(())
         );
     }
@@ -567,13 +576,39 @@ mod tests {
         let response = response_for(&request);
         let verifier = ResponseVerifier::default();
         assert_eq!(
-            verifier.verify(&request, &response, "payments.internal", 1_010, 60),
+            verifier.verify(&allowed_policy(), &request, &response, "payments.internal", 1_010, 60),
             Ok(())
         );
         assert_eq!(
             verifier.verify(&request, &response, "payments.internal", 1_010, 60),
             Err(ResponseReject::DuplicateTerminalOutcome)
         );
+    }
+
+
+    #[test]
+    fn rejects_response_if_authorization_was_revoked_before_acceptance() {
+        let req = request("tenant-a", "service-a", "key-revoked", "digest-a");
+        let response = response_for(&req);
+        let verifier = ResponseVerifier::default();
+        let mut policy = allowed_policy();
+        policy.revoke("tenant-a", "service-a", "invoice.pay", "invoice-42");
+        assert_eq!(
+            verifier.verify(&policy, &req, &response, "payments.internal", 1_010, 60),
+            Err(ResponseReject::AuthorizationRevoked)
+        );
+    }
+
+    #[test]
+    fn terminal_replay_deduplication_is_tenant_scoped() {
+        let verifier = ResponseVerifier::default();
+        let tenant_a = request("tenant-a", "service-a", "same-key", "digest-a");
+        let tenant_b = request("tenant-b", "service-a", "same-key", "digest-a");
+        let mut policy = Policy::default();
+        policy.allow("tenant-a", "service-a", "invoice.pay", "invoice-42");
+        policy.allow("tenant-b", "service-a", "invoice.pay", "invoice-42");
+        assert_eq!(verifier.verify(&policy, &tenant_a, &response_for(&tenant_a), "payments.internal", 1_010, 60), Ok(()));
+        assert_eq!(verifier.verify(&policy, &tenant_b, &response_for(&tenant_b), "payments.internal", 1_010, 60), Ok(()));
     }
 
 }
