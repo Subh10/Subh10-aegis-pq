@@ -322,5 +322,28 @@ ALTER TABLE aegis_authority.workload_verifier_profile_reservation_events FORCE R
 CREATE POLICY tenant_isolation ON aegis_authority.workload_verifier_profile_reservation_events
     USING (tenant_id = nullif(current_setting('aegis.tenant_id', true), ''))
     WITH CHECK (tenant_id = nullif(current_setting('aegis.tenant_id', true), ''));
+ 
+-- SECURITY DEFINER routines are owned by a dedicated non-login, non-BYPASSRLS
+-- role. FORCE ROW LEVEL SECURITY therefore remains effective inside them.
+DO $
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aegis_verifier_profile_allocator_owner') THEN
+        CREATE ROLE aegis_verifier_profile_allocator_owner NOLOGIN NOSUPERUSER NOBYPASSRLS;
+    END IF;
+END;
+$;
+
+GRANT USAGE ON SCHEMA aegis_authority TO aegis_verifier_profile_allocator_owner;
+ALTER TABLE aegis_authority.workload_verifier_profile_counters
+    OWNER TO aegis_verifier_profile_allocator_owner;
+ALTER TABLE aegis_authority.workload_verifier_profile_version_reservations
+    OWNER TO aegis_verifier_profile_allocator_owner;
+ALTER TABLE aegis_authority.workload_verifier_profile_reservation_events
+    OWNER TO aegis_verifier_profile_allocator_owner;
+ALTER FUNCTION aegis_authority.reserve_workload_verifier_profile_version(
+    text, text, text, bytea, timestamptz, timestamptz, text
+) OWNER TO aegis_verifier_profile_allocator_owner;
+ALTER FUNCTION aegis_authority.consume_verifier_profile_reservation()
+    OWNER TO aegis_verifier_profile_allocator_owner;
 
 COMMIT;
