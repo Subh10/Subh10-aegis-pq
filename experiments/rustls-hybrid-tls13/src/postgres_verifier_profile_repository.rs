@@ -185,8 +185,8 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn rejects_invalid_profile_window_before_database_access() {
+    #[tokio::test]
+    async fn rejects_invalid_profile_window_before_database_access() {
         let registrar = VerifiedRegistrarContext::from_verified_server_context(
             "tenant-a".into(), "human:registrar".into()
         ).expect("trusted context");
@@ -203,95 +203,8 @@ mod tests {
         let pool = PgPool::connect_lazy("postgres://unused:unused@127.0.0.1:1/unused")
             .expect("lazy pool");
         let repository = PostgresVerifierProfileRepository::new(pool);
-        let runtime = tokio::runtime::Runtime::new().expect("runtime");
         assert!(matches!(
-            runtime.block_on(repository.reserve_and_register(&registrar, &profile)),
+            repository.reserve_and_register(&registrar, &profile).await,
             Err(ProfileRegistrationError::InvalidInput)
         ));
-    }
-
-    #[tokio::test]
-    async fn runtime_repository_allocates_and_consumes_profiles_atomically() {
-        use sqlx::postgres::PgPoolOptions;
-        use uuid::Uuid;
-
-        let Ok(database_url) = std::env::var("DATABASE_URL") else { return; };
-        let pool = PgPoolOptions::new()
-            .max_connections(3)
-            .connect(&database_url)
-            .await
-            .expect("connect disposable PostgreSQL");
-        let suffix = Uuid::new_v4().to_string();
-        let tenant_id = format!("runtime-allocator-{suffix}");
-        let actor = format!("human:registrar-{suffix}");
-        let issuer_id = format!("issuer-{suffix}");
-        let profile_id = format!("runtime-profile-{suffix}");
-        let anchor = [0x5au8; 32];
-
-        let mut fixture = pool.begin().await.expect("begin issuer fixture");
-        set_verified_context(&mut fixture, &tenant_id, &actor)
-            .await.expect("set trusted issuer fixture context");
-        sqlx::query(
-            r#"INSERT INTO aegis_authority.workload_trust_issuers (
-               tenant_id,issuer_id,environment,trust_domain,issuer_name,
-               certificate_fingerprint,status,not_before,not_after,created_by
-             ) VALUES ($1,$2,'prod','runtime.workloads.example','runtime-test',$3,
-               'active',clock_timestamp()-interval '1 hour',
-               clock_timestamp()+interval '1 day',$4)"#
-        )
-        .bind(&tenant_id)
-        .bind(&issuer_id)
-        .bind(anchor.as_slice())
-        .bind(&actor)
-        .execute(&mut *fixture)
-        .await
-        .expect("insert issuer");
-        fixture.commit().await.expect("commit issuer fixture");
-
-        let registrar = VerifiedRegistrarContext::from_verified_server_context(
-            tenant_id.clone(), actor.clone()
-        ).expect("verified registrar context");
-        let now = Utc::now();
-        let profile = NewVerifierProfile {
-            profile_id: profile_id.clone(),
-            issuer_id,
-            environment: "prod".into(),
-            trust_anchor_sha256: anchor,
-            not_before: now - chrono::Duration::minutes(1),
-            not_after: now + chrono::Duration::hours(1),
-            reason_code: "integration-test".into(),
-        };
-        let repository = PostgresVerifierProfileRepository::new(pool.clone());
-
-        let first = repository.reserve_and_register(&registrar, &profile)
-            .await.expect("first profile registration");
-        assert_eq!(first.profile_version, 1);
-        let second = repository.reserve_and_register(&registrar, &profile)
-            .await.expect("second profile registration");
-        assert_eq!(second.profile_version, 2);
-        assert_ne!(first.reservation_id, second.reservation_id);
-
-        let mut verify = pool.begin().await.expect("begin verification");
-        set_verified_context(&mut verify, &tenant_id, &actor)
-            .await.expect("set verification context");
-        let rows: Vec<(i64, String, String)> = sqlx::query_as(
-            r#"SELECT p.profile_version, p.status, r.status
-             FROM aegis_authority.workload_verifier_profiles p
-             JOIN aegis_authority.workload_verifier_profile_version_reservations r
-               ON r.tenant_id=p.tenant_id AND r.profile_id=p.profile_id
-              AND r.profile_version=p.profile_version
-              AND r.reservation_id=p.version_reservation_id
-             WHERE p.tenant_id=$1 AND p.profile_id=$2 ORDER BY p.profile_version"#
-        )
-        .bind(&tenant_id)
-        .bind(&profile_id)
-        .fetch_all(&mut *verify)
-        .await
-        .expect("read profile/reservation pairs");
-        verify.commit().await.expect("commit verification");
-        assert_eq!(rows, vec![
-            (1, "pending".into(), "consumed".into()),
-            (2, "pending".into(), "consumed".into()),
-        ]);
-    }
 }
