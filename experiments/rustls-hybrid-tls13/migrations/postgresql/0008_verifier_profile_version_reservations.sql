@@ -380,7 +380,7 @@ CREATE POLICY tenant_isolation ON aegis_authority.workload_verifier_profile_rese
  
 -- SECURITY DEFINER routines are owned by a dedicated non-login, non-BYPASSRLS
 -- role. FORCE ROW LEVEL SECURITY therefore remains effective inside them.
-DO $
+DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aegis_verifier_profile_allocator_owner') THEN
         EXECUTE 'CREATE ROLE aegis_verifier_profile_allocator_owner NOLOGIN NOSUPERUSER NOBYPASSRLS';
