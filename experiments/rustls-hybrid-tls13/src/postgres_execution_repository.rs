@@ -1453,6 +1453,85 @@ mod tests {
         tenant_b_status_tx.commit().await.expect("commit tenant-B status verification");
         assert_eq!(tenant_b_status, "leased", "cross-tenant denial must preserve tenant-B leased state");
 
+        // A worker whose lease has expired must be fenced out after another
+        // worker reclaims the same execution with a strictly newer token.
+        let stale_execution = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(),
+                grant_id: grant_id.clone(),
+                operation_id: "list".into(),
+                resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-stale-fencing-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-stale-fencing-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create stale-fencing execution");
+        let stale_claim = claim_specific_for_test(
+            &pool, &tenant_id, stale_execution.execution_id, "e2e-worker-old",
+        ).await;
+        let mut expire_stale_lease = pool.begin().await.expect("begin stale lease expiry");
+        set_tenant(&mut expire_stale_lease, &tenant_id).await.expect("set stale lease tenant");
+        let expired_rows = sqlx::query(
+            "UPDATE aegis_authority.tool_execution_intents
+             SET lease_expires_at=clock_timestamp()-interval '1 second',updated_at=clock_timestamp()
+             WHERE tenant_id=$1 AND execution_id=$2 AND status='leased'
+               AND lease_owner=$3 AND fencing_token=$4"
+        ).bind(&tenant_id).bind(stale_execution.execution_id)
+         .bind(&stale_claim.lease_owner).bind(stale_claim.fencing_token)
+         .execute(&mut *expire_stale_lease).await.expect("expire exact old lease").rows_affected();
+        expire_stale_lease.commit().await.expect("commit stale lease expiry");
+        assert_eq!(expired_rows, 1, "the exact old lease must be expired");
+
+        let mut reclaim = pool.begin().await.expect("begin targeted stale-lease reclaim");
+        set_tenant(&mut reclaim, &tenant_id).await.expect("set reclaim tenant");
+        let new_token: i64 = sqlx::query_scalar(
+            "UPDATE aegis_authority.tool_execution_intents
+             SET lease_owner='e2e-worker-new',lease_expires_at=clock_timestamp()+interval '60 seconds',
+                 fencing_token=fencing_token+1,updated_at=clock_timestamp()
+             WHERE tenant_id=$1 AND execution_id=$2 AND status='leased'
+               AND lease_expires_at <= clock_timestamp()
+             RETURNING fencing_token"
+        ).bind(&tenant_id).bind(stale_execution.execution_id)
+         .fetch_one(&mut *reclaim).await.expect("reclaim exact expired lease with new fencing token");
+        sqlx::query(
+            "INSERT INTO aegis_authority.tool_execution_lease_events
+             (event_id,tenant_id,execution_id,fencing_token,lease_owner,event_type)
+             VALUES ($1,$2,$3,$4,'e2e-worker-new','acquired')"
+        ).bind(Uuid::new_v4()).bind(&tenant_id).bind(stale_execution.execution_id).bind(new_token)
+         .execute(&mut *reclaim).await.expect("record reclaimed lease event");
+        reclaim.commit().await.expect("commit targeted stale-lease reclaim");
+        let current_claim = ClaimedExecution {
+            execution_id: stale_execution.execution_id,
+            fencing_token: new_token,
+            lease_owner: "e2e-worker-new".into(),
+        };
+        assert!(new_token > stale_claim.fencing_token, "reclaim must monotonically increase the fencing token");
+
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &stale_claim,
+            ).await.expect("stale worker claim must be denied"),
+            "an expired worker claim must not dispatch after a newer lease is acquired"
+        );
+        let mut stale_status_tx = pool.begin().await.expect("begin stale-fencing status read");
+        set_tenant(&mut stale_status_tx, &tenant_id).await.expect("set stale-fencing status tenant");
+        let stale_status: (String, String, i64) = sqlx::query_as(
+            "SELECT status,lease_owner,fencing_token FROM aegis_authority.tool_execution_intents
+             WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(stale_execution.execution_id)
+         .fetch_one(&mut *stale_status_tx).await.expect("read current lease after stale denial");
+        stale_status_tx.commit().await.expect("commit stale-fencing status read");
+        assert_eq!(stale_status, ("leased".into(), "e2e-worker-new".into(), new_token),
+            "stale denial must preserve the newer worker's live lease and fencing token");
+        assert!(
+            repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &current_claim,
+            ).await.expect("current worker claim should pass database dispatch gate"),
+            "the current lease owner with the current fencing token should pass the database dispatch gate"
+        );
+        // The positive control ends at the durable dispatching transition; no provider is called.
+
         let created = repository.create_intent(
             &principal,
             &NewExecutionIntent {
