@@ -29,7 +29,31 @@ bash experiments/spire-workload-attestation/run-issuance-smoke.sh
 
 The script creates an isolated working directory, starts a local SPIRE Server and Agent using the release's sample configuration, attests the agent with a one-time join token, registers the current OS UID as a workload selector, fetches an X.509-SVID, and checks that its URI SAN is exactly the registered SPIFFE ID. It is a lab-only, same-host setup.
 
-Stop the lab with the printed cleanup command or terminate the two recorded process IDs. The script stores its PID and temporary state in the lab directory; treat that directory as sensitive because the fetched SVID private key is present there.
+Stop the lab with the printed cleanup command or terminate the two recorded process IDs. The script stores its PID and temporary state in the lab directory; treat that directory as sensitive because the fetched SVID private key is present there. The registration uses a 30-second X.509-SVID TTL to make renewal observable in a lab.
+
+## Negative workload and rotation observations
+
+Run the negative test while the lab is still running:
+
+```sh
+export SPIRE_LAB_DIR="$PWD/.spire-workload-attestation-lab"
+bash experiments/spire-workload-attestation/run-negative-uid-test.sh
+```
+
+It makes the local Workload API socket connectable to an unprivileged test process, then asks the API for an SVID as UID `nobody`. The expected result is denial because no registration entry matches that UID. Inspect the captured error and Agent log: a local socket-permission or filesystem failure is not proof of an attestation denial.
+
+Run the streaming observation while the lab is still running:
+
+```sh
+export SPIRE_LAB_DIR="$PWD/.spire-workload-attestation-lab"
+bash experiments/spire-workload-attestation/run-rotation-observation.sh
+```
+
+This invokes the SPIRE 1.16.0 `spire-agent api watch` command, which subscribes to the Workload API and prints X.509-SVID context updates. The capture runs for 100 seconds by default (override with `SPIRE_ROTATION_OBSERVE_SECONDS`). Review the log and compare at least two update responses. Record distinct leaf SHA-256 fingerprints and validity windows. The harness intentionally reports only `WATCH_CAPTURE=COMPLETE`; it does **not** claim rotation passed automatically. The Workload API is a streaming API and subsequent responses are sent when SVID or trust information changes.
+
+Official references:
+- SPIRE Agent `api watch` command: https://spiffe.io/docs/latest/deploying/spire_agent/
+- Workload API streaming behavior: https://spiffe.io/docs/latest/spiffe-specs/spiffe_workload_api/
 
 ## Required test stages
 
@@ -42,7 +66,7 @@ Stop the lab with the printed cleanup command or terminate the two recorded proc
 | S5 | Agent/server outage and recovery | Rotation resumes safely; expired credentials are not treated as fresh | Pending |
 | S6 | AEGIS boundary | SPIFFE URI SAN is rejected by current DNS-SAN verifier unless a separately approved SPIFFE identity profile is selected | Pending |
 
-Do not mark the SPIRE candidate as conformant until S1-S6 have reproducible evidence. In particular, re-running the one-shot fetch command is not an automatic-rotation test. S4 must use a Workload API subscription client and record old/new public certificate fingerprints and validity periods.
+Do not mark the SPIRE candidate as conformant until S1-S6 have reproducible evidence. In particular, re-running the one-shot fetch command is not an automatic-rotation test. S4 uses SPIRE's Workload API watch subscription and must record old/new public certificate fingerprints and validity periods. The CLI watcher is a human-reviewed evidence harness, not an automated pass/fail oracle.
 
 ## AEGIS integration boundary
 
