@@ -31,15 +31,13 @@ fi
 cp -R "$SPIRE_HOME/conf" "$LAB_DIR/conf"
 mkdir -p "$LAB_DIR/server-data" "$LAB_DIR/agent-data" "$LAB_DIR/socket"
 # Use isolated state paths while preserving the release's sample configuration.
-sed -i "s|data_dir = \"./.data\"|data_dir = \"$LAB_DIR/server-data\"|" "$LAB_DIR/conf/server/server.conf"
-sed -i "s|connection_string = \"./.data/datastore.sqlite3\"|connection_string = \"$LAB_DIR/server-data/datastore.sqlite3\"|" "$LAB_DIR/conf/server/server.conf"
-sed -i "s|data_dir = \"./.data\"|data_dir = \"$LAB_DIR/agent-data\"|" "$LAB_DIR/conf/agent/agent.conf"
-sed -i "s|socket_path =\"/tmp/spire-agent/public/api.sock\"|socket_path = \"$LAB_DIR/socket/agent.sock\"|" "$LAB_DIR/conf/agent/agent.conf"
-sed -i "s|socket_path = \"/tmp/spire-server/private/api.sock\"|socket_path = \"$LAB_DIR/socket/server.sock\"|" "$LAB_DIR/conf/server/server.conf"
+# Use explicit CLI overrides instead of editing release sample defaults; SPIRE defaults
+# have changed between releases and may use different data_dir values.
+
 
 # SPIRE's sample upstream-authority files are referenced relative to the release config tree.
 cd "$LAB_DIR"
-"$SERVER" run -config "$LAB_DIR/conf/server/server.conf" >"$LAB_DIR/server.log" 2>&1 &
+"$SERVER" run -config "$LAB_DIR/conf/server/server.conf" -dataDir "$LAB_DIR/server-data" -socketPath "$LAB_DIR/socket/server.sock" >"$LAB_DIR/server.log" 2>&1 &
 SERVER_PID=$!
 echo "$SERVER_PID" > "$LAB_DIR/server.pid"
 cleanup_on_error() {
@@ -62,7 +60,7 @@ fi
 TOKEN="$("$SERVER" token generate -socketPath "$LAB_DIR/socket/server.sock" -spiffeID spiffe://example.org/agent/aegis-lab | awk '/Token:/ {print $2}')"
 if [[ -z "$TOKEN" ]]; then echo "Failed to generate one-time join token" >&2; exit 1; fi
 
-"$AGENT" run -config "$LAB_DIR/conf/agent/agent.conf" -joinToken "$TOKEN" >"$LAB_DIR/agent.log" 2>&1 &
+"$AGENT" run -config "$LAB_DIR/conf/agent/agent.conf" -dataDir "$LAB_DIR/agent-data" -socketPath "$LAB_DIR/socket/agent.sock" -joinToken "$TOKEN" >"$LAB_DIR/agent.log" 2>&1 &
 AGENT_PID=$!
 echo "$AGENT_PID" > "$LAB_DIR/agent.pid"
 
