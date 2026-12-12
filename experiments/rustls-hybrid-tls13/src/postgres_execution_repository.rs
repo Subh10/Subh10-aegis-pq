@@ -1280,7 +1280,7 @@ mod tests {
         // Retain an independent copy of the registered workload leaf for
         // a second verifier profile used by the terminal-revocation test.
         let leaf_der_for_profile_test = leaf_der.clone();
-        let leaf_key_for_profile_test = leaf_private_key.clone();
+        let leaf_key_for_profile_test = leaf_private_key.clone_key();
         let client_config = Arc::new(
             ClientConfig::builder_with_provider(provider.clone())
                 .with_protocol_versions(&[&rustls::version::TLS13])
