@@ -1153,6 +1153,7 @@ mod tests {
         let agent_id = format!("e2e-agent-{suffix}");
         let binding_id = format!("e2e-binding-{suffix}");
         let grant_id = format!("e2e-grant-{suffix}");
+        let binding_grant_id = format!("e2e-binding-grant-{suffix}");
         let profile_id = format!("e2e-profile-{suffix}");
         let subject_id = format!("service:worker-{suffix}");
         let dns_san = "worker.prod.workloads.example";
@@ -1279,6 +1280,15 @@ mod tests {
         ).bind(&tenant_id).bind(&agent_id).bind(&grant_id)
         .bind(serde_json::json!({"ids":["app:crm"]}))
         .execute(&mut *fixture).await.expect("grant scoped read operation");
+        sqlx::query(
+            "INSERT INTO aegis_authority.tool_grants
+             (tenant_id,agent_id,grant_id,grant_version,tool_id,operation_id,schema_version,side_effect_class,
+              resource_scope,constraints,not_before,expires_at,created_by)
+             VALUES ($1,$2,$3,1,'inventory.read','list',1,'read',$4,'{}'::jsonb,
+                     clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_id).bind(&agent_id).bind(&binding_grant_id)
+        .bind(serde_json::json!({"ids":["app:crm"]}))
+        .execute(&mut *fixture).await.expect("grant independent binding-revocation read operation");
         fixture.commit().await.expect("commit workload and authority fixture");
 
         // Build the acceptor from the exact registered trust anchor and profile
@@ -1773,7 +1783,7 @@ mod tests {
         let revoked_binding_intent = repository.create_intent(
             &principal,
             &NewExecutionIntent {
-                agent_id: agent_id.clone(), grant_id: grant_id.clone(),
+                agent_id: agent_id.clone(), grant_id: binding_grant_id.clone(),
                 operation_id: "list".into(), resource_id: "app:crm".into(),
                 idempotency_key: format!("e2e-revoked-binding-{suffix}"),
                 request_digest: Sha256::digest(format!("e2e-revoked-binding-request-{suffix}").as_bytes()).into(),
