@@ -100,7 +100,22 @@ UID_SELECTOR="$(id -u)"
   -selector "unix:uid:$UID_SELECTOR" \
   -x509SVIDTTL 30
 
-"$AGENT" api fetch x509 -socketPath "$LAB_DIR/socket/agent.sock" -write "$LAB_DIR"
+# Registration entries are propagated to the agent asynchronously. Retry only the
+# read-only Workload API fetch for a bounded window; never create/re-submit entries.
+fetch_ok=0
+for _ in $(seq 1 15); do
+  if "$AGENT" api fetch x509 -socketPath "$LAB_DIR/socket/agent.sock" -write "$LAB_DIR" >"$LAB_DIR/fetch.log" 2>&1; then
+    fetch_ok=1
+    break
+  fi
+  sleep 1
+done
+if [[ "$fetch_ok" != 1 ]]; then
+  echo "Workload API did not issue an SVID; fetch and agent diagnostics follow:" >&2
+  cat "$LAB_DIR/fetch.log" >&2
+  tail -n 120 "$LAB_DIR/agent.log" >&2
+  exit 1
+fi
 CERT="$LAB_DIR/svid.0.pem"
 if [[ ! -s "$CERT" ]]; then echo "No SVID certificate was written" >&2; exit 1; fi
 URI_SAN="$(openssl x509 -in "$CERT" -noout -ext subjectAltName | tr ',' '\n' | sed -n 's/.*URI:\([^[:space:]]*\).*/\1/p' | head -n1)"
