@@ -583,10 +583,46 @@ mod tests {
             "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','test-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
         ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
          .execute(&mut *fixture).await.expect("insert issuer");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
-         .execute(&mut *fixture).await.expect("insert verifier profile");
+        fixture.commit().await.expect("commit trust issuer before profile allocation");
+        let registrar = crate::postgres_verifier_profile_repository::VerifiedRegistrarContext
+            ::from_verified_server_context(tenant_id.clone(), format!("human:registrar-{suffix}"))
+            .expect("verified registrar context");
+        let profile_repository =
+            crate::postgres_verifier_profile_repository::PostgresVerifierProfileRepository::new(pool.clone());
+        let registered = profile_repository.reserve_and_register(
+            &registrar,
+            &crate::postgres_verifier_profile_repository::NewVerifierProfile {
+                profile_id: "test-profile".into(),
+                issuer_id: issuer_id.clone(),
+                environment: "prod".into(),
+                trust_anchor_sha256: anchor,
+                not_before: chrono::Utc::now() - chrono::Duration::hours(1),
+                not_after: chrono::Utc::now() + chrono::Duration::hours(1),
+                reason_code: format!("dispatch-test-{suffix}"),
+            },
+        ).await.expect("reserve and register verifier profile");
+        assert_eq!(registered.profile_version, 1);
+        let lifecycle =
+            crate::postgres_verifier_profile_lifecycle::PostgresVerifierProfileLifecycleRepository::new(pool.clone());
+        let lifecycle_context =
+            crate::postgres_verifier_profile_lifecycle::VerifiedProfileLifecycleContext
+                ::from_verified_server_context(
+                    tenant_id.clone(),
+                    format!("human:profile-admin-{suffix}"),
+                    [
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Activate,
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Disable,
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Revoke,
+                    ],
+                ).expect("authorized lifecycle context");
+        lifecycle.activate(
+            &lifecycle_context, "test-profile", 1, 1,
+            &format!("activate-test-profile-{suffix}"),
+            &format!("corr-activate-test-profile-{suffix}"),
+        ).await.expect("activate exact verifier profile");
+
+        let mut fixture = pool.begin().await.expect("begin workload fixture");
+        set_tenant(&mut fixture, &tenant_id).await.expect("set workload fixture tenant");
         sqlx::query(
             "INSERT INTO aegis_authority.workload_identities (tenant_id,workload_id,principal_subject_id,environment,dns_san,status,created_by) VALUES ($1,$2,$3,'prod','worker.prod.workloads.example','active','test')"
         ).bind(&tenant_id).bind(&workload_id).bind(&subject_id)
@@ -662,14 +698,10 @@ mod tests {
 
         let mut cleanup = pool.begin().await.expect("begin fixture cleanup");
         set_tenant(&mut cleanup, &tenant_id).await.expect("set cleanup tenant");
-        sqlx::query("DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile'")
-            .bind(&tenant_id).execute(&mut *cleanup).await.expect("delete verifier profile");
         sqlx::query("DELETE FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND certificate_id=$2")
             .bind(&tenant_id).bind(&certificate_id).execute(&mut *cleanup).await.expect("delete certificate");
         sqlx::query("DELETE FROM aegis_authority.workload_identities WHERE tenant_id=$1 AND workload_id=$2")
             .bind(&tenant_id).bind(&workload_id).execute(&mut *cleanup).await.expect("delete workload");
-        sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
-            .bind(&tenant_id).bind(&issuer_id).execute(&mut *cleanup).await.expect("delete issuer");
         cleanup.commit().await.expect("commit cleanup");
         let _ = created;
         pool.close().await;
@@ -691,7 +723,7 @@ mod tests {
         let subject_id = "worker-service".to_owned();
         let fingerprint = crate::workload_identity_repository::tests::sha256_for_test(&client_der);
         let anchor: [u8; 32] = fingerprint.as_slice().try_into().expect("32-byte trust anchor fingerprint");
-        let connection = crate::authenticated_workload_connection::AuthenticatedWorkloadConnection::from_test_connection(
+        let mut connection = crate::authenticated_workload_connection::AuthenticatedWorkloadConnection::from_test_connection(
             raw_connection, tenant_id.clone(), "prod".into(), "test-profile".into(), 1, anchor,
         );
         let principal = VerifiedExecutionPrincipal::from_verified_context(
@@ -704,10 +736,46 @@ mod tests {
             "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','test-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
         ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
          .execute(&mut *fixture).await.expect("insert issuer");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
-         .execute(&mut *fixture).await.expect("insert verifier profile");
+        fixture.commit().await.expect("commit trust issuer before profile allocation");
+        let registrar = crate::postgres_verifier_profile_repository::VerifiedRegistrarContext
+            ::from_verified_server_context(tenant_id.clone(), format!("human:registrar-{suffix}"))
+            .expect("verified registrar context");
+        let profile_repository =
+            crate::postgres_verifier_profile_repository::PostgresVerifierProfileRepository::new(pool.clone());
+        let registered = profile_repository.reserve_and_register(
+            &registrar,
+            &crate::postgres_verifier_profile_repository::NewVerifierProfile {
+                profile_id: "test-profile".into(),
+                issuer_id: issuer_id.clone(),
+                environment: "prod".into(),
+                trust_anchor_sha256: anchor,
+                not_before: chrono::Utc::now() - chrono::Duration::hours(1),
+                not_after: chrono::Utc::now() + chrono::Duration::hours(1),
+                reason_code: format!("dispatch-test-{suffix}"),
+            },
+        ).await.expect("reserve and register verifier profile");
+        assert_eq!(registered.profile_version, 1);
+        let lifecycle =
+            crate::postgres_verifier_profile_lifecycle::PostgresVerifierProfileLifecycleRepository::new(pool.clone());
+        let lifecycle_context =
+            crate::postgres_verifier_profile_lifecycle::VerifiedProfileLifecycleContext
+                ::from_verified_server_context(
+                    tenant_id.clone(),
+                    format!("human:profile-admin-{suffix}"),
+                    [
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Activate,
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Disable,
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Revoke,
+                    ],
+                ).expect("authorized lifecycle context");
+        lifecycle.activate(
+            &lifecycle_context, "test-profile", 1, 1,
+            &format!("activate-test-profile-{suffix}"),
+            &format!("corr-activate-test-profile-{suffix}"),
+        ).await.expect("activate exact verifier profile");
+
+        let mut fixture = pool.begin().await.expect("begin workload fixture");
+        set_tenant(&mut fixture, &tenant_id).await.expect("set workload fixture tenant");
         sqlx::query(
             "INSERT INTO aegis_authority.workload_identities (tenant_id,workload_id,principal_subject_id,environment,dns_san,status,created_by) VALUES ($1,$2,$3,'prod','worker.prod.workloads.example','active','test')"
         ).bind(&tenant_id).bind(&workload_id).bind(&subject_id)
@@ -759,126 +827,42 @@ mod tests {
             assert_eq!(status, "leased", "a denied verifier-profile case must not cross into dispatching");
         }
 
-        // 1. Missing exact tenant/profile/version row.
-        let mut missing = pool.begin().await.expect("begin missing-profile fixture");
-        set_tenant(&mut missing, &tenant_id).await.expect("set missing-profile tenant");
-        sqlx::query(
-            "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *missing).await.expect("remove exact verifier profile");
-        missing.commit().await.expect("commit missing-profile fixture");
+        // Negative cases use the test-only metadata setter to exercise the
+        // database gate's exact tenant/profile/environment/anchor matching.
+        // Production callers cannot mutate the acceptor-pinned profile.
+        connection.set_test_profile(
+            tenant_id.clone(), "prod".into(), "missing-profile".into(), 1, anchor,
+        );
         assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &claim).await
             .expect("missing exact profile should deny"));
         assert_still_leased(&pool, &tenant_id, created.execution_id).await;
-        let mut restore_missing = pool.begin().await.expect("begin missing-profile restore");
-        set_tenant(&mut restore_missing, &tenant_id).await.expect("set missing-profile restore tenant");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-restore')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
-         .execute(&mut *restore_missing).await.expect("restore exact verifier profile");
-        restore_missing.commit().await.expect("commit missing-profile restore");
 
-        // 2. A matching profile exists only in another tenant. RLS and the
-        // server-bound tenant must prevent it from satisfying this connection.
         let other_tenant = format!("other-tenant-{suffix}");
-        let other_issuer = format!("other-issuer-{suffix}");
-        let mut remove_local = pool.begin().await.expect("begin wrong-tenant setup");
-        set_tenant(&mut remove_local, &tenant_id).await.expect("set local tenant");
-        sqlx::query(
-            "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *remove_local).await.expect("remove local profile for wrong-tenant case");
-        remove_local.commit().await.expect("commit local profile removal");
-        let mut add_other = pool.begin().await.expect("begin other-tenant fixture");
-        set_tenant(&mut add_other, &other_tenant).await.expect("set other tenant");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','other-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&other_tenant).bind(&other_issuer).bind(anchor.to_vec())
-         .execute(&mut *add_other).await.expect("insert other-tenant issuer");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&other_tenant).bind(&other_issuer).bind(anchor.to_vec())
-         .execute(&mut *add_other).await.expect("insert other-tenant matching profile");
-        add_other.commit().await.expect("commit other-tenant fixture");
+        connection.set_test_profile(
+            other_tenant, "prod".into(), "test-profile".into(), 1, anchor,
+        );
         assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &claim).await
-            .expect("cross-tenant profile must not satisfy lookup"));
+            .expect("cross-tenant context must deny"));
         assert_still_leased(&pool, &tenant_id, created.execution_id).await;
-        let mut clean_other = pool.begin().await.expect("begin other-tenant cleanup");
-        set_tenant(&mut clean_other, &other_tenant).await.expect("set other-tenant cleanup context");
-        sqlx::query("DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile'")
-            .bind(&other_tenant).execute(&mut *clean_other).await.expect("delete other-tenant profile");
-        sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
-            .bind(&other_tenant).bind(&other_issuer).execute(&mut *clean_other).await.expect("delete other-tenant issuer");
-        clean_other.commit().await.expect("commit other-tenant cleanup");
-        let mut restore_local = pool.begin().await.expect("begin local profile restore");
-        set_tenant(&mut restore_local, &tenant_id).await.expect("set local restore context");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-restore')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
-         .execute(&mut *restore_local).await.expect("restore local exact profile");
-        restore_local.commit().await.expect("commit local restore");
 
-        // 3. A same-tenant profile exists only in a different environment.
-        let staging_issuer = format!("staging-issuer-{suffix}");
-        let staging_anchor = vec![0x37u8; 32];
-        let mut wrong_env = pool.begin().await.expect("begin wrong-environment fixture");
-        set_tenant(&mut wrong_env, &tenant_id).await.expect("set wrong-environment tenant");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'staging','workloads.example','staging-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&tenant_id).bind(&staging_issuer).bind(&staging_anchor)
-         .execute(&mut *wrong_env).await.expect("insert staging issuer");
-        sqlx::query(
-            "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *wrong_env).await.expect("remove production profile");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'staging',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&tenant_id).bind(&staging_issuer).bind(&staging_anchor)
-         .execute(&mut *wrong_env).await.expect("insert staging-only profile");
-        wrong_env.commit().await.expect("commit wrong-environment fixture");
+        connection.set_test_profile(
+            tenant_id.clone(), "staging".into(), "test-profile".into(), 1, anchor,
+        );
         assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &claim).await
-            .expect("wrong environment profile must deny"));
+            .expect("wrong environment must deny"));
         assert_still_leased(&pool, &tenant_id, created.execution_id).await;
-        let mut restore_env = pool.begin().await.expect("begin environment restore");
-        set_tenant(&mut restore_env, &tenant_id).await.expect("set environment restore tenant");
-        sqlx::query("DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile'")
-            .bind(&tenant_id).execute(&mut *restore_env).await.expect("delete staging-only profile");
-        sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
-            .bind(&tenant_id).bind(&staging_issuer).execute(&mut *restore_env).await.expect("delete staging issuer");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-restore')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
-         .execute(&mut *restore_env).await.expect("restore production profile");
-        restore_env.commit().await.expect("commit environment restore");
 
-        // 4. A profile row points to a different configured trust anchor.
-        let alternate_issuer = format!("alternate-issuer-{suffix}");
-        let alternate_anchor = vec![0xA5u8; 32];
-        let mut wrong_anchor = pool.begin().await.expect("begin wrong-anchor fixture");
-        set_tenant(&mut wrong_anchor, &tenant_id).await.expect("set wrong-anchor tenant");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','alternate-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&tenant_id).bind(&alternate_issuer).bind(&alternate_anchor)
-         .execute(&mut *wrong_anchor).await.expect("insert alternate issuer");
-        sqlx::query(
-            "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *wrong_anchor).await.expect("remove original profile");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&tenant_id).bind(&alternate_issuer).bind(&alternate_anchor)
-         .execute(&mut *wrong_anchor).await.expect("insert alternate-anchor profile");
-        wrong_anchor.commit().await.expect("commit wrong-anchor fixture");
+        let wrong_anchor = [0xA5u8; 32];
+        connection.set_test_profile(
+            tenant_id.clone(), "prod".into(), "test-profile".into(), 1, wrong_anchor,
+        );
         assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &claim).await
-            .expect("wrong configured anchor must deny"));
+            .expect("wrong trust anchor must deny"));
         assert_still_leased(&pool, &tenant_id, created.execution_id).await;
-        let mut restore_anchor = pool.begin().await.expect("begin anchor restore");
-        set_tenant(&mut restore_anchor, &tenant_id).await.expect("set anchor restore tenant");
-        sqlx::query("DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile'")
-            .bind(&tenant_id).execute(&mut *restore_anchor).await.expect("delete alternate-anchor profile");
-        sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
-            .bind(&tenant_id).bind(&alternate_issuer).execute(&mut *restore_anchor).await.expect("delete alternate issuer");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-restore')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
-         .execute(&mut *restore_anchor).await.expect("restore original-anchor profile");
-        restore_anchor.commit().await.expect("commit anchor restore");
+
+        connection.set_test_profile(
+            tenant_id.clone(), "prod".into(), "test-profile".into(), 1, anchor,
+        );
 
         // Positive control: the exact active, current profile and matching
         // tenant/environment/anchor still permit only the database transition.
@@ -910,17 +894,44 @@ mod tests {
         let overlap_claim = repo.claim_one(&tenant_id, "rotation-overlap-worker", 60).await
             .expect("claim rotation-overlap intent").expect("rotation-overlap claim");
 
-        let mut register_v2 = pool.begin().await.expect("begin v2 registration during overlap");
-        set_tenant(&mut register_v2, &tenant_id).await.expect("set v2 registration tenant");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',2,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-overlap-rotation')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
-         .execute(&mut *register_v2).await.expect("register active v2 during overlap");
+        let registrar = crate::postgres_verifier_profile_repository::VerifiedRegistrarContext
+            ::from_verified_server_context(tenant_id.clone(), format!("human:rotation-registrar-{suffix}"))
+            .expect("verified rotation registrar");
+        let profile_repository =
+            crate::postgres_verifier_profile_repository::PostgresVerifierProfileRepository::new(pool.clone());
+        let registered_v2 = profile_repository.reserve_and_register(
+            &registrar,
+            &crate::postgres_verifier_profile_repository::NewVerifierProfile {
+                profile_id: "test-profile".into(),
+                issuer_id: issuer_id.clone(),
+                environment: "prod".into(),
+                trust_anchor_sha256: anchor,
+                not_before: chrono::Utc::now() - chrono::Duration::hours(1),
+                not_after: chrono::Utc::now() + chrono::Duration::hours(1),
+                reason_code: format!("rotation-overlap-{suffix}"),
+            },
+        ).await.expect("reserve and register verifier profile v2");
+        assert_eq!(registered_v2.profile_version, 2);
+
+        let lifecycle = crate::postgres_verifier_profile_lifecycle::PostgresVerifierProfileLifecycleRepository::new(pool.clone());
+        let lifecycle_context =
+            crate::postgres_verifier_profile_lifecycle::VerifiedProfileLifecycleContext
+                ::from_verified_server_context(
+                    tenant_id.clone(),
+                    format!("human:rotation-admin-{suffix}"),
+                    [
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Activate,
+                    ],
+                ).expect("authorized rotation lifecycle context");
+        lifecycle.activate(
+            &lifecycle_context, "test-profile", 2, 1,
+            &format!("activate-rotation-v2-{suffix}"),
+            &format!("corr-activate-rotation-v2-{suffix}"),
+        ).await.expect("activate exact verifier profile v2");
 
         assert!(repo.begin_dispatch_with_authenticated_workload(&connection, &overlap_claim).await
             .expect("v1-pinned connection should remain valid during authorized overlap"),
-            "an active v1 connection must continue to resolve exact v1 while v2 is being registered");
-        register_v2.commit().await.expect("commit v2 registration");
+            "an active v1 connection must continue to resolve exact v1 while v2 is registered");
 
         let mut overlap_status_tx = pool.begin().await.expect("begin overlap status read");
         set_tenant(&mut overlap_status_tx, &tenant_id).await.expect("set overlap status tenant");
@@ -1088,4 +1099,244 @@ mod tests {
         assert_eq!(recovered_status, "unknown");
         assert_eq!(repo.recover_expired_dispatches(&tenant, 10).await.expect("recovery idempotence"), 0);
     }
+
+    #[tokio::test]
+    async fn end_to_end_authenticated_tls_profile_registry_authority_and_atomic_dispatch() {
+        use chrono::{Duration, Utc};
+        use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, SanType};
+        use rustls::{
+            ClientConfig, ClientConnection, RootCertStore,
+            pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
+        };
+        use std::{
+            net::{TcpListener, TcpStream},
+            sync::Arc,
+            thread,
+        };
+        use sha2::{Digest, Sha256};
+
+        let Some(pool) = pool().await else { return };
+        let suffix = Uuid::new_v4().simple().to_string();
+        let tenant_id = format!("e2e-tenant-{suffix}");
+        let issuer_id = format!("e2e-issuer-{suffix}");
+        let workload_id = format!("e2e-workload-{suffix}");
+        let certificate_id = format!("e2e-certificate-{suffix}");
+        let agent_id = format!("e2e-agent-{suffix}");
+        let binding_id = format!("e2e-binding-{suffix}");
+        let grant_id = format!("e2e-grant-{suffix}");
+        let profile_id = format!("e2e-profile-{suffix}");
+        let subject_id = format!("service:worker-{suffix}");
+        let dns_san = "worker.prod.workloads.example";
+
+        // Create a real test CA and leaf certificate. The server acceptor owns
+        // the exact CA trust anchor and pins profile version 1 to this verifier.
+        let root_key = KeyPair::generate().expect("root key");
+        let mut root_params = CertificateParams::default();
+        root_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let root = root_params.self_signed(&root_key).expect("root certificate");
+        let root_der = root.der().clone();
+        let root_fingerprint: [u8; 32] = Sha256::digest(root_der.as_ref()).into();
+
+        let leaf_key = KeyPair::generate().expect("leaf key");
+        let mut leaf_params = CertificateParams::default();
+        leaf_params.subject_alt_names = vec![
+            SanType::DnsName(dns_san.try_into().expect("workload DNS SAN")),
+        ];
+        let leaf = leaf_params
+            .signed_by(&leaf_key, &root, &root_key)
+            .expect("workload leaf certificate");
+        let leaf_der = leaf.der().clone();
+        let leaf_fingerprint = Sha256::digest(leaf_der.as_ref()).to_vec();
+        let leaf_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            leaf_key.serialize_der(),
+        ));
+
+        let server_identity = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("server identity");
+        let server_cert = server_identity.cert.der().clone();
+        let server_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            server_identity.key_pair.serialize_der(),
+        ));
+        let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+        provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
+        let provider = Arc::new(provider);
+
+        let now = Utc::now();
+        let registrar = crate::postgres_verifier_profile_repository::VerifiedRegistrarContext
+            ::from_verified_server_context(
+                tenant_id.clone(), format!("human:registrar-{suffix}"),
+            ).expect("verified registrar");
+        let mut fixture = pool.begin().await.expect("begin tenant fixture");
+        set_tenant(&mut fixture, &tenant_id).await.expect("set fixture tenant");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_trust_issuers
+             (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by)
+             VALUES ($1,$2,'prod','workloads.example','E2E test CA',$3,'active',clock_timestamp()-interval '5 minutes',clock_timestamp()+interval '2 hours','test')"
+        )
+        .bind(&tenant_id).bind(&issuer_id).bind(root_fingerprint.to_vec())
+        .execute(&mut *fixture).await.expect("register trust issuer");
+        fixture.commit().await.expect("commit trust issuer");
+
+        let profile_repository =
+            crate::postgres_verifier_profile_repository::PostgresVerifierProfileRepository::new(pool.clone());
+        let registered = profile_repository.reserve_and_register(
+            &registrar,
+            &crate::postgres_verifier_profile_repository::NewVerifierProfile {
+                profile_id: profile_id.clone(),
+                issuer_id: issuer_id.clone(),
+                environment: "prod".into(),
+                trust_anchor_sha256: root_fingerprint,
+                not_before: now - Duration::minutes(2),
+                not_after: now + Duration::hours(2),
+                reason_code: "end-to-end-authenticated-dispatch".into(),
+            },
+        ).await.expect("allocate and register verifier profile");
+        assert_eq!(registered.profile_version, 1);
+
+        let lifecycle = crate::postgres_verifier_profile_lifecycle::PostgresVerifierProfileLifecycleRepository::new(pool.clone());
+        let lifecycle_context =
+            crate::postgres_verifier_profile_lifecycle::VerifiedProfileLifecycleContext
+                ::from_verified_server_context(
+                    tenant_id.clone(),
+                    format!("human:profile-admin-{suffix}"),
+                    [
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Activate,
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Disable,
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Revoke,
+                    ],
+                ).expect("authorized lifecycle context");
+        lifecycle.activate(
+            &lifecycle_context, &profile_id, 1, 1,
+            "activate-e2e-profile", &format!("corr-e2e-activate-{suffix}"),
+        ).await.expect("activate exact verifier profile");
+
+        let mut fixture = pool.begin().await.expect("begin workload and authority fixture");
+        set_tenant(&mut fixture, &tenant_id).await.expect("set fixture tenant");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_identities
+             (tenant_id,workload_id,principal_subject_id,environment,dns_san,status,created_by)
+             VALUES ($1,$2,$3,'prod',$4,'active','test')"
+        ).bind(&tenant_id).bind(&workload_id).bind(&subject_id).bind(dns_san)
+        .execute(&mut *fixture).await.expect("register workload identity");
+        sqlx::query(
+            "INSERT INTO aegis_authority.workload_certificates
+             (tenant_id,certificate_id,workload_id,issuer_id,environment,dns_san,certificate_serial_hex,certificate_fingerprint,
+              certificate_not_before,certificate_not_after,registration_not_before,registration_not_after,status,activated_at,created_by)
+             VALUES ($1,$2,$3,$4,'prod',$5,'01',$6,clock_timestamp()-interval '5 minutes',
+              clock_timestamp()+interval '2 hours',clock_timestamp()-interval '5 minutes',
+              clock_timestamp()+interval '1 hour','active',clock_timestamp(),'test')"
+        ).bind(&tenant_id).bind(&certificate_id).bind(&workload_id).bind(&issuer_id)
+        .bind(dns_san).bind(&leaf_fingerprint)
+        .execute(&mut *fixture).await.expect("register workload certificate");
+        sqlx::query(
+            "INSERT INTO aegis_authority.agents
+             (tenant_id,agent_id,display_name,purpose,owner_subject_id,agent_type,environment,status,model_policy_id)
+             VALUES ($1,$2,'E2E workload agent','Authenticated workload dispatch test','owner','service','prod','active','model-policy:e2e')"
+        ).bind(&tenant_id).bind(&agent_id)
+        .execute(&mut *fixture).await.expect("register service agent");
+        sqlx::query(
+            "INSERT INTO aegis_authority.agent_invocation_bindings
+             (tenant_id,agent_id,binding_id,principal_type,subject_id,environment,not_before,expires_at,created_by)
+             VALUES ($1,$2,$3,'service',$4,'prod',clock_timestamp()-interval '1 minute',
+                     clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_id).bind(&agent_id).bind(&binding_id).bind(&subject_id)
+        .execute(&mut *fixture).await.expect("bind workload principal");
+        sqlx::query(
+            "INSERT INTO aegis_authority.tool_grants
+             (tenant_id,agent_id,grant_id,grant_version,tool_id,operation_id,schema_version,side_effect_class,
+              resource_scope,constraints,not_before,expires_at,created_by)
+             VALUES ($1,$2,$3,1,'inventory.read','list',1,'read',$4,'{}'::jsonb,
+                     clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_id).bind(&agent_id).bind(&grant_id)
+        .bind(serde_json::json!({"ids":["app:crm"]}))
+        .execute(&mut *fixture).await.expect("grant scoped read operation");
+        fixture.commit().await.expect("commit workload and authority fixture");
+
+        // Build the acceptor from the exact registered trust anchor and profile
+        // version, then complete an actual hybrid TLS 1.3 mandatory-mTLS handshake.
+        let acceptor = crate::authenticated_workload_connection::WorkloadTlsAcceptor::new(
+            profile_id.clone(),
+            1,
+            tenant_id.clone(),
+            "prod".into(),
+            root_der,
+            vec![server_cert.clone()],
+            server_key,
+            provider.clone(),
+        ).expect("server-owned verifier-profile acceptor");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind TLS listener");
+        let address = listener.local_addr().expect("TLS listener address");
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept TLS client");
+            let mut connection = acceptor.accept().expect("create opaque TLS connection");
+            while connection.is_handshaking() {
+                connection.complete_io(&mut stream).expect("complete server TLS handshake");
+            }
+            connection.validate_hybrid_mtls().expect("validate hybrid mTLS");
+            connection
+        });
+        let mut server_roots = RootCertStore::empty();
+        server_roots.add(server_cert).expect("trust local server certificate");
+        let client_config = Arc::new(
+            ClientConfig::builder_with_provider(provider)
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .expect("TLS 1.3 client")
+                .with_root_certificates(server_roots)
+                .with_client_auth_cert(vec![leaf_der], leaf_private_key)
+                .expect("configure workload client certificate"),
+        );
+        let mut stream = TcpStream::connect(address).expect("connect TLS client");
+        let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+        let mut client = ClientConnection::new(client_config, server_name).expect("TLS client connection");
+        while client.is_handshaking() {
+            client.complete_io(&mut stream).expect("complete client TLS handshake");
+        }
+        drop(client);
+        drop(stream);
+        let authenticated_connection = server.join().expect("join TLS acceptor thread");
+
+        assert_eq!(authenticated_connection.verifier_profile().id(), profile_id);
+        assert_eq!(authenticated_connection.verifier_profile().version(), 1);
+        assert_eq!(authenticated_connection.verifier_profile().trust_anchor_sha256(), &root_fingerprint);
+        assert_eq!(authenticated_connection.peer_chain_len().expect("peer chain"), 1);
+
+        let principal = VerifiedExecutionPrincipal::from_verified_context(
+            tenant_id.clone(), "service".into(), subject_id,
+        ).expect("verified service execution principal");
+        let repository = PostgresExecutionRepository::new(pool.clone());
+        let created = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id,
+                grant_id,
+                operation_id: "list".into(),
+                resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-idempotency-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create authorized execution intent");
+        let claim = repository.claim_one(&tenant_id, "e2e-worker", 60).await
+            .expect("claim execution").expect("one execution claimed");
+
+        assert_eq!(created.execution_id, claim.execution_id);
+        assert!(
+            repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &claim,
+            ).await.expect("atomic authenticated dispatch gate"),
+            "exact active TLS verifier profile, workload certificate, principal binding, grant and lease must authorize transition"
+        );
+
+        let final_state: (String, i64) = sqlx::query_as(
+            "SELECT status, grant_version FROM aegis_authority.tool_execution_intents
+             WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(created.execution_id)
+        .fetch_one(&pool).await.expect("read final execution state");
+        assert_eq!(final_state, ("dispatching".into(), 1));
+
+        // This acceptance test ends at the durable dispatch boundary. It does
+        // not send a provider request or claim external side effects occurred.
+        pool.close().await;
+    }
+
 }

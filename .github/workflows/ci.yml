@@ -200,6 +200,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - name: Apply migrations and test tenant/provider-ledger contracts
         run: bash experiments/rustls-hybrid-tls13/tests/postgresql_migration_smoke.sh
+      - name: Apply verifier-profile version reservation migration
+        run: psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --file experiments/rustls-hybrid-tls13/migrations/postgresql/0008_verifier_profile_version_reservations.sql
       - name: Create isolated verifier allocator database
         run: psql "$DATABASE_URL" --set ON_ERROR_STOP=1 --command="CREATE DATABASE aegis_allocator_test"
       - name: Test verifier-profile version reservation contract
@@ -214,6 +216,10 @@ jobs:
         env:
           DATABASE_URL: postgresql://aegis:aegis_test_only@localhost:5432/aegis_allocator_test
         run: cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml postgres_verifier_profile_lifecycle::tests::postgres_lifecycle_transitions_are_tenant_scoped_versioned_and_audited -- --exact --nocapture
+      - name: Test end-to-end authenticated workload dispatch acceptance
+        env:
+          DATABASE_URL: postgresql://aegis:aegis_test_only@localhost:5432/aegis_allocator_test
+        run: cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml postgres_execution_repository::tests::end_to_end_authenticated_tls_profile_registry_authority_and_atomic_dispatch -- --exact --nocapture
       - name: Verify runtime workload identity revocation is checked per request
         run: cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml workload_identity_repository::tests::postgres_revocation_is_checked_on_each_resolution -- --exact --nocapture
       - name: Check patch whitespace for changed TLS harness files
