@@ -210,6 +210,10 @@ jobs:
         env:
           DATABASE_URL: postgresql://aegis:aegis_test_only@localhost:5432/aegis_allocator_test
         run: cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml postgres_verifier_profile_repository::tests::runtime_repository_allocates_and_consumes_profiles_atomically -- --exact --nocapture
+      - name: Test runtime verifier-profile lifecycle transitions
+        env:
+          DATABASE_URL: postgresql://aegis:aegis_test_only@localhost:5432/aegis_allocator_test
+        run: cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml postgres_verifier_profile_lifecycle::tests::postgres_lifecycle_transitions_are_tenant_scoped_versioned_and_audited -- --exact --nocapture
       - name: Verify runtime workload identity revocation is checked per request
         run: cargo test --manifest-path experiments/rustls-hybrid-tls13/Cargo.toml workload_identity_repository::tests::postgres_revocation_is_checked_on_each_resolution -- --exact --nocapture
       - name: Check patch whitespace for changed TLS harness files

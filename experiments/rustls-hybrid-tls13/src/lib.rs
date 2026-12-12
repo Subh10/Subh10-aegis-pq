@@ -8,6 +8,7 @@ pub mod authenticated_workload_connection;
 pub mod postgres_agent_repository;
 pub mod postgres_execution_repository;
 pub mod postgres_verifier_profile_repository;
+pub mod postgres_verifier_profile_lifecycle;
 pub mod provider_reconciliation;
 pub mod stripe_payment_intents;
 pub mod tool_execution;
