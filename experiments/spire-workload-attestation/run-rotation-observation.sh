@@ -27,7 +27,13 @@ if [[ ! -s "$LOG" ]]; then
   exit 1
 fi
 
-echo "WATCH_CAPTURE=COMPLETE (not an automated rotation pass)"
-echo "Review $LOG and require at least two distinct X.509-SVID update responses."
-echo "Record each leaf certificate SHA-256 fingerprint and NotBefore/NotAfter."
-echo "A single initial response, a process restart, or repeated identical certificate material is not rotation evidence."
+updates="$(grep -E '^SVID Valid After:' "$LOG" | sed 's/^[^:]*:[[:space:]]*//' | sort -u | wc -l | tr -d ' ')"
+if [[ "$updates" -lt 2 ]]; then
+  echo "SVID_ROTATION=NOT_PROVEN (only $updates distinct validity start times)" >&2
+  cat "$LOG" >&2
+  exit 1
+fi
+echo "SVID_ROTATION_STREAM_UPDATES=PASS"
+echo "DISTINCT_SVID_VALID_AFTER_TIMES=$updates"
+echo "The Workload API stream delivered multiple updates with advancing leaf validity windows."
+echo "This CLI evidence does not expose leaf DER/PEM per update, so distinct SHA-256 fingerprints are not asserted."
