@@ -93,7 +93,7 @@ fi
 AGENT_SPIFFE_ID=""
 ready=0
 for _ in $(seq 1 30); do
-  AGENT_SPIFFE_ID="$(sed -n 's/.*Node attestation was successful.*spiffe_id="\\([^"]*\\)".*/\\1/p' "$LAB_DIR/agent.log" | head -n1)"
+  AGENT_SPIFFE_ID="$(awk -F 'spiffe_id="' '/Node attestation was successful/ { split($2, a, "\\\""); print a[1]; exit }' "$LAB_DIR/agent.log")"
   if [[ -n "$AGENT_SPIFFE_ID" ]] && "$SERVER" agent show -socketPath "$LAB_DIR/socket/server.sock" -spiffeID "$AGENT_SPIFFE_ID" >/dev/null 2>&1; then
     ready=1
     break
