@@ -179,12 +179,46 @@ impl AuthenticatedWorkloadConnection {
         let leaf = self.connection.peer_certificates().and_then(|chain| chain.first()).ok_or(ConnectionReject::MissingPeerCertificate)?;
         let (remaining, certificate) = x509_parser::prelude::X509Certificate::from_der(leaf.as_ref()).map_err(|_| ConnectionReject::InvalidPeerCertificate)?;
         if !remaining.is_empty() { return Err(ConnectionReject::InvalidPeerCertificate); }
-        let san = certificate.subject_alternative_name().map_err(|_| ConnectionReject::InvalidPeerCertificate)?.ok_or(ConnectionReject::InvalidPeerCertificate)?;
-        let names: Vec<&str> = san.value.general_names.iter().filter_map(|name| match name { x509_parser::prelude::GeneralName::DNSName(value) => Some(*value), _ => None }).collect();
-        if names.len() != 1 { return Err(ConnectionReject::InvalidPeerCertificate); }
-        let name = names[0];
-        if name.is_empty() || name.len() > 253 || name.contains('*') || name.contains(':') || name.ends_with('.') || name != name.to_ascii_lowercase() || !name.contains('.') { return Err(ConnectionReject::InvalidPeerCertificate); }
-        Ok((name.to_owned(), sha2::Sha256::digest(leaf.as_ref()).to_vec()))
+        // Require exactly one SAN extension and exactly one DNS GeneralName.
+        // URI/IP/email/other SAN entries are rejected; they are never silently
+        // filtered out or converted into DNS workload identities.
+        let san_extensions: Vec<_> = certificate.extensions().iter()
+            .filter(|extension| extension.oid.to_id_string() == "2.5.29.17")
+            .collect();
+        if san_extensions.len() != 1 {
+            return Err(ConnectionReject::InvalidPeerCertificate);
+        }
+        let san = match san_extensions[0].parsed_extension() {
+            x509_parser::prelude::ParsedExtension::SubjectAlternativeName(value) => value,
+            _ => return Err(ConnectionReject::InvalidPeerCertificate),
+        };
+        let mut dns_names = Vec::new();
+        for general_name in &san.general_names {
+            match general_name {
+                x509_parser::prelude::GeneralName::DNSName(value) => dns_names.push(*value),
+                _ => return Err(ConnectionReject::InvalidPeerCertificate),
+            }
+        }
+        if dns_names.len() != 1 {
+            return Err(ConnectionReject::InvalidPeerCertificate);
+        }
+        let name = dns_names[0];
+        let labels: Vec<&str> = name.split('.').collect();
+        if name.is_empty()
+            || name.len() > 253
+            || name != name.to_ascii_lowercase()
+            || labels.len() < 2
+            || labels.iter().any(|label| {
+                label.is_empty()
+                    || label.len() > 63
+                    || label.starts_with('-')
+                    || label.ends_with('-')
+                    || !label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            })
+        {
+            return Err(ConnectionReject::InvalidPeerCertificate);
+        }
+        Ok((name.to_owned(), Sha256::digest(leaf.as_ref()).to_vec()))
     }
 
     /// Available only after a completed mandatory-mTLS handshake with the
