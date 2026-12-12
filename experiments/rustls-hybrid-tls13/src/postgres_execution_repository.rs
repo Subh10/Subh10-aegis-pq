@@ -1624,6 +1624,48 @@ mod tests {
         profile_status_tx.commit().await.expect("commit revoked-profile status read");
         assert_eq!(profile_denied_status, "leased", "verifier-profile revocation denial must not cross into dispatching");
 
+        // A previously authenticated workload must not dispatch after its exact
+        // invocation binding is revoked in the tenant's durable authority registry.
+        let revoked_binding_intent = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(), grant_id: grant_id.clone(),
+                operation_id: "list".into(), resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-revoked-binding-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-revoked-binding-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create intent for revoked-binding test");
+        let revoked_binding_claim = claim_specific_for_test(
+            &pool, &tenant_id, revoked_binding_intent.execution_id,
+            "e2e-worker-revoked-binding",
+        ).await;
+        let mut revoke_binding = pool.begin().await.expect("begin invocation-binding revocation");
+        set_tenant(&mut revoke_binding, &tenant_id).await.expect("set invocation-binding revocation tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.agent_invocation_bindings
+             SET revoked_at=clock_timestamp()
+             WHERE tenant_id=$1 AND agent_id=$2 AND principal_type='service'
+               AND subject_id=$3 AND environment='prod' AND revoked_at IS NULL"
+        ).bind(&tenant_id).bind(&agent_id).bind(&principal.subject_id)
+         .execute(&mut *revoke_binding).await.expect("revoke exact invocation binding");
+        revoke_binding.commit().await.expect("commit invocation-binding revocation");
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &revoked_binding_claim,
+            ).await.expect("revoked invocation binding must deny dispatch"),
+            "revoking the exact invocation binding must deny dispatch on an already-authenticated workload connection"
+        );
+        let mut revoked_binding_status_tx = pool.begin().await.expect("begin revoked-binding status read");
+        set_tenant(&mut revoked_binding_status_tx, &tenant_id).await.expect("set revoked-binding status tenant");
+        let revoked_binding_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents
+             WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(revoked_binding_intent.execution_id)
+         .fetch_one(&mut *revoked_binding_status_tx).await.expect("read revoked-binding execution status");
+        revoked_binding_status_tx.commit().await.expect("commit revoked-binding status read");
+        assert_eq!(revoked_binding_status, "leased", "binding-revocation denial must not cross into dispatching");
+
         // Independently revoke the registered issuer while the workload
         // certificate itself remains active. This proves issuer status is
         // rechecked at the database dispatch gate for an already-authenticated
@@ -1765,47 +1807,6 @@ mod tests {
         revoked_grant_status_tx.commit().await.expect("commit revoked-grant status read");
         assert_eq!(revoked_grant_status, "leased", "grant-revocation denial must not cross into dispatching");
 
-        // A previously authenticated workload must not dispatch after its exact
-        // invocation binding is revoked in the tenant's durable authority registry.
-        let revoked_binding_intent = repository.create_intent(
-            &principal,
-            &NewExecutionIntent {
-                agent_id: agent_id.clone(), grant_id: grant_id.clone(),
-                operation_id: "list".into(), resource_id: "app:crm".into(),
-                idempotency_key: format!("e2e-revoked-binding-{suffix}"),
-                request_digest: Sha256::digest(format!("e2e-revoked-binding-request-{suffix}").as_bytes()).into(),
-                intent: serde_json::json!({"resource":"app:crm"}),
-            },
-        ).await.expect("create intent for revoked-binding test");
-        let revoked_binding_claim = claim_specific_for_test(
-            &pool, &tenant_id, revoked_binding_intent.execution_id,
-            "e2e-worker-revoked-binding",
-        ).await;
-        let mut revoke_binding = pool.begin().await.expect("begin invocation-binding revocation");
-        set_tenant(&mut revoke_binding, &tenant_id).await.expect("set invocation-binding revocation tenant");
-        sqlx::query(
-            "UPDATE aegis_authority.agent_invocation_bindings
-             SET revoked_at=clock_timestamp()
-             WHERE tenant_id=$1 AND agent_id=$2 AND principal_type='service'
-               AND subject_id=$3 AND environment='prod' AND revoked_at IS NULL"
-        ).bind(&tenant_id).bind(&agent_id).bind(&principal.subject_id)
-         .execute(&mut *revoke_binding).await.expect("revoke exact invocation binding");
-        revoke_binding.commit().await.expect("commit invocation-binding revocation");
-        assert!(
-            !repository.begin_dispatch_with_authenticated_workload(
-                &authenticated_connection, &revoked_binding_claim,
-            ).await.expect("revoked invocation binding must deny dispatch"),
-            "revoking the exact invocation binding must deny dispatch on an already-authenticated workload connection"
-        );
-        let mut revoked_binding_status_tx = pool.begin().await.expect("begin revoked-binding status read");
-        set_tenant(&mut revoked_binding_status_tx, &tenant_id).await.expect("set revoked-binding status tenant");
-        let revoked_binding_status: String = sqlx::query_scalar(
-            "SELECT status FROM aegis_authority.tool_execution_intents
-             WHERE tenant_id=$1 AND execution_id=$2"
-        ).bind(&tenant_id).bind(revoked_binding_intent.execution_id)
-         .fetch_one(&mut *revoked_binding_status_tx).await.expect("read revoked-binding execution status");
-        revoked_binding_status_tx.commit().await.expect("commit revoked-binding status read");
-        assert_eq!(revoked_binding_status, "leased", "binding-revocation denial must not cross into dispatching");
 
 
         // No provider transport is invoked by this acceptance test.
