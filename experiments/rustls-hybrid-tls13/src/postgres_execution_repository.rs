@@ -1430,6 +1430,47 @@ mod tests {
         ).bind(&tenant_id).bind(unknown_intent.execution_id)
         .fetch_one(&pool).await.expect("read denied execution state");
         assert_eq!(denied_state, "leased", "denial must leave intent leased and must not dispatch");
+        // A valid, previously authenticated TLS peer must still be denied when
+        // its durable certificate registration is revoked before the database
+        // dispatch linearization point. The denial must preserve the leased state.
+        let mut revoke_certificate = pool.begin().await.expect("begin certificate revocation");
+        set_tenant(&mut revoke_certificate, &tenant_id).await.expect("set certificate revocation tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_certificates SET status='revoked',revoked_at=clock_timestamp(),updated_at=clock_timestamp() WHERE tenant_id=$1 AND certificate_id=$2"
+        ).bind(&tenant_id).bind(&certificate_id)
+         .execute(&mut *revoke_certificate).await.expect("revoke registered workload certificate");
+        revoke_certificate.commit().await.expect("commit certificate revocation");
+
+        let revoked_intent = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(),
+                grant_id: grant_id.clone(),
+                operation_id: "list".into(),
+                resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-revoked-certificate-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-revoked-certificate-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create intent for revoked certificate test");
+        let revoked_claim = repository.claim_one(&tenant_id, "e2e-worker-revoked", 60).await
+            .expect("claim revoked-certificate intent").expect("one revoked-certificate intent claimed");
+        assert_eq!(revoked_intent.execution_id, revoked_claim.execution_id);
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &revoked_claim,
+            ).await.expect("revoked certificate registration must deny dispatch"),
+            "a certificate revoked in the durable registry must not authorize dispatch even when the TLS connection was authenticated earlier"
+        );
+        let mut revoked_status_tx = pool.begin().await.expect("begin revoked execution status read");
+        set_tenant(&mut revoked_status_tx, &tenant_id).await.expect("set revoked status tenant");
+        let revoked_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(revoked_intent.execution_id)
+         .fetch_one(&mut *revoked_status_tx).await.expect("read revoked execution status");
+        revoked_status_tx.commit().await.expect("commit revoked status read");
+        assert_eq!(revoked_status, "leased", "revocation denial must not cross into dispatching");
+
         // No provider transport is invoked by this acceptance test.
         // This acceptance test ends at the durable dispatch boundary. It does
         // not send a provider request or claim external side effects occurred.
