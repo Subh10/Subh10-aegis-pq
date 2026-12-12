@@ -136,11 +136,21 @@ pub(super) fn map_workload_identity(
     }
 
     let dns_name = &validated_dns_sans[0];
+    // Accept only canonical ASCII DNS hostnames. In particular, a SPIFFE
+    // URI such as "spiffe://example.org/workload/service" is not a DNS SAN
+    // and must never be interpreted or converted into one.
+    let labels: Vec<&str> = dns_name.split('.').collect();
     if dns_name.is_empty()
-        || dns_name.contains('*')
-        || dns_name.ends_with('.')
+        || dns_name.len() > 253
         || dns_name != &dns_name.to_ascii_lowercase()
-        || !dns_name.contains('.')
+        || labels.len() < 2
+        || labels.iter().any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
     {
         return Err(IdentityReject::InvalidDnsName);
     }
@@ -302,6 +312,26 @@ mod tests {
                 tenant: "internal".to_owned(),
                 subject: "payments-service".to_owned(),
             })
+        );
+    }
+
+    #[test]
+    fn rejects_spiffe_uri_as_dns_san_without_trust_domain_conversion() {
+        let spiffe_uri = "spiffe://example.org/workload/aegis-prototype".to_owned();
+        assert_eq!(
+            map_workload_identity(&[spiffe_uri], "prod", &workload_registry()),
+            Err(IdentityReject::InvalidDnsName)
+        );
+
+        // A DNS name that merely resembles the SPIFFE trust domain is not
+        // an identity alias and must not resolve to a workload principal.
+        assert_eq!(
+            map_workload_identity(
+                &["example.org".to_owned()],
+                "prod",
+                &workload_registry()
+            ),
+            Err(IdentityReject::UnknownWorkload)
         );
     }
 
