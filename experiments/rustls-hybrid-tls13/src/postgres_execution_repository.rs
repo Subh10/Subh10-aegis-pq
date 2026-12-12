@@ -570,7 +570,7 @@ mod tests {
         let subject_id = "worker-service".to_owned();
         let fingerprint = crate::workload_identity_repository::tests::sha256_for_test(&client_der);
         let anchor: [u8; 32] = fingerprint.as_slice().try_into().expect("32-byte trust anchor fingerprint");
-        let connection = crate::authenticated_workload_connection::AuthenticatedWorkloadConnection::from_test_connection(
+        let mut connection = crate::authenticated_workload_connection::AuthenticatedWorkloadConnection::from_test_connection(
             raw_connection, tenant_id.clone(), "prod".into(), "test-profile".into(), 1, anchor,
         );
         let principal = VerifiedExecutionPrincipal::from_verified_context(
@@ -831,126 +831,42 @@ mod tests {
             assert_eq!(status, "leased", "a denied verifier-profile case must not cross into dispatching");
         }
 
-        // 1. Missing exact tenant/profile/version row.
-        let mut missing = pool.begin().await.expect("begin missing-profile fixture");
-        set_tenant(&mut missing, &tenant_id).await.expect("set missing-profile tenant");
-        sqlx::query(
-            "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *missing).await.expect("remove exact verifier profile");
-        missing.commit().await.expect("commit missing-profile fixture");
+        // Negative cases use the test-only metadata setter to exercise the
+        // database gate's exact tenant/profile/environment/anchor matching.
+        // Production callers cannot mutate the acceptor-pinned profile.
+        connection.set_test_profile(
+            tenant_id.clone(), "prod".into(), "missing-profile".into(), 1, anchor,
+        );
         assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &claim).await
             .expect("missing exact profile should deny"));
         assert_still_leased(&pool, &tenant_id, created.execution_id).await;
-        let mut restore_missing = pool.begin().await.expect("begin missing-profile restore");
-        set_tenant(&mut restore_missing, &tenant_id).await.expect("set missing-profile restore tenant");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-restore')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
-         .execute(&mut *restore_missing).await.expect("restore exact verifier profile");
-        restore_missing.commit().await.expect("commit missing-profile restore");
 
-        // 2. A matching profile exists only in another tenant. RLS and the
-        // server-bound tenant must prevent it from satisfying this connection.
         let other_tenant = format!("other-tenant-{suffix}");
-        let other_issuer = format!("other-issuer-{suffix}");
-        let mut remove_local = pool.begin().await.expect("begin wrong-tenant setup");
-        set_tenant(&mut remove_local, &tenant_id).await.expect("set local tenant");
-        sqlx::query(
-            "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *remove_local).await.expect("remove local profile for wrong-tenant case");
-        remove_local.commit().await.expect("commit local profile removal");
-        let mut add_other = pool.begin().await.expect("begin other-tenant fixture");
-        set_tenant(&mut add_other, &other_tenant).await.expect("set other tenant");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','other-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&other_tenant).bind(&other_issuer).bind(anchor.to_vec())
-         .execute(&mut *add_other).await.expect("insert other-tenant issuer");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&other_tenant).bind(&other_issuer).bind(anchor.to_vec())
-         .execute(&mut *add_other).await.expect("insert other-tenant matching profile");
-        add_other.commit().await.expect("commit other-tenant fixture");
+        connection.set_test_profile(
+            other_tenant, "prod".into(), "test-profile".into(), 1, anchor,
+        );
         assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &claim).await
-            .expect("cross-tenant profile must not satisfy lookup"));
+            .expect("cross-tenant context must deny"));
         assert_still_leased(&pool, &tenant_id, created.execution_id).await;
-        let mut clean_other = pool.begin().await.expect("begin other-tenant cleanup");
-        set_tenant(&mut clean_other, &other_tenant).await.expect("set other-tenant cleanup context");
-        sqlx::query("DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile'")
-            .bind(&other_tenant).execute(&mut *clean_other).await.expect("delete other-tenant profile");
-        sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
-            .bind(&other_tenant).bind(&other_issuer).execute(&mut *clean_other).await.expect("delete other-tenant issuer");
-        clean_other.commit().await.expect("commit other-tenant cleanup");
-        let mut restore_local = pool.begin().await.expect("begin local profile restore");
-        set_tenant(&mut restore_local, &tenant_id).await.expect("set local restore context");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-restore')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
-         .execute(&mut *restore_local).await.expect("restore local exact profile");
-        restore_local.commit().await.expect("commit local restore");
 
-        // 3. A same-tenant profile exists only in a different environment.
-        let staging_issuer = format!("staging-issuer-{suffix}");
-        let staging_anchor = vec![0x37u8; 32];
-        let mut wrong_env = pool.begin().await.expect("begin wrong-environment fixture");
-        set_tenant(&mut wrong_env, &tenant_id).await.expect("set wrong-environment tenant");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'staging','workloads.example','staging-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&tenant_id).bind(&staging_issuer).bind(&staging_anchor)
-         .execute(&mut *wrong_env).await.expect("insert staging issuer");
-        sqlx::query(
-            "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *wrong_env).await.expect("remove production profile");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'staging',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&tenant_id).bind(&staging_issuer).bind(&staging_anchor)
-         .execute(&mut *wrong_env).await.expect("insert staging-only profile");
-        wrong_env.commit().await.expect("commit wrong-environment fixture");
+        connection.set_test_profile(
+            tenant_id.clone(), "staging".into(), "test-profile".into(), 1, anchor,
+        );
         assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &claim).await
-            .expect("wrong environment profile must deny"));
+            .expect("wrong environment must deny"));
         assert_still_leased(&pool, &tenant_id, created.execution_id).await;
-        let mut restore_env = pool.begin().await.expect("begin environment restore");
-        set_tenant(&mut restore_env, &tenant_id).await.expect("set environment restore tenant");
-        sqlx::query("DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile'")
-            .bind(&tenant_id).execute(&mut *restore_env).await.expect("delete staging-only profile");
-        sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
-            .bind(&tenant_id).bind(&staging_issuer).execute(&mut *restore_env).await.expect("delete staging issuer");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-restore')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
-         .execute(&mut *restore_env).await.expect("restore production profile");
-        restore_env.commit().await.expect("commit environment restore");
 
-        // 4. A profile row points to a different configured trust anchor.
-        let alternate_issuer = format!("alternate-issuer-{suffix}");
-        let alternate_anchor = vec![0xA5u8; 32];
-        let mut wrong_anchor = pool.begin().await.expect("begin wrong-anchor fixture");
-        set_tenant(&mut wrong_anchor, &tenant_id).await.expect("set wrong-anchor tenant");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','alternate-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&tenant_id).bind(&alternate_issuer).bind(&alternate_anchor)
-         .execute(&mut *wrong_anchor).await.expect("insert alternate issuer");
-        sqlx::query(
-            "DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile' AND profile_version=1"
-        ).bind(&tenant_id).execute(&mut *wrong_anchor).await.expect("remove original profile");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&tenant_id).bind(&alternate_issuer).bind(&alternate_anchor)
-         .execute(&mut *wrong_anchor).await.expect("insert alternate-anchor profile");
-        wrong_anchor.commit().await.expect("commit wrong-anchor fixture");
+        let wrong_anchor = [0xA5u8; 32];
+        connection.set_test_profile(
+            tenant_id.clone(), "prod".into(), "test-profile".into(), 1, wrong_anchor,
+        );
         assert!(!repo.begin_dispatch_with_authenticated_workload(&connection, &claim).await
-            .expect("wrong configured anchor must deny"));
+            .expect("wrong trust anchor must deny"));
         assert_still_leased(&pool, &tenant_id, created.execution_id).await;
-        let mut restore_anchor = pool.begin().await.expect("begin anchor restore");
-        set_tenant(&mut restore_anchor, &tenant_id).await.expect("set anchor restore tenant");
-        sqlx::query("DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile'")
-            .bind(&tenant_id).execute(&mut *restore_anchor).await.expect("delete alternate-anchor profile");
-        sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
-            .bind(&tenant_id).bind(&alternate_issuer).execute(&mut *restore_anchor).await.expect("delete alternate issuer");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-restore')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
-         .execute(&mut *restore_anchor).await.expect("restore original-anchor profile");
-        restore_anchor.commit().await.expect("commit anchor restore");
+
+        connection.set_test_profile(
+            tenant_id.clone(), "prod".into(), "test-profile".into(), 1, anchor,
+        );
 
         // Positive control: the exact active, current profile and matching
         // tenant/environment/anchor still permit only the database transition.
