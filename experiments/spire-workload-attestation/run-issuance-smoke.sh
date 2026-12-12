@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${SPIRE_HOME:?Set SPIRE_HOME to the extracted SPIRE 1.16.0 release directory}"
+SPIRE_HOME="$(cd "$SPIRE_HOME" && pwd)"
+SERVER="$SPIRE_HOME/bin/spire-server"
+AGENT="$SPIRE_HOME/bin/spire-agent"
+SERVER_CONF="$SPIRE_HOME/conf/server/server.conf"
+AGENT_CONF="$SPIRE_HOME/conf/agent/agent.conf"
+
+for f in "$SERVER" "$AGENT" "$SERVER_CONF" "$AGENT_CONF"; do
+  if [[ ! -e "$f" ]]; then
+    echo "Missing expected SPIRE release file: $f" >&2
+    exit 2
+  fi
+done
+if [[ "$(uname -s)" != "Linux" || "$(uname -m)" != "x86_64" ]]; then
+  echo "This lab script is limited to Linux x86_64; use the official platform quickstart elsewhere." >&2
+  exit 2
+fi
+command -v openssl >/dev/null || { echo "openssl is required" >&2; exit 2; }
+
+LAB_DIR="${SPIRE_LAB_DIR:-$PWD/.spire-workload-attestation-lab}"
+mkdir -p "$LAB_DIR"
+chmod 700 "$LAB_DIR"
+cp -R "$SPIRE_HOME/conf" "$LAB_DIR/conf"
+mkdir -p "$LAB_DIR/server-data" "$LAB_DIR/agent-data" "$LAB_DIR/socket"
+# Use isolated state paths while preserving the release's known-good sample config.
+sed -i "s|data_dir = \"./.data\"|data_dir = \"$LAB_DIR/server-data\"|" "$LAB_DIR/conf/server/server.conf"
+sed -i "s|connection_string = \"./.data/datastore.sqlite3\"|connection_string = \"$LAB_DIR/server-data/datastore.sqlite3\"|" "$LAB_DIR/conf/server/server.conf"
+sed -i "s|data_dir = \"./.data\"|data_dir = \"$LAB_DIR/agent-data\"|" "$LAB_DIR/conf/agent/agent.conf"
+sed -i "s|socket_path =\"/tmp/spire-agent/public/api.sock\"|socket_path = \"$LAB_DIR/socket/agent.sock\"|" "$LAB_DIR/conf/agent/agent.conf"
+sed -i "s|socket_path = \"/tmp/spire-server/private/api.sock\"|socket_path = \"$LAB_DIR/socket/server.sock\"|" "$LAB_DIR/conf/server/server.conf"
+
+"$SERVER" run -config "$LAB_DIR/conf/server/server.conf" >"$LAB_DIR/server.log" 2>&1 &
+SERVER_PID=$!
+echo "$SERVER_PID" > "$LAB_DIR/server.pid"
+cleanup_on_error() {
+  kill "$SERVER_PID" 2>/dev/null || true
+  if [[ -f "$LAB_DIR/agent.pid" ]]; then kill "$(cat "$LAB_DIR/agent.pid")" 2>/dev/null || true; fi
+}
+trap cleanup_on_error ERR
+
+ready=0
+for _ in $(seq 1 30); do
+  if "$SERVER" healthcheck -socketPath "$LAB_DIR/socket/server.sock" >/dev/null 2>&1; then ready=1; break; fi
+  sleep 1
+done
+if [[ "$ready" != 1 ]]; then
+  echo "SPIRE Server did not become healthy; inspect $LAB_DIR/server.log" >&2
+  exit 1
+fi
+
+TOKEN="$("$SERVER" token generate -socketPath "$LAB_DIR/socket/server.sock" -spiffeID spiffe://example.org/agent/aegis-lab | awk '/Token:/ {print $2}')"
+if [[ -z "$TOKEN" ]]; then echo "Failed to generate one-time join token" >&2; exit 1; fi
+
+"$AGENT" run -config "$LAB_DIR/conf/agent/agent.conf" -joinToken "$TOKEN" >"$LAB_DIR/agent.log" 2>&1 &
+AGENT_PID=$!
+echo "$AGENT_PID" > "$LAB_DIR/agent.pid"
+
+ready=0
+for _ in $(seq 1 30); do
+  if "$AGENT" healthcheck -socketPath "$LAB_DIR/socket/agent.sock" >/dev/null 2>&1; then ready=1; break; fi
+  sleep 1
+done
+if [[ "$ready" != 1 ]]; then
+  echo "SPIRE Agent did not become healthy; inspect $LAB_DIR/agent.log" >&2
+  exit 1
+fi
+
+UID_SELECTOR="$(id -u)"
+"$SERVER" entry create -socketPath "$LAB_DIR/socket/server.sock" \
+  -parentID spiffe://example.org/agent/aegis-lab \
+  -spiffeID spiffe://example.org/workload/aegis-prototype \
+  -selector "unix:uid:$UID_SELECTOR"
+
+"$AGENT" api fetch x509 -socketPath "$LAB_DIR/socket/agent.sock" -write "$LAB_DIR"
+CERT="$LAB_DIR/svid.0.pem"
+if [[ ! -s "$CERT" ]]; then echo "No SVID certificate was written" >&2; exit 1; fi
+URI_SAN="$(openssl x509 -in "$CERT" -noout -ext subjectAltName | tr ',' '\\n' | sed -n 's/.*URI:\\([^[:space:]]*\\).*/\\1/p' | head -n1)"
+EXPECTED="spiffe://example.org/workload/aegis-prototype"
+if [[ "$URI_SAN" != "$EXPECTED" ]]; then
+  echo "Unexpected SPIFFE URI SAN: $URI_SAN" >&2
+  exit 1
+fi
+
+echo "ISSUANCE_SMOKE=PASS"
+echo "SPIFFE_ID=$URI_SAN"
+openssl x509 -in "$CERT" -noout -fingerprint -sha256 -dates
+echo "LAB_DIR=$LAB_DIR"
+echo "SERVER_PID=$SERVER_PID"
+echo "AGENT_PID=$AGENT_PID"
+echo "Cleanup: kill $AGENT_PID $SERVER_PID"
+trap - ERR
