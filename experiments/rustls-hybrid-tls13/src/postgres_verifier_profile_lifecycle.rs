@@ -264,6 +264,120 @@ async fn set_verified_context(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn postgres_lifecycle_transitions_are_tenant_scoped_versioned_and_audited() {
+        use chrono::{Duration, Utc};
+        use sqlx::PgPool;
+
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            eprintln!("DATABASE_URL absent; skipping PostgreSQL lifecycle integration test");
+            return;
+        };
+        let pool = PgPool::connect(&database_url).await.expect("connect PostgreSQL");
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let tenant = format!("tenant-{suffix}");
+        let other_tenant = format!("other-{suffix}");
+        let issuer = format!("issuer-{suffix}");
+        let profile_id = format!("profile-{suffix}");
+        let actor = format!("human:registrar-{suffix}");
+        let anchor = [0x5au8; 32];
+        let now = Utc::now();
+
+        sqlx::query(
+            r#"INSERT INTO aegis_authority.workload_trust_issuers
+               (tenant_id, issuer_id, environment, trust_domain, issuer_name,
+                certificate_fingerprint, status, not_before, not_after, created_by)
+               VALUES ($1, $2, 'prod', $3, 'Lifecycle integration issuer',
+                       $4, 'active', $5, $6, $7)"#
+        )
+        .bind(&tenant)
+        .bind(&issuer)
+        .bind(format!("{tenant}.workloads.example"))
+        .bind(anchor.as_slice())
+        .bind(now - Duration::hours(1))
+        .bind(now + Duration::days(2))
+        .bind(&actor)
+        .execute(&pool)
+        .await
+        .expect("seed tenant trust issuer");
+
+        let registrar = crate::postgres_verifier_profile_repository::VerifiedRegistrarContext::from_verified_server_context(
+            tenant.clone(), actor.clone()
+        ).expect("verified registrar context");
+        let profile = crate::postgres_verifier_profile_repository::NewVerifierProfile {
+            profile_id: profile_id.clone(),
+            issuer_id: issuer.clone(),
+            environment: "prod".into(),
+            trust_anchor_sha256: anchor,
+            not_before: now - Duration::minutes(5),
+            not_after: now + Duration::days(1),
+            reason_code: "lifecycle-integration".into(),
+        };
+        let registered = crate::postgres_verifier_profile_repository::PostgresVerifierProfileRepository::new(pool.clone())
+            .reserve_and_register(&registrar, &profile)
+            .await
+            .expect("register pending verifier profile");
+        assert_eq!(registered.profile_version, 1);
+
+        let repository = PostgresVerifierProfileLifecycleRepository::new(pool.clone());
+        let authorized = VerifiedProfileLifecycleContext::from_verified_server_context(
+            tenant.clone(), actor.clone(),
+            [ProfileLifecycleAction::Activate, ProfileLifecycleAction::Disable, ProfileLifecycleAction::Revoke]
+        ).expect("authorized lifecycle context");
+
+        let activated = repository.activate(
+            &authorized, &profile_id, 1, 1, "activate-test", "corr-activate"
+        ).await.expect("activate pending profile");
+        assert_eq!((activated.status.as_str(), activated.row_version), ("active", 2));
+
+        // An out-of-date writer must not change state or append an audit event.
+        assert!(matches!(
+            repository.disable(&authorized, &profile_id, 1, 1, "stale-test", "corr-stale").await,
+            Err(ProfileLifecycleError::StaleOrInvalidTransition)
+        ));
+
+        // A different tenant cannot mutate or observe the tenant-A profile.
+        let foreign = VerifiedProfileLifecycleContext::from_verified_server_context(
+            other_tenant, actor.clone(), [ProfileLifecycleAction::Revoke]
+        ).expect("foreign tenant context");
+        assert!(matches!(
+            repository.revoke(&foreign, &profile_id, 1, 2, "cross-tenant", "corr-foreign").await,
+            Err(ProfileLifecycleError::StaleOrInvalidTransition)
+        ));
+
+        let disabled = repository.disable(
+            &authorized, &profile_id, 1, 2, "planned-rotation", "corr-disable"
+        ).await.expect("disable active profile");
+        assert_eq!((disabled.status.as_str(), disabled.row_version), ("disabled", 3));
+
+        let revoked = repository.revoke(
+            &authorized, &profile_id, 1, 3, "emergency-revocation", "corr-revoke"
+        ).await.expect("revoke disabled profile");
+        assert_eq!((revoked.status.as_str(), revoked.row_version), ("revoked", 4));
+
+        let audit_count: i64 = sqlx::query_scalar(
+            r#"SELECT count(*) FROM aegis_authority.workload_verifier_profile_audit_events
+               WHERE tenant_id = $1 AND profile_id = $2 AND profile_version = 1"#
+        )
+        .bind(&tenant)
+        .bind(&profile_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count lifecycle audit events");
+        assert_eq!(audit_count, 3, "only successful transitions are audited");
+
+        let final_status: (String, i64) = sqlx::query_as(
+            r#"SELECT status, row_version FROM aegis_authority.workload_verifier_profiles
+               WHERE tenant_id = $1 AND profile_id = $2 AND profile_version = 1"#
+        )
+        .bind(&tenant)
+        .bind(&profile_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read final profile state");
+        assert_eq!(final_status, ("revoked".into(), 4));
+    }
+
     #[test]
     fn lifecycle_context_rejects_missing_verified_identity() {
         assert!(matches!(
