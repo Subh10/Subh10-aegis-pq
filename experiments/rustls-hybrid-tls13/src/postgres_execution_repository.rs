@@ -1430,6 +1430,60 @@ mod tests {
         ).bind(&tenant_id).bind(unknown_intent.execution_id)
         .fetch_one(&pool).await.expect("read denied execution state");
         assert_eq!(denied_state, "leased", "denial must leave intent leased and must not dispatch");
+        // Independently revoke the registered issuer while the workload
+        // certificate itself remains active. This proves issuer status is
+        // rechecked at the database dispatch gate for an already-authenticated
+        // connection, without certificate revocation masking the result.
+        let mut revoke_issuer = pool.begin().await.expect("begin issuer revocation");
+        set_tenant(&mut revoke_issuer, &tenant_id).await.expect("set issuer revocation tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_trust_issuers SET status='revoked',updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND issuer_id=$2 AND environment='prod'"
+        ).bind(&tenant_id).bind(&issuer_id)
+         .execute(&mut *revoke_issuer).await.expect("revoke registered trust issuer");
+        revoke_issuer.commit().await.expect("commit issuer revocation");
+
+        let issuer_revoked_intent = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(),
+                grant_id: grant_id.clone(),
+                operation_id: "list".into(),
+                resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-revoked-issuer-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-revoked-issuer-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create intent for revoked issuer test");
+        let issuer_revoked_claim = repository.claim_one(&tenant_id, "e2e-worker-issuer-revoked", 60).await
+            .expect("claim revoked-issuer intent").expect("one revoked-issuer intent claimed");
+        assert_eq!(issuer_revoked_intent.execution_id, issuer_revoked_claim.execution_id);
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &issuer_revoked_claim,
+            ).await.expect("revoked issuer must deny dispatch"),
+            "a revoked trust issuer must deny dispatch even while its leaf certificate registration remains active"
+        );
+        let mut issuer_status_tx = pool.begin().await.expect("begin issuer-denied status read");
+        set_tenant(&mut issuer_status_tx, &tenant_id).await.expect("set issuer-denied status tenant");
+        let issuer_denied_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(issuer_revoked_intent.execution_id)
+         .fetch_one(&mut *issuer_status_tx).await.expect("read issuer-denied execution status");
+        issuer_status_tx.commit().await.expect("commit issuer-denied status read");
+        assert_eq!(issuer_denied_status, "leased", "issuer revocation denial must not cross into dispatching");
+
+        // Restore only the disposable test fixture's issuer state so the
+        // separate certificate-revocation assertion below tests that control
+        // independently. This is fixture cleanup, not a supported lifecycle
+        // transition or a production reactivation recommendation.
+        let mut restore_issuer = pool.begin().await.expect("begin issuer fixture reset");
+        set_tenant(&mut restore_issuer, &tenant_id).await.expect("set issuer fixture reset tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_trust_issuers SET status='active',updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND issuer_id=$2 AND environment='prod'"
+        ).bind(&tenant_id).bind(&issuer_id)
+         .execute(&mut *restore_issuer).await.expect("restore issuer for isolated certificate test");
+        restore_issuer.commit().await.expect("commit issuer fixture reset");
+
         // A valid, previously authenticated TLS peer must still be denied when
         // its durable certificate registration is revoked before the database
         // dispatch linearization point. The denial must preserve the leased state.
