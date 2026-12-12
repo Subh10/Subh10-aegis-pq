@@ -29,7 +29,7 @@ if [[ -e "$LAB_DIR/conf" || -e "$LAB_DIR/server-data" || -e "$LAB_DIR/agent-data
   exit 2
 fi
 cp -R "$SPIRE_HOME/conf" "$LAB_DIR/conf"
-mkdir -p "$LAB_DIR/server-data" "$LAB_DIR/agent-data" "$LAB_DIR/socket"
+mkdir -p "$LAB_DIR/server-data" "$LAB_DIR/agent-data" "$LAB_DIR/socket" "$LAB_DIR/data/server"
 # Use isolated state paths while preserving the release's sample configuration.
 # Use explicit CLI overrides instead of editing release sample defaults; SPIRE defaults
 # have changed between releases and may use different data_dir values.
