@@ -1721,6 +1721,50 @@ mod tests {
         revoked_status_tx.commit().await.expect("commit revoked status read");
         assert_eq!(revoked_status, "leased", "revocation denial must not cross into dispatching");
 
+        // A previously authenticated workload must not dispatch after its
+        // exact tool grant is revoked in the tenant's durable authority registry.
+        let revoked_grant_intent = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(),
+                grant_id: grant_id.clone(),
+                operation_id: "list".into(),
+                resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-revoked-grant-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-revoked-grant-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create intent for revoked-grant test");
+        let revoked_grant_claim = claim_specific_for_test(
+            &pool, &tenant_id, revoked_grant_intent.execution_id,
+            "e2e-worker-revoked-grant",
+        ).await;
+        let mut revoke_grant = pool.begin().await.expect("begin tool-grant revocation");
+        set_tenant(&mut revoke_grant, &tenant_id).await.expect("set tool-grant revocation tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.tool_grants
+             SET revoked_at=clock_timestamp()
+             WHERE tenant_id=$1 AND agent_id=$2 AND grant_id=$3 AND grant_version=1
+               AND revoked_at IS NULL"
+        ).bind(&tenant_id).bind(&agent_id).bind(&grant_id)
+         .execute(&mut *revoke_grant).await.expect("revoke exact tool grant");
+        revoke_grant.commit().await.expect("commit tool-grant revocation");
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &revoked_grant_claim,
+            ).await.expect("revoked tool grant must deny dispatch"),
+            "revoking the exact tool grant must deny dispatch on an already-authenticated workload connection"
+        );
+        let mut revoked_grant_status_tx = pool.begin().await.expect("begin revoked-grant status read");
+        set_tenant(&mut revoked_grant_status_tx, &tenant_id).await.expect("set revoked-grant status tenant");
+        let revoked_grant_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents
+             WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(revoked_grant_intent.execution_id)
+         .fetch_one(&mut *revoked_grant_status_tx).await.expect("read revoked-grant execution status");
+        revoked_grant_status_tx.commit().await.expect("commit revoked-grant status read");
+        assert_eq!(revoked_grant_status, "leased", "grant-revocation denial must not cross into dispatching");
+
         // No provider transport is invoked by this acceptance test.
         // This acceptance test ends at the durable dispatch boundary. It does
         // not send a provider request or claim external side effects occurred.
