@@ -534,6 +534,35 @@ mod tests {
         Some(PgPoolOptions::new().max_connections(5).connect(&url).await.expect("connect disposable PostgreSQL"))
     }
 
+    // Claims one named fixture intent without allowing an older expired lease
+    // from another assertion in this integration test to be reclaimed first.
+    async fn claim_specific_for_test(
+        pool: &PgPool,
+        tenant_id: &str,
+        execution_id: Uuid,
+        worker_id: &str,
+    ) -> ClaimedExecution {
+        let mut tx = pool.begin().await.expect("begin targeted test lease");
+        set_tenant(&mut tx, tenant_id).await.expect("set targeted test lease tenant");
+        let token: i64 = sqlx::query_scalar(
+            "UPDATE aegis_authority.tool_execution_intents
+             SET status='leased', lease_owner=$3,
+                 lease_expires_at=clock_timestamp()+interval '60 seconds',
+                 fencing_token=fencing_token+1, updated_at=clock_timestamp()
+             WHERE tenant_id=$1 AND execution_id=$2 AND status='pending'
+             RETURNING fencing_token"
+        ).bind(tenant_id).bind(execution_id).bind(worker_id)
+         .fetch_one(&mut *tx).await.expect("claim exact pending test intent");
+        sqlx::query(
+            "INSERT INTO aegis_authority.tool_execution_lease_events
+             (event_id,tenant_id,execution_id,fencing_token,lease_owner,event_type)
+             VALUES ($1,$2,$3,$4,$5,'acquired')"
+        ).bind(Uuid::new_v4()).bind(tenant_id).bind(execution_id).bind(token).bind(worker_id)
+         .execute(&mut *tx).await.expect("record targeted test lease event");
+        tx.commit().await.expect("commit targeted test lease");
+        ClaimedExecution { execution_id, fencing_token: token, lease_owner: worker_id.to_owned() }
+    }
+
     #[tokio::test]
     async fn legacy_dispatch_rejects_service_principal_without_database_access() {
         let pool = PgPoolOptions::new()
@@ -1434,6 +1463,49 @@ mod tests {
         ).bind(&tenant_id).bind(unknown_intent.execution_id)
         .fetch_one(&pool).await.expect("read denied execution state");
         assert_eq!(denied_state, "leased", "denial must leave intent leased and must not dispatch");
+        // An otherwise valid, previously authenticated workload must not dispatch
+        // after its durable lease expires. Expire the lease in PostgreSQL so the
+        // gate observes the authoritative database state, not the worker's stale
+        // in-memory claim.
+        let expired_lease_intent = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(), grant_id: grant_id.clone(),
+                operation_id: "list".into(), resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-expired-lease-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-expired-lease-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create intent for expired-lease test");
+        let expired_lease_claim = repository.claim_one(
+            &tenant_id, "e2e-worker-expired-lease", 60,
+        ).await.expect("claim expired-lease intent")
+         .expect("one expired-lease intent claimed");
+        assert_eq!(expired_lease_intent.execution_id, expired_lease_claim.execution_id);
+        let mut expire_lease_tx = pool.begin().await.expect("begin lease expiry");
+        set_tenant(&mut expire_lease_tx, &tenant_id).await.expect("set lease expiry tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.tool_execution_intents
+             SET lease_expires_at=clock_timestamp()-interval '1 second'
+             WHERE tenant_id=$1 AND execution_id=$2 AND status='leased'"
+        ).bind(&tenant_id).bind(expired_lease_intent.execution_id)
+         .execute(&mut *expire_lease_tx).await.expect("expire durable lease");
+        expire_lease_tx.commit().await.expect("commit lease expiry");
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &expired_lease_claim,
+            ).await.expect("expired lease must deny dispatch"),
+            "an expired database lease must not authorize dispatch even with a valid authenticated workload connection"
+        );
+        let mut expired_lease_status_tx = pool.begin().await.expect("begin expired-lease status read");
+        set_tenant(&mut expired_lease_status_tx, &tenant_id).await.expect("set expired-lease status tenant");
+        let expired_lease_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(expired_lease_intent.execution_id)
+         .fetch_one(&mut *expired_lease_status_tx).await.expect("read expired-lease execution status");
+        expired_lease_status_tx.commit().await.expect("commit expired-lease status read");
+        assert_eq!(expired_lease_status, "leased", "expired-lease denial must not cross into dispatching");
+
         // Register a second immutable verifier profile over the same issuer and
         // trust anchor. A separate real mTLS connection is authenticated under
         // this profile so terminal revocation is tested independently.
@@ -1533,11 +1605,10 @@ mod tests {
                 intent: serde_json::json!({"resource":"app:crm"}),
             },
         ).await.expect("create intent for revoked verifier-profile test");
-        let profile_revoked_claim = repository.claim_one(
-            &tenant_id, "e2e-worker-profile-revoked", 60,
-        ).await.expect("claim revoked-profile intent")
-         .expect("one revoked-profile intent claimed");
-        assert_eq!(profile_revoked_intent.execution_id, profile_revoked_claim.execution_id);
+        let profile_revoked_claim = claim_specific_for_test(
+            &pool, &tenant_id, profile_revoked_intent.execution_id,
+            "e2e-worker-profile-revoked",
+        ).await;
         assert!(
             !repository.begin_dispatch_with_authenticated_workload(
                 &profile_test_connection, &profile_revoked_claim,
@@ -1577,9 +1648,10 @@ mod tests {
                 intent: serde_json::json!({"resource":"app:crm"}),
             },
         ).await.expect("create intent for revoked issuer test");
-        let issuer_revoked_claim = repository.claim_one(&tenant_id, "e2e-worker-issuer-revoked", 60).await
-            .expect("claim revoked-issuer intent").expect("one revoked-issuer intent claimed");
-        assert_eq!(issuer_revoked_intent.execution_id, issuer_revoked_claim.execution_id);
+        let issuer_revoked_claim = claim_specific_for_test(
+            &pool, &tenant_id, issuer_revoked_intent.execution_id,
+            "e2e-worker-issuer-revoked",
+        ).await;
         assert!(
             !repository.begin_dispatch_with_authenticated_workload(
                 &authenticated_connection, &issuer_revoked_claim,
@@ -1630,9 +1702,10 @@ mod tests {
                 intent: serde_json::json!({"resource":"app:crm"}),
             },
         ).await.expect("create intent for revoked certificate test");
-        let revoked_claim = repository.claim_one(&tenant_id, "e2e-worker-revoked", 60).await
-            .expect("claim revoked-certificate intent").expect("one revoked-certificate intent claimed");
-        assert_eq!(revoked_intent.execution_id, revoked_claim.execution_id);
+        let revoked_claim = claim_specific_for_test(
+            &pool, &tenant_id, revoked_intent.execution_id,
+            "e2e-worker-revoked",
+        ).await;
         assert!(
             !repository.begin_dispatch_with_authenticated_workload(
                 &authenticated_connection, &revoked_claim,
