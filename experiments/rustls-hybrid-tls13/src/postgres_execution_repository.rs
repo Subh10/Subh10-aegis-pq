@@ -1401,8 +1401,34 @@ mod tests {
         ).await.expect("claim tenant-B execution").expect("tenant-B execution claimed");
 
         assert_eq!(tenant_b_execution.execution_id, tenant_b_claim.execution_id);
+
+        // The CI connection is the disposable PostgreSQL bootstrap superuser.
+        // Superusers bypass RLS even when FORCE ROW LEVEL SECURITY is enabled,
+        // so run the visibility assertion under a dedicated non-superuser role.
+        sqlx::query(
+            "DO $role$
+             BEGIN
+                 IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aegis_rls_probe') THEN
+                     EXECUTE 'CREATE ROLE aegis_rls_probe NOLOGIN NOSUPERUSER NOBYPASSRLS';
+                 END IF;
+             END
+             $role$"
+        ).execute(&pool).await.expect("create non-superuser RLS probe role");
+        sqlx::query("ALTER ROLE aegis_rls_probe NOSUPERUSER NOBYPASSRLS")
+            .execute(&pool).await.expect("ensure RLS probe cannot bypass policies");
+        sqlx::query("GRANT USAGE ON SCHEMA aegis_authority TO aegis_rls_probe")
+            .execute(&pool).await.expect("grant RLS probe schema access");
+        sqlx::query("GRANT SELECT ON aegis_authority.tool_execution_intents TO aegis_rls_probe")
+            .execute(&pool).await.expect("grant RLS probe intent read access");
+        let rls_probe_is_restricted: bool = sqlx::query_scalar(
+            "SELECT NOT rolsuper AND NOT rolbypassrls FROM pg_roles WHERE rolname='aegis_rls_probe'"
+        ).fetch_one(&pool).await.expect("inspect RLS probe role");
+        assert!(rls_probe_is_restricted, "RLS visibility check must not use a bypass role");
+
         let mut tenant_a_visibility_tx = pool.begin().await.expect("begin tenant-A visibility check");
         set_tenant(&mut tenant_a_visibility_tx, &tenant_id).await.expect("set tenant-A visibility context");
+        sqlx::query("SET LOCAL ROLE aegis_rls_probe")
+            .execute(&mut *tenant_a_visibility_tx).await.expect("switch to non-superuser RLS probe role");
         let tenant_a_visible_count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM aegis_authority.tool_execution_intents
              WHERE tenant_id=$1 AND execution_id=$2"
