@@ -98,7 +98,7 @@ UID_SELECTOR="$(id -u)"
   -parentID "$AGENT_SPIFFE_ID" \
   -spiffeID spiffe://example.org/workload/aegis-prototype \
   -selector "unix:uid:$UID_SELECTOR" \
-  -x509SVIDTTL 30s
+  -x509SVIDTTL 30
 
 "$AGENT" api fetch x509 -socketPath "$LAB_DIR/socket/agent.sock" -write "$LAB_DIR"
 CERT="$LAB_DIR/svid.0.pem"
