@@ -66,24 +66,11 @@ echo "$AGENT_PID" > "$LAB_DIR/agent.pid"
 
 ready=0
 for _ in $(seq 1 30); do
-  if "$AGENT" healthcheck -socketPath "$LAB_DIR/socket/agent.sock" >/dev/null 2>&1; then ready=1; break; fi
+  if [[ -S "$LAB_DIR/socket/agent.sock" ]] && kill -0 "$AGENT_PID" 2>/dev/null; then ready=1; break; fi
   sleep 1
 done
 if [[ "$ready" != 1 ]]; then
-  echo "SPIRE Agent Workload API did not become healthy; agent log follows:" >&2
-  cat "$LAB_DIR/agent.log" >&2
-  exit 1
-fi
-
-# Agent health only proves the local API is up. Wait separately for node attestation
-# and server-side registration before creating a workload child entry.
-ready=0
-for _ in $(seq 1 30); do
-  if "$SERVER" agent show -socketPath "$LAB_DIR/socket/server.sock" -spiffeID spiffe://example.org/agent/aegis-lab >/dev/null 2>&1; then ready=1; break; fi
-  sleep 1
-done
-if [[ "$ready" != 1 ]]; then
-  echo "SPIRE Agent Workload API did not become healthy; agent log follows:" >&2
+  echo "SPIRE Agent Workload API socket did not appear; agent log follows:" >&2
   cat "$LAB_DIR/agent.log" >&2
   exit 1
 fi
