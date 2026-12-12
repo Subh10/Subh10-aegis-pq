@@ -324,3 +324,54 @@ fn real_hybrid_mtls_handshake_rejects_client_without_certificate() {
     assert!(server_result.is_err(),
         "server must not expose an identity without a client certificate");
 }
+
+
+#[test]
+fn real_hybrid_mtls_handshake_rejects_uri_only_spiffe_identity() {
+    let client_key = rcgen::KeyPair::generate().expect("generate client key");
+    let mut client_params = rcgen::CertificateParams::new(Vec::new())
+        .expect("create URI-only client certificate parameters");
+    client_params.subject_alt_names.push(rcgen::SanType::URI(
+        rcgen::Ia5String::try_from("spiffe://example.org/workload/payments")
+            .expect("valid SPIFFE URI SAN"),
+    ));
+    let client_certificate = client_params.self_signed(&client_key)
+        .expect("self-sign URI-only client certificate");
+    let client_identity = rcgen::CertifiedKey {
+        cert: client_certificate,
+        key_pair: client_key,
+    };
+    let server_identity = rcgen::generate_simple_self_signed(vec![
+        "localhost".to_owned(),
+    ]).expect("generate server certificate");
+
+    let client_der = client_identity.cert.der().clone();
+    let acceptor = acceptor(client_der.clone(), &server_identity);
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind TLS listener");
+    let address = listener.local_addr().expect("listener address");
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept client");
+        let mut connection = acceptor.accept().expect("create acceptor-owned connection");
+        while connection.is_handshaking() {
+            connection.complete_io(&mut stream).expect("complete server handshake");
+        }
+        assert_eq!(connection.validate_hybrid_mtls(), Ok(()));
+        connection.peer_identity()
+    });
+
+    let config = client_config(
+        server_identity.cert.der().clone(),
+        client_der,
+        key(&client_identity),
+        hybrid_provider(),
+    );
+    let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+    let mut client = ClientConnection::new(Arc::new(config), server_name)
+        .expect("create TLS client");
+    let mut stream = TcpStream::connect(address).expect("connect to TLS acceptor");
+    complete_client(&mut client, &mut stream).expect("complete authenticated TLS handshake");
+
+    let identity_result = server.join().expect("join server");
+    assert!(identity_result.is_err(),
+        "URI-only SPIFFE identity must not be silently converted to a DNS workload identity");
+}
