@@ -238,6 +238,48 @@ fn real_hybrid_mtls_handshake_rejects_expired_client_certificate() {
         "server must not expose workload identity from an expired client certificate");
 }
 
+
+#[test]
+fn real_hybrid_mtls_handshake_rejects_ambiguous_multiple_dns_sans() {
+    let client_identity = rcgen::generate_simple_self_signed(vec![
+        "payments.prod.workloads.example".to_owned(),
+        "admin.prod.workloads.example".to_owned(),
+    ]).expect("generate client certificate with multiple DNS SANs");
+    let server_identity = rcgen::generate_simple_self_signed(vec![
+        "localhost".to_owned(),
+    ]).expect("generate server certificate");
+
+    let client_certificate = client_identity.cert.der().clone();
+    let acceptor = acceptor(client_certificate.clone(), &server_identity);
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind TLS listener");
+    let address = listener.local_addr().expect("listener address");
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept client");
+        let mut connection = acceptor.accept().expect("create acceptor-owned connection");
+        while connection.is_handshaking() {
+            connection.complete_io(&mut stream).expect("complete server handshake");
+        }
+        assert_eq!(connection.validate_hybrid_mtls(), Ok(()));
+        connection.peer_identity()
+    });
+
+    let config = client_config(
+        server_identity.cert.der().clone(),
+        client_certificate,
+        key(&client_identity),
+        hybrid_provider(),
+    );
+    let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+    let mut client = ClientConnection::new(Arc::new(config), server_name)
+        .expect("create TLS client");
+    let mut stream = TcpStream::connect(address).expect("connect to TLS acceptor");
+    complete_client(&mut client, &mut stream).expect("complete authenticated TLS handshake");
+
+    let identity_result = server.join().expect("join server");
+    assert!(identity_result.is_err(),
+        "authenticated TLS peer with ambiguous DNS SANs must not yield a workload identity");
+}
+
 #[test]
 fn real_hybrid_mtls_handshake_rejects_client_without_certificate() {
     let trusted_identity = rcgen::generate_simple_self_signed(vec![
