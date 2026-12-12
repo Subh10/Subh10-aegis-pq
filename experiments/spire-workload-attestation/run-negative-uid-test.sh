@@ -10,12 +10,17 @@ command -v sudo >/dev/null || { echo "sudo is required for the distinct-UID nega
 
 # Permit the unprivileged test process to connect; SPIRE must still deny it
 # because its Unix UID has no matching registration entry.
+chmod 0711 "$SPIRE_LAB_DIR" "$SPIRE_LAB_DIR/socket"
 chmod 0666 "$SOCKET"
 OUT="$(mktemp -d)"
 chmod 0777 "$OUT"
 trap 'rm -rf "$OUT"' EXIT
+# The checkout/workspace path may not be traversable by the nobody account.
+# Copy only the public client binary into a world-traversable temporary directory.
+cp "$AGENT" "$OUT/spire-agent"
+chmod 0755 "$OUT/spire-agent"
 
-if sudo -n -u nobody -- "$AGENT" api fetch x509 -socketPath "$SOCKET" -write "$OUT" >"$OUT/stdout.log" 2>"$OUT/stderr.log"; then
+if sudo -n -u nobody -- "$OUT/spire-agent" api fetch x509 -socketPath "$SOCKET" -write "$OUT" >"$OUT/stdout.log" 2>"$OUT/stderr.log"; then
   echo "FAIL: unregistered UID unexpectedly obtained an X.509-SVID" >&2
   exit 1
 fi
