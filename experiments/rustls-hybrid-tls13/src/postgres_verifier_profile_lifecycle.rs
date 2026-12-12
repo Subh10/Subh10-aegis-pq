@@ -376,6 +376,101 @@ mod tests {
         .await
         .expect("read final profile state");
         assert_eq!(final_status, ("revoked".into(), 4));
+
+        // Two writers racing on the same expected row version must serialize:
+        // exactly one transition succeeds and exactly one audit event is added.
+        let concurrent_profile_id = format!("concurrent-{suffix}");
+        let concurrent_profile = crate::postgres_verifier_profile_repository::NewVerifierProfile {
+            profile_id: concurrent_profile_id.clone(),
+            issuer_id: issuer.clone(),
+            environment: "prod".into(),
+            trust_anchor_sha256: anchor,
+            not_before: now - Duration::minutes(5),
+            not_after: now + Duration::days(1),
+            reason_code: "concurrent-lifecycle-integration".into(),
+        };
+        repository_profile_register(&pool, &registrar, &concurrent_profile).await;
+        repository.activate(
+            &authorized, &concurrent_profile_id, 1, 1, "activate-race", "corr-race-activate"
+        ).await.expect("activate concurrent profile");
+
+        let left = repository.disable(
+            &authorized, &concurrent_profile_id, 1, 2, "concurrent-disable", "corr-race-left"
+        );
+        let right = repository.disable(
+            &authorized, &concurrent_profile_id, 1, 2, "concurrent-disable", "corr-race-right"
+        );
+        let (left_result, right_result) = tokio::join!(left, right);
+        let successes = usize::from(left_result.is_ok()) + usize::from(right_result.is_ok());
+        assert_eq!(successes, 1, "only one writer may consume a row version");
+        assert!(
+            matches!(left_result, Ok(_) | Err(ProfileLifecycleError::StaleOrInvalidTransition))
+                && matches!(right_result, Ok(_) | Err(ProfileLifecycleError::StaleOrInvalidTransition))
+        );
+        let concurrent_state: (String, i64) = sqlx::query_as(
+            r#"SELECT status, row_version FROM aegis_authority.workload_verifier_profiles
+               WHERE tenant_id = $1 AND profile_id = $2 AND profile_version = 1"#
+        )
+        .bind(&tenant)
+        .bind(&concurrent_profile_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read concurrent lifecycle state");
+        assert_eq!(concurrent_state, ("disabled".into(), 3));
+        let concurrent_audits: i64 = sqlx::query_scalar(
+            r#"SELECT count(*) FROM aegis_authority.workload_verifier_profile_audit_events
+               WHERE tenant_id = $1 AND profile_id = $2 AND profile_version = 1
+                 AND event_type IN ('profile_activated', 'profile_disabled', 'profile_revoked')"#
+        )
+        .bind(&tenant)
+        .bind(&concurrent_profile_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count concurrent lifecycle audit events");
+        assert_eq!(concurrent_audits, 2, "losing writer must not append an audit event");
+
+        // Emergency revocation from active is intentionally supported. A
+        // context without revoke authority must be rejected before DB mutation.
+        let emergency_profile_id = format!("emergency-{suffix}");
+        let emergency_profile = crate::postgres_verifier_profile_repository::NewVerifierProfile {
+            profile_id: emergency_profile_id.clone(),
+            issuer_id: issuer.clone(),
+            environment: "prod".into(),
+            trust_anchor_sha256: anchor,
+            not_before: now - Duration::minutes(5),
+            not_after: now + Duration::days(1),
+            reason_code: "emergency-lifecycle-integration".into(),
+        };
+        repository_profile_register(&pool, &registrar, &emergency_profile).await;
+        repository.activate(
+            &authorized, &emergency_profile_id, 1, 1, "activate-emergency", "corr-emergency-activate"
+        ).await.expect("activate emergency profile");
+        let activation_only = VerifiedProfileLifecycleContext::from_verified_server_context(
+            tenant.clone(), actor.clone(), [ProfileLifecycleAction::Activate]
+        ).expect("activation-only context");
+        assert!(matches!(
+            repository.revoke(
+                &activation_only, &emergency_profile_id, 1, 2,
+                "unauthorized-revoke", "corr-unauthorized-revoke"
+            ).await,
+            Err(ProfileLifecycleError::NotAuthorized)
+        ));
+        let emergency_revoked = repository.revoke(
+            &authorized, &emergency_profile_id, 1, 2,
+            "emergency-revocation-from-active", "corr-emergency-revoke"
+        ).await.expect("emergency revoke directly from active");
+        assert_eq!((emergency_revoked.status.as_str(), emergency_revoked.row_version), ("revoked", 3));
+    }
+
+    async fn repository_profile_register(
+        pool: &sqlx::PgPool,
+        registrar: &crate::postgres_verifier_profile_repository::VerifiedRegistrarContext,
+        profile: &crate::postgres_verifier_profile_repository::NewVerifierProfile,
+    ) {
+        crate::postgres_verifier_profile_repository::PostgresVerifierProfileRepository::new(pool.clone())
+            .reserve_and_register(registrar, profile)
+            .await
+            .expect("register additional lifecycle test profile");
     }
 
     #[test]
