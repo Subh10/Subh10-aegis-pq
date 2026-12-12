@@ -1347,6 +1347,86 @@ mod tests {
             tenant_id.clone(), "service".into(), subject_id.clone(),
         ).expect("verified service execution principal");
         let repository = PostgresExecutionRepository::new(pool.clone());
+        // A second tenant owns a separately authorized execution. The
+        // tenant-A authenticated connection must neither read nor dispatch it,
+        // even when the caller presents the exact execution ID and lease token.
+        let tenant_b = format!("e2e-tenant-b-{suffix}");
+        let tenant_b_agent = format!("e2e-agent-b-{suffix}");
+        let tenant_b_binding = format!("e2e-binding-b-{suffix}");
+        let tenant_b_grant = format!("e2e-grant-b-{suffix}");
+        let tenant_b_subject = format!("service:worker-b-{suffix}");
+        let mut tenant_b_fixture = pool.begin().await.expect("begin tenant-B authority fixture");
+        set_tenant(&mut tenant_b_fixture, &tenant_b).await.expect("set tenant-B fixture context");
+        sqlx::query(
+            "INSERT INTO aegis_authority.agents
+             (tenant_id,agent_id,display_name,purpose,owner_subject_id,agent_type,environment,status,model_policy_id)
+             VALUES ($1,$2,'Tenant B E2E agent','Cross-tenant dispatch isolation','owner-b','service','prod','active','model-policy:e2e-b')"
+        ).bind(&tenant_b).bind(&tenant_b_agent)
+         .execute(&mut *tenant_b_fixture).await.expect("register tenant-B agent");
+        sqlx::query(
+            "INSERT INTO aegis_authority.agent_invocation_bindings
+             (tenant_id,agent_id,binding_id,principal_type,subject_id,environment,not_before,expires_at,created_by)
+             VALUES ($1,$2,$3,'service',$4,'prod',clock_timestamp()-interval '1 minute',
+                     clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_b).bind(&tenant_b_agent).bind(&tenant_b_binding).bind(&tenant_b_subject)
+         .execute(&mut *tenant_b_fixture).await.expect("bind tenant-B workload principal");
+        sqlx::query(
+            "INSERT INTO aegis_authority.tool_grants
+             (tenant_id,agent_id,grant_id,grant_version,tool_id,operation_id,schema_version,side_effect_class,
+              resource_scope,constraints,not_before,expires_at,created_by)
+             VALUES ($1,$2,$3,1,'inventory.read','list',1,'read',$4,'{}'::jsonb,
+                     clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour','test')"
+        ).bind(&tenant_b).bind(&tenant_b_agent).bind(&tenant_b_grant)
+         .bind(serde_json::json!({"ids":["app:tenant-b-crm"]}))
+         .execute(&mut *tenant_b_fixture).await.expect("grant tenant-B read operation");
+        tenant_b_fixture.commit().await.expect("commit tenant-B authority fixture");
+
+        let tenant_b_principal = VerifiedExecutionPrincipal::from_verified_context(
+            tenant_b.clone(), "service".into(), tenant_b_subject,
+        ).expect("verified tenant-B principal");
+        let tenant_b_execution = repository.create_intent(
+            &tenant_b_principal,
+            &NewExecutionIntent {
+                agent_id: tenant_b_agent,
+                grant_id: tenant_b_grant,
+                operation_id: "list".into(),
+                resource_id: "app:tenant-b-crm".into(),
+                idempotency_key: format!("e2e-cross-tenant-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-cross-tenant-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:tenant-b-crm"}),
+            },
+        ).await.expect("create tenant-B authorized execution");
+        let tenant_b_claim = repository.claim_one(
+            &tenant_b, "e2e-tenant-b-worker", 60,
+        ).await.expect("claim tenant-B execution").expect("tenant-B execution claimed");
+
+        assert_eq!(tenant_b_execution.execution_id, tenant_b_claim.execution_id);
+        let mut tenant_a_visibility_tx = pool.begin().await.expect("begin tenant-A visibility check");
+        set_tenant(&mut tenant_a_visibility_tx, &tenant_id).await.expect("set tenant-A visibility context");
+        let tenant_a_visible_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM aegis_authority.tool_execution_intents
+             WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_b).bind(tenant_b_execution.execution_id)
+         .fetch_one(&mut *tenant_a_visibility_tx).await.expect("check tenant-A cannot read tenant-B intent");
+        tenant_a_visibility_tx.commit().await.expect("commit tenant-A visibility check");
+        assert_eq!(tenant_a_visible_count, 0, "tenant-A RLS context must not expose tenant-B execution");
+
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &tenant_b_claim,
+            ).await.expect("tenant-A authenticated connection must deny tenant-B execution"),
+            "a workload authenticated for tenant A must not dispatch tenant B's execution"
+        );
+        let mut tenant_b_status_tx = pool.begin().await.expect("begin tenant-B status verification");
+        set_tenant(&mut tenant_b_status_tx, &tenant_b).await.expect("set tenant-B status context");
+        let tenant_b_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents
+             WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_b).bind(tenant_b_execution.execution_id)
+         .fetch_one(&mut *tenant_b_status_tx).await.expect("read tenant-B execution after denial");
+        tenant_b_status_tx.commit().await.expect("commit tenant-B status verification");
+        assert_eq!(tenant_b_status, "leased", "cross-tenant denial must preserve tenant-B leased state");
+
         let created = repository.create_intent(
             &principal,
             &NewExecutionIntent {
