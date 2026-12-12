@@ -698,14 +698,10 @@ mod tests {
 
         let mut cleanup = pool.begin().await.expect("begin fixture cleanup");
         set_tenant(&mut cleanup, &tenant_id).await.expect("set cleanup tenant");
-        sqlx::query("DELETE FROM aegis_authority.workload_verifier_profiles WHERE tenant_id=$1 AND profile_id='test-profile'")
-            .bind(&tenant_id).execute(&mut *cleanup).await.expect("delete verifier profile");
         sqlx::query("DELETE FROM aegis_authority.workload_certificates WHERE tenant_id=$1 AND certificate_id=$2")
             .bind(&tenant_id).bind(&certificate_id).execute(&mut *cleanup).await.expect("delete certificate");
         sqlx::query("DELETE FROM aegis_authority.workload_identities WHERE tenant_id=$1 AND workload_id=$2")
             .bind(&tenant_id).bind(&workload_id).execute(&mut *cleanup).await.expect("delete workload");
-        sqlx::query("DELETE FROM aegis_authority.workload_trust_issuers WHERE tenant_id=$1 AND issuer_id=$2")
-            .bind(&tenant_id).bind(&issuer_id).execute(&mut *cleanup).await.expect("delete issuer");
         cleanup.commit().await.expect("commit cleanup");
         let _ = created;
         pool.close().await;
