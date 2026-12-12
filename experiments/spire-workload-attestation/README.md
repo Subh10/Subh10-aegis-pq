@@ -55,6 +55,18 @@ Official references:
 - SPIRE Agent `api watch` command: https://spiffe.io/docs/latest/deploying/spire_agent/
 - Workload API streaming behavior: https://spiffe.io/docs/latest/spiffe-specs/spiffe_workload_api/
 
+## Server outage and recovery observation
+
+After issuance, UID denial, and streaming observation, run the bounded server interruption test while the lab is still running:
+
+```sh
+export SPIRE_HOME="$PWD/spire-1.16.0"
+export SPIRE_LAB_DIR="$PWD/.spire-workload-attestation-lab"
+bash experiments/spire-workload-attestation/run-outage-recovery-observation.sh
+```
+
+The harness starts a continuous Workload API watch, stops only the SPIRE Server for a bounded interval, leaves the Agent running, restarts the Server with the same lab state, and observes subsequent stream updates. It does **not** prove that an SVID remains acceptable after expiry, that dispatch is denied during an outage, or that production revocation freshness is adequate. Those require a verifier/dispatch integration test and explicit freshness policy.
+
 ## Required test stages
 
 | Stage | Test | Evidence required | Current status |
@@ -63,8 +75,8 @@ Official references:
 | S2 | Registered workload receives expected X.509-SVID | Exact SPIFFE URI SAN, issuer chain, validity window | Scripted; not executed in this authoring environment |
 | S3 | Unregistered workload is denied | Workload API denial from a distinct UID/process identity | Pending |
 | S4 | SVID renewal/rotation | Workload API streaming client observes a new leaf certificate before/at expiry without restarting workload | Pending |
-| S5 | Agent/server outage and recovery | Rotation resumes safely; expired credentials are not treated as fresh | Pending |
-| S6 | AEGIS boundary | SPIFFE URI SAN is rejected by current DNS-SAN verifier unless a separately approved SPIFFE identity profile is selected | Pending |
+| S5 | Server outage and recovery | Agent remains running; Server restarts; Workload API stream emits subsequent updates | Scripted in CI; outcome pending exact-head run; does not test expiry rejection |
+| S6 | AEGIS boundary | Current DNS-SAN verifier rejects SPIFFE-only URI SAN; no implicit trust-domain conversion | Pending; separate verifier integration test required |
 
 Do not mark the SPIRE candidate as conformant until S1-S6 have reproducible evidence. In particular, re-running the one-shot fetch command is not an automatic-rotation test. S4 uses SPIRE's Workload API watch subscription and must record old/new public certificate fingerprints and validity periods. The CLI watcher is a human-reviewed evidence harness, not an automated pass/fail oracle.
 
