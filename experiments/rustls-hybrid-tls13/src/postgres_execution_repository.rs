@@ -1434,6 +1434,49 @@ mod tests {
         ).bind(&tenant_id).bind(unknown_intent.execution_id)
         .fetch_one(&pool).await.expect("read denied execution state");
         assert_eq!(denied_state, "leased", "denial must leave intent leased and must not dispatch");
+        // An otherwise valid, previously authenticated workload must not dispatch
+        // after its durable lease expires. Expire the lease in PostgreSQL so the
+        // gate observes the authoritative database state, not the worker's stale
+        // in-memory claim.
+        let expired_lease_intent = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(), grant_id: grant_id.clone(),
+                operation_id: "list".into(), resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-expired-lease-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-expired-lease-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create intent for expired-lease test");
+        let expired_lease_claim = repository.claim_one(
+            &tenant_id, "e2e-worker-expired-lease", 60,
+        ).await.expect("claim expired-lease intent")
+         .expect("one expired-lease intent claimed");
+        assert_eq!(expired_lease_intent.execution_id, expired_lease_claim.execution_id);
+        let mut expire_lease_tx = pool.begin().await.expect("begin lease expiry");
+        set_tenant(&mut expire_lease_tx, &tenant_id).await.expect("set lease expiry tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.tool_execution_intents
+             SET lease_expires_at=clock_timestamp()-interval '1 second'
+             WHERE tenant_id=$1 AND execution_id=$2 AND status='leased'"
+        ).bind(&tenant_id).bind(expired_lease_intent.execution_id)
+         .execute(&mut *expire_lease_tx).await.expect("expire durable lease");
+        expire_lease_tx.commit().await.expect("commit lease expiry");
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &expired_lease_claim,
+            ).await.expect("expired lease must deny dispatch"),
+            "an expired database lease must not authorize dispatch even with a valid authenticated workload connection"
+        );
+        let mut expired_lease_status_tx = pool.begin().await.expect("begin expired-lease status read");
+        set_tenant(&mut expired_lease_status_tx, &tenant_id).await.expect("set expired-lease status tenant");
+        let expired_lease_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(expired_lease_intent.execution_id)
+         .fetch_one(&mut *expired_lease_status_tx).await.expect("read expired-lease execution status");
+        expired_lease_status_tx.commit().await.expect("commit expired-lease status read");
+        assert_eq!(expired_lease_status, "leased", "expired-lease denial must not cross into dispatching");
+
         // Register a second immutable verifier profile over the same issuer and
         // trust anchor. A separate real mTLS connection is authenticated under
         // this profile so terminal revocation is tested independently.
