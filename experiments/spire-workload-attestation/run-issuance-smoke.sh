@@ -91,6 +91,7 @@ fi
 # The join-token attestor assigns its own SPIFFE ID. Do not assume the
 # optional token label is the resulting node identity.
 AGENT_SPIFFE_ID=""
+ready=0
 for _ in $(seq 1 30); do
   AGENT_SPIFFE_ID="$(sed -n 's/.*Node attestation was successful.*spiffe_id="\\([^"]*\\)".*/\\1/p' "$LAB_DIR/agent.log" | head -n1)"
   if [[ -n "$AGENT_SPIFFE_ID" ]] && "$SERVER" agent show -socketPath "$LAB_DIR/socket/server.sock" -spiffeID "$AGENT_SPIFFE_ID" >/dev/null 2>&1; then
