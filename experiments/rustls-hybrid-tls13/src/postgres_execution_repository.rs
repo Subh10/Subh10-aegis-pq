@@ -1648,9 +1648,10 @@ mod tests {
                 intent: serde_json::json!({"resource":"app:crm"}),
             },
         ).await.expect("create intent for revoked issuer test");
-        let issuer_revoked_claim = repository.claim_one(&tenant_id, "e2e-worker-issuer-revoked", 60).await
-            .expect("claim revoked-issuer intent").expect("one revoked-issuer intent claimed");
-        assert_eq!(issuer_revoked_intent.execution_id, issuer_revoked_claim.execution_id);
+        let issuer_revoked_claim = claim_specific_for_test(
+            &pool, &tenant_id, issuer_revoked_intent.execution_id,
+            "e2e-worker-issuer-revoked",
+        ).await;
         assert!(
             !repository.begin_dispatch_with_authenticated_workload(
                 &authenticated_connection, &issuer_revoked_claim,
@@ -1701,9 +1702,10 @@ mod tests {
                 intent: serde_json::json!({"resource":"app:crm"}),
             },
         ).await.expect("create intent for revoked certificate test");
-        let revoked_claim = repository.claim_one(&tenant_id, "e2e-worker-revoked", 60).await
-            .expect("claim revoked-certificate intent").expect("one revoked-certificate intent claimed");
-        assert_eq!(revoked_intent.execution_id, revoked_claim.execution_id);
+        let revoked_claim = claim_specific_for_test(
+            &pool, &tenant_id, revoked_intent.execution_id,
+            "e2e-worker-revoked",
+        ).await;
         assert!(
             !repository.begin_dispatch_with_authenticated_workload(
                 &authenticated_connection, &revoked_claim,
