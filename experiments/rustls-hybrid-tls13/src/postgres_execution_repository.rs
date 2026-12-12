@@ -1278,7 +1278,7 @@ mod tests {
         let mut server_roots = RootCertStore::empty();
         server_roots.add(server_cert).expect("trust local server certificate");
         let client_config = Arc::new(
-            ClientConfig::builder_with_provider(provider)
+            ClientConfig::builder_with_provider(provider.clone())
                 .with_protocol_versions(&[&rustls::version::TLS13])
                 .expect("TLS 1.3 client")
                 .with_root_certificates(server_roots)
