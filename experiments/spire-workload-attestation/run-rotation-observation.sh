@@ -4,7 +4,7 @@ set -euo pipefail
 : "${SPIRE_HOME:?Set SPIRE_HOME to the extracted SPIRE 1.16.0 release directory}"
 : "${SPIRE_LAB_DIR:?Set SPIRE_LAB_DIR to the running lab directory}"
 AGENT="$(cd "$SPIRE_HOME" && pwd)/bin/spire-agent"
-SOCKET="$SPIRE_LAB_DIR/socket/agent.sock"
+SOCKET="/tmp/spire-workload-attestation-agent.sock"
 SECONDS_TO_OBSERVE="${SPIRE_ROTATION_OBSERVE_SECONDS:-100}"
 LOG="$SPIRE_LAB_DIR/workload-api-watch.log"
 
