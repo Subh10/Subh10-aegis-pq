@@ -831,7 +831,7 @@ mod tests {
         let repo = PostgresExecutionRepository::new(pool.clone());
         let intent = NewExecutionIntent {
             agent_id: agent_id.clone(),
-            grant_id,
+            grant_id: grant_id.clone(),
             operation_id: "list".into(),
             resource_id: "app:crm".into(),
             idempotency_key: format!("atomic-gate-{suffix}"),
