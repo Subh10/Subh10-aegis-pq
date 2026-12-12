@@ -22,16 +22,19 @@ command -v openssl >/dev/null || { echo "openssl is required" >&2; exit 2; }
 
 LAB_DIR="${SPIRE_LAB_DIR:-$PWD/.spire-workload-attestation-lab}"
 mkdir -p "$LAB_DIR"
+LAB_DIR="$(cd "$LAB_DIR" && pwd)"
 chmod 700 "$LAB_DIR"
 cp -R "$SPIRE_HOME/conf" "$LAB_DIR/conf"
 mkdir -p "$LAB_DIR/server-data" "$LAB_DIR/agent-data" "$LAB_DIR/socket"
-# Use isolated state paths while preserving the release's known-good sample config.
+# Use isolated state paths while preserving the release's sample configuration.
 sed -i "s|data_dir = \"./.data\"|data_dir = \"$LAB_DIR/server-data\"|" "$LAB_DIR/conf/server/server.conf"
 sed -i "s|connection_string = \"./.data/datastore.sqlite3\"|connection_string = \"$LAB_DIR/server-data/datastore.sqlite3\"|" "$LAB_DIR/conf/server/server.conf"
 sed -i "s|data_dir = \"./.data\"|data_dir = \"$LAB_DIR/agent-data\"|" "$LAB_DIR/conf/agent/agent.conf"
 sed -i "s|socket_path =\"/tmp/spire-agent/public/api.sock\"|socket_path = \"$LAB_DIR/socket/agent.sock\"|" "$LAB_DIR/conf/agent/agent.conf"
 sed -i "s|socket_path = \"/tmp/spire-server/private/api.sock\"|socket_path = \"$LAB_DIR/socket/server.sock\"|" "$LAB_DIR/conf/server/server.conf"
 
+# SPIRE's sample upstream-authority files are referenced relative to the release config tree.
+cd "$LAB_DIR"
 "$SERVER" run -config "$LAB_DIR/conf/server/server.conf" >"$LAB_DIR/server.log" 2>&1 &
 SERVER_PID=$!
 echo "$SERVER_PID" > "$LAB_DIR/server.pid"
@@ -77,7 +80,7 @@ UID_SELECTOR="$(id -u)"
 "$AGENT" api fetch x509 -socketPath "$LAB_DIR/socket/agent.sock" -write "$LAB_DIR"
 CERT="$LAB_DIR/svid.0.pem"
 if [[ ! -s "$CERT" ]]; then echo "No SVID certificate was written" >&2; exit 1; fi
-URI_SAN="$(openssl x509 -in "$CERT" -noout -ext subjectAltName | tr ',' '\\n' | sed -n 's/.*URI:\\([^[:space:]]*\\).*/\\1/p' | head -n1)"
+URI_SAN="$(openssl x509 -in "$CERT" -noout -ext subjectAltName | tr ',' '\n' | sed -n 's/.*URI:\([^[:space:]]*\).*/\1/p' | head -n1)"
 EXPECTED="spiffe://example.org/workload/aegis-prototype"
 if [[ "$URI_SAN" != "$EXPECTED" ]]; then
   echo "Unexpected SPIFFE URI SAN: $URI_SAN" >&2
