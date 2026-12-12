@@ -570,7 +570,7 @@ mod tests {
         let subject_id = "worker-service".to_owned();
         let fingerprint = crate::workload_identity_repository::tests::sha256_for_test(&client_der);
         let anchor: [u8; 32] = fingerprint.as_slice().try_into().expect("32-byte trust anchor fingerprint");
-        let mut connection = crate::authenticated_workload_connection::AuthenticatedWorkloadConnection::from_test_connection(
+        let connection = crate::authenticated_workload_connection::AuthenticatedWorkloadConnection::from_test_connection(
             raw_connection, tenant_id.clone(), "prod".into(), "test-profile".into(), 1, anchor,
         );
         let principal = VerifiedExecutionPrincipal::from_verified_context(
