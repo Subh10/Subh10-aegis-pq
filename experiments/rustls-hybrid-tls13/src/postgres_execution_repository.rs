@@ -583,10 +583,46 @@ mod tests {
             "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','test-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
         ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
          .execute(&mut *fixture).await.expect("insert issuer");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
-         .execute(&mut *fixture).await.expect("insert verifier profile");
+        fixture.commit().await.expect("commit trust issuer before profile allocation");
+        let registrar = crate::postgres_verifier_profile_repository::VerifiedRegistrarContext
+            ::from_verified_server_context(tenant_id.clone(), format!("human:registrar-{suffix}"))
+            .expect("verified registrar context");
+        let profile_repository =
+            crate::postgres_verifier_profile_repository::PostgresVerifierProfileRepository::new(pool.clone());
+        let registered = profile_repository.reserve_and_register(
+            &registrar,
+            &crate::postgres_verifier_profile_repository::NewVerifierProfile {
+                profile_id: "test-profile".into(),
+                issuer_id: issuer_id.clone(),
+                environment: "prod".into(),
+                trust_anchor_sha256: anchor,
+                not_before: chrono::Utc::now() - chrono::Duration::hours(1),
+                not_after: chrono::Utc::now() + chrono::Duration::hours(1),
+                reason_code: format!("dispatch-test-{suffix}"),
+            },
+        ).await.expect("reserve and register verifier profile");
+        assert_eq!(registered.profile_version, 1);
+        let lifecycle =
+            crate::postgres_verifier_profile_lifecycle::PostgresVerifierProfileLifecycleRepository::new(pool.clone());
+        let lifecycle_context =
+            crate::postgres_verifier_profile_lifecycle::VerifiedProfileLifecycleContext
+                ::from_verified_server_context(
+                    tenant_id.clone(),
+                    format!("human:profile-admin-{suffix}"),
+                    [
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Activate,
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Disable,
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Revoke,
+                    ],
+                ).expect("authorized lifecycle context");
+        lifecycle.activate(
+            &lifecycle_context, "test-profile", 1, 1,
+            &format!("activate-test-profile-{suffix}"),
+            &format!("corr-activate-test-profile-{suffix}"),
+        ).await.expect("activate exact verifier profile");
+
+        let mut fixture = pool.begin().await.expect("begin workload fixture");
+        set_tenant(&mut fixture, &tenant_id).await.expect("set workload fixture tenant");
         sqlx::query(
             "INSERT INTO aegis_authority.workload_identities (tenant_id,workload_id,principal_subject_id,environment,dns_san,status,created_by) VALUES ($1,$2,$3,'prod','worker.prod.workloads.example','active','test')"
         ).bind(&tenant_id).bind(&workload_id).bind(&subject_id)
@@ -704,10 +740,46 @@ mod tests {
             "INSERT INTO aegis_authority.workload_trust_issuers (tenant_id,issuer_id,environment,trust_domain,issuer_name,certificate_fingerprint,status,not_before,not_after,created_by) VALUES ($1,$2,'prod','workloads.example','test-root',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
         ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
          .execute(&mut *fixture).await.expect("insert issuer");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',1,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(fingerprint.clone())
-         .execute(&mut *fixture).await.expect("insert verifier profile");
+        fixture.commit().await.expect("commit trust issuer before profile allocation");
+        let registrar = crate::postgres_verifier_profile_repository::VerifiedRegistrarContext
+            ::from_verified_server_context(tenant_id.clone(), format!("human:registrar-{suffix}"))
+            .expect("verified registrar context");
+        let profile_repository =
+            crate::postgres_verifier_profile_repository::PostgresVerifierProfileRepository::new(pool.clone());
+        let registered = profile_repository.reserve_and_register(
+            &registrar,
+            &crate::postgres_verifier_profile_repository::NewVerifierProfile {
+                profile_id: "test-profile".into(),
+                issuer_id: issuer_id.clone(),
+                environment: "prod".into(),
+                trust_anchor_sha256: anchor,
+                not_before: chrono::Utc::now() - chrono::Duration::hours(1),
+                not_after: chrono::Utc::now() + chrono::Duration::hours(1),
+                reason_code: format!("dispatch-test-{suffix}"),
+            },
+        ).await.expect("reserve and register verifier profile");
+        assert_eq!(registered.profile_version, 1);
+        let lifecycle =
+            crate::postgres_verifier_profile_lifecycle::PostgresVerifierProfileLifecycleRepository::new(pool.clone());
+        let lifecycle_context =
+            crate::postgres_verifier_profile_lifecycle::VerifiedProfileLifecycleContext
+                ::from_verified_server_context(
+                    tenant_id.clone(),
+                    format!("human:profile-admin-{suffix}"),
+                    [
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Activate,
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Disable,
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Revoke,
+                    ],
+                ).expect("authorized lifecycle context");
+        lifecycle.activate(
+            &lifecycle_context, "test-profile", 1, 1,
+            &format!("activate-test-profile-{suffix}"),
+            &format!("corr-activate-test-profile-{suffix}"),
+        ).await.expect("activate exact verifier profile");
+
+        let mut fixture = pool.begin().await.expect("begin workload fixture");
+        set_tenant(&mut fixture, &tenant_id).await.expect("set workload fixture tenant");
         sqlx::query(
             "INSERT INTO aegis_authority.workload_identities (tenant_id,workload_id,principal_subject_id,environment,dns_san,status,created_by) VALUES ($1,$2,$3,'prod','worker.prod.workloads.example','active','test')"
         ).bind(&tenant_id).bind(&workload_id).bind(&subject_id)
