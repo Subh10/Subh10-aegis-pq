@@ -440,3 +440,7 @@ mod certificate_identity;
 // Test-only agent registry and tool authorization contract.
 #[cfg(test)]
 mod agent_registry;
+
+// Real-handshake acceptance tests for the experimental mandatory-mTLS boundary.
+#[cfg(test)]
+mod real_mtls_acceptance_tests;
