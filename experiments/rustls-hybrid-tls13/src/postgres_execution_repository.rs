@@ -1278,7 +1278,7 @@ mod tests {
         let mut server_roots = RootCertStore::empty();
         server_roots.add(server_cert).expect("trust local server certificate");
         let client_config = Arc::new(
-            ClientConfig::builder_with_provider(provider)
+            ClientConfig::builder_with_provider(provider.clone())
                 .with_protocol_versions(&[&rustls::version::TLS13])
                 .expect("TLS 1.3 client")
                 .with_root_certificates(server_roots)
@@ -1301,14 +1301,14 @@ mod tests {
         assert_eq!(authenticated_connection.peer_chain_len().expect("peer chain"), 1);
 
         let principal = VerifiedExecutionPrincipal::from_verified_context(
-            tenant_id.clone(), "service".into(), subject_id,
+            tenant_id.clone(), "service".into(), subject_id.clone(),
         ).expect("verified service execution principal");
         let repository = PostgresExecutionRepository::new(pool.clone());
         let created = repository.create_intent(
             &principal,
             &NewExecutionIntent {
-                agent_id,
-                grant_id,
+                agent_id: agent_id.clone(),
+                grant_id: grant_id.clone(),
                 operation_id: "list".into(),
                 resource_id: "app:crm".into(),
                 idempotency_key: format!("e2e-idempotency-{suffix}"),
@@ -1334,6 +1334,103 @@ mod tests {
         .fetch_one(&pool).await.expect("read final execution state");
         assert_eq!(final_state, ("dispatching".into(), 1));
 
+        // A second, correctly CA-signed and hybrid-mTLS-authenticated leaf
+        // has a valid DNS SAN but is deliberately absent from the durable
+        // workload/certificate registry. It must not cross the dispatch gate.
+        let unknown_dns_san = "unregistered.prod.workloads.example";
+        let unknown_leaf_key = KeyPair::generate().expect("unknown workload leaf key");
+        let mut unknown_leaf_params = CertificateParams::default();
+        unknown_leaf_params.subject_alt_names = vec![
+            SanType::DnsName(unknown_dns_san.try_into().expect("unknown workload DNS SAN")),
+        ];
+        let unknown_leaf = unknown_leaf_params
+            .signed_by(&unknown_leaf_key, &root, &root_key)
+            .expect("sign unregistered workload leaf");
+        let unknown_leaf_der = unknown_leaf.der().clone();
+        let unknown_leaf_private_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            unknown_leaf_key.serialize_der(),
+        ));
+        let unknown_server_identity = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("unknown-workload test server identity");
+        let unknown_server_cert = unknown_server_identity.cert.der().clone();
+        let unknown_server_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            unknown_server_identity.key_pair.serialize_der(),
+        ));
+        let unknown_acceptor = crate::authenticated_workload_connection::WorkloadTlsAcceptor::new(
+            profile_id.clone(),
+            1,
+            tenant_id.clone(),
+            "prod".into(),
+            root.der().clone(),
+            vec![unknown_server_cert.clone()],
+            unknown_server_key,
+            provider.clone(),
+        ).expect("same registered verifier profile for unknown workload");
+        let unknown_listener = TcpListener::bind("127.0.0.1:0").expect("bind unknown TLS listener");
+        let unknown_address = unknown_listener.local_addr().expect("unknown TLS listener address");
+        let unknown_server = thread::spawn(move || {
+            let (mut socket, _) = unknown_listener.accept().expect("accept unknown workload client");
+            let mut connection = unknown_acceptor.accept().expect("create unknown workload connection");
+            while connection.is_handshaking() {
+                connection.complete_io(&mut socket).expect("complete unknown workload handshake");
+            }
+            connection.validate_hybrid_mtls().expect("unknown leaf still passes CA and hybrid TLS checks");
+            connection
+        });
+        let mut unknown_server_roots = RootCertStore::empty();
+        unknown_server_roots.add(unknown_server_cert).expect("trust unknown-test server");
+        let unknown_client_config = Arc::new(
+            ClientConfig::builder_with_provider(provider.clone())
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .expect("TLS 1.3 unknown workload client")
+                .with_root_certificates(unknown_server_roots)
+                .with_client_auth_cert(
+                    vec![unknown_leaf_der, root.der().clone()],
+                    unknown_leaf_private_key,
+                )
+                .expect("configure CA-signed unregistered workload certificate"),
+        );
+        let mut unknown_socket = TcpStream::connect(unknown_address).expect("connect unknown workload client");
+        let unknown_server_name = ServerName::try_from("localhost".to_owned()).expect("unknown server name");
+        let mut unknown_client = ClientConnection::new(unknown_client_config, unknown_server_name)
+            .expect("create unknown workload TLS client");
+        while unknown_client.is_handshaking() {
+            unknown_client.complete_io(&mut unknown_socket).expect("complete unknown workload client handshake");
+        }
+        drop(unknown_client);
+        drop(unknown_socket);
+        let unknown_connection = unknown_server.join().expect("join unknown workload TLS server");
+
+        let unknown_principal = VerifiedExecutionPrincipal::from_verified_context(
+            tenant_id.clone(), "service".into(), subject_id.clone(),
+        ).expect("verified principal for negative registry test");
+        let unknown_intent = repository.create_intent(
+            &unknown_principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(),
+                grant_id: grant_id.clone(),
+                operation_id: "list".into(),
+                resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-unregistered-idempotency-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-unregistered-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create intent for unregistered workload");
+        let unknown_claim = repository.claim_one(&tenant_id, "e2e-worker-unregistered", 60).await
+            .expect("claim unregistered workload intent").expect("one negative-test intent claimed");
+        assert_eq!(unknown_intent.execution_id, unknown_claim.execution_id);
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &unknown_connection, &unknown_claim,
+            ).await.expect("unregistered workload must be denied"),
+            "trusted CA and valid hybrid mTLS are insufficient without exact durable workload/certificate registration"
+        );
+        let denied_state: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(unknown_intent.execution_id)
+        .fetch_one(&pool).await.expect("read denied execution state");
+        assert_eq!(denied_state, "leased", "denial must leave intent leased and must not dispatch");
+        // No provider transport is invoked by this acceptance test.
         // This acceptance test ends at the durable dispatch boundary. It does
         // not send a provider request or claim external side effects occurred.
         pool.close().await;
