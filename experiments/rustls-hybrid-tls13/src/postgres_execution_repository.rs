@@ -1277,6 +1277,10 @@ mod tests {
         });
         let mut server_roots = RootCertStore::empty();
         server_roots.add(server_cert).expect("trust local server certificate");
+        // Retain an independent copy of the registered workload leaf for
+        // a second verifier profile used by the terminal-revocation test.
+        let leaf_der_for_profile_test = leaf_der.clone();
+        let leaf_key_for_profile_test = leaf_private_key.clone_key();
         let client_config = Arc::new(
             ClientConfig::builder_with_provider(provider.clone())
                 .with_protocol_versions(&[&rustls::version::TLS13])
@@ -1430,6 +1434,125 @@ mod tests {
         ).bind(&tenant_id).bind(unknown_intent.execution_id)
         .fetch_one(&pool).await.expect("read denied execution state");
         assert_eq!(denied_state, "leased", "denial must leave intent leased and must not dispatch");
+        // Register a second immutable verifier profile over the same issuer and
+        // trust anchor. A separate real mTLS connection is authenticated under
+        // this profile so terminal revocation is tested independently.
+        let profile_test_id = format!("e2e-profile-revocation-{suffix}");
+        let profile_test_registered = profile_repository.reserve_and_register(
+            &registrar,
+            &crate::postgres_verifier_profile_repository::NewVerifierProfile {
+                profile_id: profile_test_id.clone(),
+                issuer_id: issuer_id.clone(),
+                environment: "prod".into(),
+                trust_anchor_sha256: root_fingerprint,
+                not_before: Utc::now() - Duration::minutes(2),
+                not_after: Utc::now() + Duration::hours(2),
+                reason_code: "independent-verifier-profile-revocation-test".into(),
+            },
+        ).await.expect("register independent verifier profile");
+        assert_eq!(profile_test_registered.profile_version, 1);
+        lifecycle.activate(
+            &lifecycle_context, &profile_test_id, 1, 1,
+            "activate-profile-revocation-test", &format!("corr-profile-revocation-{suffix}"),
+        ).await.expect("activate independent verifier profile");
+
+        let profile_test_server = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+            .expect("profile-revocation test server identity");
+        let profile_test_server_cert = profile_test_server.cert.der().clone();
+        let profile_test_server_key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            profile_test_server.key_pair.serialize_der(),
+        ));
+        let profile_test_acceptor = crate::authenticated_workload_connection::WorkloadTlsAcceptor::new(
+            profile_test_id.clone(), 1, tenant_id.clone(), "prod".into(),
+            root.der().clone(), vec![profile_test_server_cert.clone()],
+            profile_test_server_key, provider.clone(),
+        ).expect("profile-revocation acceptor");
+        let profile_test_listener = TcpListener::bind("127.0.0.1:0")
+            .expect("bind profile-revocation TLS listener");
+        let profile_test_address = profile_test_listener.local_addr()
+            .expect("profile-revocation TLS address");
+        let profile_test_server_thread = thread::spawn(move || {
+            let (mut socket, _) = profile_test_listener.accept()
+                .expect("accept profile-revocation client");
+            let mut connection = profile_test_acceptor.accept()
+                .expect("create profile-revocation TLS connection");
+            while connection.is_handshaking() {
+                connection.complete_io(&mut socket)
+                    .expect("complete profile-revocation server handshake");
+            }
+            connection.validate_hybrid_mtls()
+                .expect("validate profile-revocation hybrid mTLS");
+            connection
+        });
+        let mut profile_test_roots = RootCertStore::empty();
+        profile_test_roots.add(profile_test_server_cert)
+            .expect("trust profile-revocation test server");
+        let profile_test_client_config = Arc::new(
+            ClientConfig::builder_with_provider(provider.clone())
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .expect("TLS 1.3 profile-revocation client")
+                .with_root_certificates(profile_test_roots)
+                .with_client_auth_cert(
+                    vec![leaf_der_for_profile_test],
+                    leaf_key_for_profile_test,
+                ).expect("configure registered workload leaf for second profile"),
+        );
+        let mut profile_test_socket = TcpStream::connect(profile_test_address)
+            .expect("connect profile-revocation TLS client");
+        let profile_test_server_name = ServerName::try_from("localhost".to_owned())
+            .expect("profile-revocation server name");
+        let mut profile_test_client = ClientConnection::new(
+            profile_test_client_config, profile_test_server_name,
+        ).expect("create profile-revocation TLS client");
+        while profile_test_client.is_handshaking() {
+            profile_test_client.complete_io(&mut profile_test_socket)
+                .expect("complete profile-revocation client handshake");
+        }
+        drop(profile_test_client);
+        drop(profile_test_socket);
+        let profile_test_connection = profile_test_server_thread.join()
+            .expect("join profile-revocation TLS server");
+        assert_eq!(profile_test_connection.verifier_profile().id(), profile_test_id);
+        assert_eq!(profile_test_connection.peer_chain_len().expect("profile-test peer chain"), 1);
+
+        let mut revoke_profile = pool.begin().await.expect("begin verifier-profile revocation");
+        set_tenant(&mut revoke_profile, &tenant_id).await.expect("set verifier-profile revocation tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_verifier_profiles SET status='revoked',revoked_at=clock_timestamp(),updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id=$2 AND profile_version=1 AND environment='prod'"
+        ).bind(&tenant_id).bind(&profile_test_id)
+         .execute(&mut *revoke_profile).await.expect("revoke exact verifier profile");
+        revoke_profile.commit().await.expect("commit verifier-profile revocation");
+
+        let profile_revoked_intent = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(), grant_id: grant_id.clone(),
+                operation_id: "list".into(), resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-revoked-profile-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-revoked-profile-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create intent for revoked verifier-profile test");
+        let profile_revoked_claim = repository.claim_one(
+            &tenant_id, "e2e-worker-profile-revoked", 60,
+        ).await.expect("claim revoked-profile intent")
+         .expect("one revoked-profile intent claimed");
+        assert_eq!(profile_revoked_intent.execution_id, profile_revoked_claim.execution_id);
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &profile_test_connection, &profile_revoked_claim,
+            ).await.expect("revoked verifier profile must deny dispatch"),
+            "revoking the exact verifier profile must deny dispatch on a connection authenticated under that profile"
+        );
+        let mut profile_status_tx = pool.begin().await.expect("begin revoked-profile status read");
+        set_tenant(&mut profile_status_tx, &tenant_id).await.expect("set revoked-profile status tenant");
+        let profile_denied_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(profile_revoked_intent.execution_id)
+         .fetch_one(&mut *profile_status_tx).await.expect("read revoked-profile execution status");
+        profile_status_tx.commit().await.expect("commit revoked-profile status read");
+        assert_eq!(profile_denied_status, "leased", "verifier-profile revocation denial must not cross into dispatching");
+
         // Independently revoke the registered issuer while the workload
         // certificate itself remains active. This proves issuer status is
         // rechecked at the database dispatch gate for an already-authenticated
