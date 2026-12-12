@@ -24,7 +24,7 @@ kill -0 "$server_pid" 2>/dev/null || { echo "Recorded SPIRE Server is not runnin
 kill -0 "$agent_pid" 2>/dev/null || { echo "SPIRE Agent must remain running for this test." >&2; exit 2; }
 
 # Keep one Workload API stream alive across the server interruption.
-timeout --signal=INT "$((OUTAGE_SECONDS + RECOVERY_SECONDS + 40))s" "$AGENT" api watch -socketPath "$AGENT_SOCKET" >"$LOG" 2>&1 &
+timeout --signal=INT "$((OUTAGE_SECONDS + RECOVERY_SECONDS + 60))s" "$AGENT" api watch -socketPath "$AGENT_SOCKET" >"$LOG" 2>&1 &
 watch_pid=$!
 cleanup() {
   kill "$watch_pid" 2>/dev/null || true
