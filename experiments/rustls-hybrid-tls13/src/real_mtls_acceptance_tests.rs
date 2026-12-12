@@ -173,6 +173,72 @@ fn identity_is_unavailable_before_handshake_completion() {
 }
 
 #[test]
+fn real_hybrid_mtls_handshake_rejects_expired_client_certificate() {
+    let ca_key = rcgen::KeyPair::generate().expect("generate lab CA key");
+    let mut ca_params = rcgen::CertificateParams::new(Vec::new())
+        .expect("create lab CA parameters");
+    ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    let ca_certificate = ca_params.self_signed(&ca_key).expect("self-sign lab CA");
+
+    let leaf_key = rcgen::KeyPair::generate().expect("generate expired leaf key");
+    let mut leaf_params = rcgen::CertificateParams::new(vec![
+        "payments.prod.workloads.example".to_owned(),
+    ]).expect("create expired leaf parameters");
+    leaf_params.not_before = rcgen::date_time_ymd(2020, 1, 1);
+    leaf_params.not_after = rcgen::date_time_ymd(2020, 1, 2);
+    let expired_certificate = leaf_params.signed_by(&leaf_key, &ca_certificate, &ca_key)
+        .expect("sign expired workload certificate");
+    let expired_identity = rcgen::CertifiedKey {
+        cert: expired_certificate,
+        key_pair: leaf_key,
+    };
+    let server_identity = rcgen::generate_simple_self_signed(vec![
+        "localhost".to_owned(),
+    ]).expect("generate server certificate");
+
+    let acceptor = acceptor(ca_certificate.der().clone(), &server_identity);
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind TLS listener");
+    let address = listener.local_addr().expect("listener address");
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept client");
+        let mut connection = acceptor.accept().expect("create acceptor-owned connection");
+        while connection.is_handshaking() {
+            if let Err(error) = connection.complete_io(&mut stream) {
+                return Err(error);
+            }
+        }
+        connection.peer_identity().map_err(|_| {
+            io::Error::new(io::ErrorKind::PermissionDenied, "expired client certificate")
+        })
+    });
+
+    let mut roots = RootCertStore::empty();
+    roots.add(server_identity.cert.der().clone()).expect("add server trust anchor");
+    let config = ClientConfig::builder_with_provider(hybrid_provider())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 client profile")
+        .with_root_certificates(roots)
+        .with_client_auth_cert(
+            vec![
+                expired_identity.cert.der().clone(),
+                ca_certificate.der().clone(),
+            ],
+            key(&expired_identity),
+        ).expect("configure expired client chain");
+    let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+    let mut client = ClientConnection::new(Arc::new(config), server_name)
+        .expect("create TLS client with expired identity");
+    let mut stream = TcpStream::connect(address).expect("connect to TLS acceptor");
+    let client_result = complete_client(&mut client, &mut stream);
+    drop(stream);
+    let server_result = server.join().expect("join server");
+    assert!(client_result.is_err() || server_result.is_err(),
+        "mandatory mTLS must reject an expired client certificate");
+    assert!(server_result.is_err(),
+        "server must not expose workload identity from an expired client certificate");
+}
+
+#[test]
 fn real_hybrid_mtls_handshake_rejects_client_without_certificate() {
     let trusted_identity = rcgen::generate_simple_self_signed(vec![
         "payments.prod.workloads.example".to_owned(),
