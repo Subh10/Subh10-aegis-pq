@@ -54,7 +54,8 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 if [[ "$ready" != 1 ]]; then
-  echo "SPIRE Server did not become healthy; inspect $LAB_DIR/server.log" >&2
+  echo "SPIRE Server did not become healthy; server log follows:" >&2
+  cat "$LAB_DIR/server.log" >&2
   exit 1
 fi
 
