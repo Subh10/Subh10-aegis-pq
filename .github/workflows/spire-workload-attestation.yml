@@ -67,4 +67,5 @@ jobs:
             .spire-workload-attestation-lab/*.log
             .spire-workload-attestation-lab/*.pem
           if-no-files-found: ignore
+          include-hidden-files: true
           retention-days: 7
