@@ -24,6 +24,10 @@ LAB_DIR="${SPIRE_LAB_DIR:-$PWD/.spire-workload-attestation-lab}"
 mkdir -p "$LAB_DIR"
 LAB_DIR="$(cd "$LAB_DIR" && pwd)"
 chmod 700 "$LAB_DIR"
+if [[ -e "$LAB_DIR/conf" || -e "$LAB_DIR/server-data" || -e "$LAB_DIR/agent-data" ]]; then
+  echo "Lab state already exists at $LAB_DIR; choose a fresh SPIRE_LAB_DIR or remove the old lab after stopping its processes." >&2
+  exit 2
+fi
 cp -R "$SPIRE_HOME/conf" "$LAB_DIR/conf"
 mkdir -p "$LAB_DIR/server-data" "$LAB_DIR/agent-data" "$LAB_DIR/socket"
 # Use isolated state paths while preserving the release's sample configuration.
