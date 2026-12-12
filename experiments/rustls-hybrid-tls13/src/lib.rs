@@ -432,6 +432,10 @@ mod tests {
 #[cfg(test)]
 mod app_security;
 
+// Test-only DER-level X.509 SAN parsing boundary; does not validate TLS peers.
+#[cfg(test)]
+mod certificate_identity;
+
 
 // Test-only agent registry and tool authorization contract.
 #[cfg(test)]
