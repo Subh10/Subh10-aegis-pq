@@ -894,17 +894,44 @@ mod tests {
         let overlap_claim = repo.claim_one(&tenant_id, "rotation-overlap-worker", 60).await
             .expect("claim rotation-overlap intent").expect("rotation-overlap claim");
 
-        let mut register_v2 = pool.begin().await.expect("begin v2 registration during overlap");
-        set_tenant(&mut register_v2, &tenant_id).await.expect("set v2 registration tenant");
-        sqlx::query(
-            "INSERT INTO aegis_authority.workload_verifier_profiles (tenant_id,profile_id,profile_version,issuer_id,environment,trust_anchor_sha256,status,not_before,not_after,created_by) VALUES ($1,'test-profile',2,$2,'prod',$3,'active',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour','test-overlap-rotation')"
-        ).bind(&tenant_id).bind(&issuer_id).bind(anchor.to_vec())
-         .execute(&mut *register_v2).await.expect("register active v2 during overlap");
+        let registrar = crate::postgres_verifier_profile_repository::VerifiedRegistrarContext
+            ::from_verified_server_context(tenant_id.clone(), format!("human:rotation-registrar-{suffix}"))
+            .expect("verified rotation registrar");
+        let profile_repository =
+            crate::postgres_verifier_profile_repository::PostgresVerifierProfileRepository::new(pool.clone());
+        let registered_v2 = profile_repository.reserve_and_register(
+            &registrar,
+            &crate::postgres_verifier_profile_repository::NewVerifierProfile {
+                profile_id: "test-profile".into(),
+                issuer_id: issuer_id.clone(),
+                environment: "prod".into(),
+                trust_anchor_sha256: anchor,
+                not_before: chrono::Utc::now() - chrono::Duration::hours(1),
+                not_after: chrono::Utc::now() + chrono::Duration::hours(1),
+                reason_code: format!("rotation-overlap-{suffix}"),
+            },
+        ).await.expect("reserve and register verifier profile v2");
+        assert_eq!(registered_v2.profile_version, 2);
+
+        let lifecycle = crate::postgres_verifier_profile_lifecycle::PostgresVerifierProfileLifecycleRepository::new(pool.clone());
+        let lifecycle_context =
+            crate::postgres_verifier_profile_lifecycle::VerifiedProfileLifecycleContext
+                ::from_verified_server_context(
+                    tenant_id.clone(),
+                    format!("human:rotation-admin-{suffix}"),
+                    [
+                        crate::postgres_verifier_profile_lifecycle::ProfileLifecycleAction::Activate,
+                    ],
+                ).expect("authorized rotation lifecycle context");
+        lifecycle.activate(
+            &lifecycle_context, "test-profile", 2, 1,
+            &format!("activate-rotation-v2-{suffix}"),
+            &format!("corr-activate-rotation-v2-{suffix}"),
+        ).await.expect("activate exact verifier profile v2");
 
         assert!(repo.begin_dispatch_with_authenticated_workload(&connection, &overlap_claim).await
             .expect("v1-pinned connection should remain valid during authorized overlap"),
-            "an active v1 connection must continue to resolve exact v1 while v2 is being registered");
-        register_v2.commit().await.expect("commit v2 registration");
+            "an active v1 connection must continue to resolve exact v1 while v2 is registered");
 
         let mut overlap_status_tx = pool.begin().await.expect("begin overlap status read");
         set_tenant(&mut overlap_status_tx, &tenant_id).await.expect("set overlap status tenant");
