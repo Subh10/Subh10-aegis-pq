@@ -158,10 +158,6 @@ fn real_hybrid_mtls_handshake_rejects_client_outside_pinned_trust_anchor() {
         "untrusted client certificate must not complete mandatory mTLS");
     assert!(server_result.is_err(),
         "server must reject a client chain outside its pinned trust anchor");
-    assert_ne!(
-        server_result,
-        Ok(("untrusted.prod.workloads.example".to_owned(), vec![0; 32])),
-    );
 }
 
 #[test]
