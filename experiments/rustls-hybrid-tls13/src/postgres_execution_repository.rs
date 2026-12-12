@@ -534,6 +534,35 @@ mod tests {
         Some(PgPoolOptions::new().max_connections(5).connect(&url).await.expect("connect disposable PostgreSQL"))
     }
 
+    // Claims one named fixture intent without allowing an older expired lease
+    // from another assertion in this integration test to be reclaimed first.
+    async fn claim_specific_for_test(
+        pool: &PgPool,
+        tenant_id: &str,
+        execution_id: Uuid,
+        worker_id: &str,
+    ) -> ClaimedExecution {
+        let mut tx = pool.begin().await.expect("begin targeted test lease");
+        set_tenant(&mut tx, tenant_id).await.expect("set targeted test lease tenant");
+        let token: i64 = sqlx::query_scalar(
+            "UPDATE aegis_authority.tool_execution_intents
+             SET status='leased', lease_owner=$3,
+                 lease_expires_at=clock_timestamp()+interval '60 seconds',
+                 fencing_token=fencing_token+1, updated_at=clock_timestamp()
+             WHERE tenant_id=$1 AND execution_id=$2 AND status='pending'
+             RETURNING fencing_token"
+        ).bind(tenant_id).bind(execution_id).bind(worker_id)
+         .fetch_one(&mut *tx).await.expect("claim exact pending test intent");
+        sqlx::query(
+            "INSERT INTO aegis_authority.tool_execution_lease_events
+             (event_id,tenant_id,execution_id,fencing_token,lease_owner,event_type)
+             VALUES ($1,$2,$3,$4,$5,'acquired')"
+        ).bind(Uuid::new_v4()).bind(tenant_id).bind(execution_id).bind(token).bind(worker_id)
+         .execute(&mut *tx).await.expect("record targeted test lease event");
+        tx.commit().await.expect("commit targeted test lease");
+        ClaimedExecution { execution_id, fencing_token: token, lease_owner: worker_id.to_owned() }
+    }
+
     #[tokio::test]
     async fn legacy_dispatch_rejects_service_principal_without_database_access() {
         let pool = PgPoolOptions::new()
@@ -1576,11 +1605,10 @@ mod tests {
                 intent: serde_json::json!({"resource":"app:crm"}),
             },
         ).await.expect("create intent for revoked verifier-profile test");
-        let profile_revoked_claim = repository.claim_one(
-            &tenant_id, "e2e-worker-profile-revoked", 60,
-        ).await.expect("claim revoked-profile intent")
-         .expect("one revoked-profile intent claimed");
-        assert_eq!(profile_revoked_intent.execution_id, profile_revoked_claim.execution_id);
+        let profile_revoked_claim = claim_specific_for_test(
+            &pool, &tenant_id, profile_revoked_intent.execution_id,
+            "e2e-worker-profile-revoked",
+        ).await;
         assert!(
             !repository.begin_dispatch_with_authenticated_workload(
                 &profile_test_connection, &profile_revoked_claim,
