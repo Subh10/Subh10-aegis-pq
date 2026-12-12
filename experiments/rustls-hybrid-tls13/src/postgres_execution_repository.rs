@@ -1532,6 +1532,64 @@ mod tests {
         );
         // The positive control ends at the durable dispatching transition; no provider is called.
 
+        // A persisted intent whose resource no longer falls within its grant
+        // must fail closed at dispatch, even after the intent was authorized
+        // and leased. Restore the exact authorized resource for a positive control.
+        let resource_scope_execution = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(),
+                grant_id: grant_id.clone(),
+                operation_id: "list".into(),
+                resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-resource-scope-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-resource-scope-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create in-scope resource execution");
+        let resource_scope_claim = claim_specific_for_test(
+            &pool, &tenant_id, resource_scope_execution.execution_id, "e2e-resource-scope-worker",
+        ).await;
+        let mut drift_resource = pool.begin().await.expect("begin resource-scope drift");
+        set_tenant(&mut drift_resource, &tenant_id).await.expect("set resource-scope tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.tool_execution_intents
+             SET intent=jsonb_set(intent,'{resource}', to_jsonb('app:payroll'::text)),updated_at=clock_timestamp()
+             WHERE tenant_id=$1 AND execution_id=$2 AND status='leased'"
+        ).bind(&tenant_id).bind(resource_scope_execution.execution_id)
+         .execute(&mut *drift_resource).await.expect("move persisted intent outside grant resource scope");
+        drift_resource.commit().await.expect("commit resource-scope drift");
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &resource_scope_claim,
+            ).await.expect("out-of-scope resource must be denied"),
+            "dispatch must be denied when the persisted resource is outside the grant scope"
+        );
+        let mut resource_denial_status_tx = pool.begin().await.expect("begin resource denial status read");
+        set_tenant(&mut resource_denial_status_tx, &tenant_id).await.expect("set resource denial tenant");
+        let resource_denial_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(resource_scope_execution.execution_id)
+         .fetch_one(&mut *resource_denial_status_tx).await.expect("read resource denial status");
+        resource_denial_status_tx.commit().await.expect("commit resource denial status read");
+        assert_eq!(resource_denial_status, "leased", "resource-scope denial must preserve leased state");
+
+        let mut restore_resource = pool.begin().await.expect("begin authorized resource restore");
+        set_tenant(&mut restore_resource, &tenant_id).await.expect("set resource restore tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.tool_execution_intents
+             SET intent=jsonb_set(intent,'{resource}', to_jsonb('app:crm'::text)),updated_at=clock_timestamp()
+             WHERE tenant_id=$1 AND execution_id=$2 AND status='leased'"
+        ).bind(&tenant_id).bind(resource_scope_execution.execution_id)
+         .execute(&mut *restore_resource).await.expect("restore authorized resource scope");
+        restore_resource.commit().await.expect("commit authorized resource restore");
+        assert!(
+            repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &resource_scope_claim,
+            ).await.expect("in-scope resource should pass dispatch gate"),
+            "the exact resource authorized by the grant should pass the durable dispatch gate"
+        );
+        // Positive control stops at the dispatching state; no provider transport is invoked.
         let created = repository.create_intent(
             &principal,
             &NewExecutionIntent {
