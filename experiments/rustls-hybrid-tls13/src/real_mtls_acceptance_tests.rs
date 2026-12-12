@@ -1,0 +1,176 @@
+//! Real rustls TLS 1.3 hybrid mandatory-mTLS acceptance tests.
+//!
+//! These tests exercise certificates obtained from completed server-side
+//! handshakes. They are lab tests and do not establish production PKI readiness.
+
+use std::{io, net::{TcpListener, TcpStream}, sync::Arc, thread};
+
+use rustls::{
+    ClientConfig, ClientConnection, RootCertStore,
+    crypto::aws_lc_rs,
+    pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName},
+};
+use crate::authenticated_workload_connection::{ConnectionReject, WorkloadTlsAcceptor};
+
+fn hybrid_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    let mut provider = aws_lc_rs::default_provider();
+    provider.kx_groups = vec![aws_lc_rs::kx_group::X25519MLKEM768];
+    Arc::new(provider)
+}
+
+fn key(identity: &rcgen::CertifiedKey) -> PrivateKeyDer<'static> {
+    PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(identity.key_pair.serialize_der()))
+}
+
+fn client_config(
+    server_certificate: CertificateDer<'static>,
+    client_certificate: CertificateDer<'static>,
+    client_key: PrivateKeyDer<'static>,
+    provider: Arc<rustls::crypto::CryptoProvider>,
+) -> ClientConfig {
+    let mut roots = RootCertStore::empty();
+    roots.add(server_certificate).expect("add server trust anchor");
+    ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 client profile")
+        .with_root_certificates(roots)
+        .with_client_auth_cert(vec![client_certificate], client_key)
+        .expect("configure mandatory client identity")
+}
+
+fn complete_client(
+    connection: &mut ClientConnection,
+    stream: &mut TcpStream,
+) -> io::Result<()> {
+    while connection.is_handshaking() {
+        connection.complete_io(stream)?;
+    }
+    Ok(())
+}
+
+fn acceptor(
+    client_trust_anchor: CertificateDer<'static>,
+    server_identity: &rcgen::CertifiedKey,
+) -> WorkloadTlsAcceptor {
+    WorkloadTlsAcceptor::new(
+        "prod-workloads".into(),
+        1,
+        "tenant-a".into(),
+        "prod".into(),
+        client_trust_anchor,
+        vec![server_identity.cert.der().clone()],
+        key(server_identity),
+        hybrid_provider(),
+    ).expect("construct pinned mandatory-mTLS acceptor")
+}
+
+#[test]
+fn real_hybrid_mtls_handshake_extracts_identity_from_authenticated_peer() {
+    let client_identity = rcgen::generate_simple_self_signed(vec![
+        "payments.prod.workloads.example".to_owned(),
+    ]).expect("generate client certificate");
+    let server_identity = rcgen::generate_simple_self_signed(vec![
+        "localhost".to_owned(),
+    ]).expect("generate server certificate");
+
+    let client_certificate = client_identity.cert.der().clone();
+    let server_certificate = server_identity.cert.der().clone();
+    let acceptor = acceptor(client_certificate.clone(), &server_identity);
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind TLS listener");
+    let address = listener.local_addr().expect("listener address");
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept client");
+        let mut connection = acceptor.accept().expect("create acceptor-owned connection");
+        while connection.is_handshaking() {
+            connection.complete_io(&mut stream).expect("complete server handshake");
+        }
+        assert_eq!(connection.validate_hybrid_mtls(), Ok(()));
+        connection.peer_identity()
+    });
+
+    let config = client_config(
+        server_certificate,
+        client_certificate,
+        key(&client_identity),
+        hybrid_provider(),
+    );
+    let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+    let mut client = ClientConnection::new(Arc::new(config), server_name)
+        .expect("create TLS client");
+    let mut stream = TcpStream::connect(address).expect("connect to TLS acceptor");
+    complete_client(&mut client, &mut stream).expect("complete client handshake");
+
+    let (dns_name, fingerprint) = server.join().expect("join server");
+    assert_eq!(dns_name, "payments.prod.workloads.example");
+    assert_eq!(fingerprint.len(), 32);
+    assert_eq!(
+        client.negotiated_key_exchange_group().expect("hybrid group").name(),
+        rustls::NamedGroup::X25519MLKEM768,
+    );
+}
+
+#[test]
+fn real_hybrid_mtls_handshake_rejects_client_outside_pinned_trust_anchor() {
+    let trusted_identity = rcgen::generate_simple_self_signed(vec![
+        "trusted.prod.workloads.example".to_owned(),
+    ]).expect("generate trusted client certificate");
+    let untrusted_identity = rcgen::generate_simple_self_signed(vec![
+        "untrusted.prod.workloads.example".to_owned(),
+    ]).expect("generate untrusted client certificate");
+    let server_identity = rcgen::generate_simple_self_signed(vec![
+        "localhost".to_owned(),
+    ]).expect("generate server certificate");
+
+    let acceptor = acceptor(
+        trusted_identity.cert.der().clone(),
+        &server_identity,
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind TLS listener");
+    let address = listener.local_addr().expect("listener address");
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept client");
+        let mut connection = acceptor.accept().expect("create acceptor-owned connection");
+        while connection.is_handshaking() {
+            if let Err(error) = connection.complete_io(&mut stream) {
+                return Err(error);
+            }
+        }
+        connection.peer_identity().map_err(|_| {
+            io::Error::new(io::ErrorKind::PermissionDenied, "unexpected peer identity")
+        })
+    });
+
+    let config = client_config(
+        server_identity.cert.der().clone(),
+        untrusted_identity.cert.der().clone(),
+        key(&untrusted_identity),
+        hybrid_provider(),
+    );
+    let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+    let mut client = ClientConnection::new(Arc::new(config), server_name)
+        .expect("create TLS client");
+    let mut stream = TcpStream::connect(address).expect("connect to TLS acceptor");
+    let client_result = complete_client(&mut client, &mut stream);
+    drop(stream);
+    let server_result = server.join().expect("join server");
+    assert!(client_result.is_err() || server_result.is_err(),
+        "untrusted client certificate must not complete mandatory mTLS");
+    assert!(server_result.is_err(),
+        "server must reject a client chain outside its pinned trust anchor");
+    assert_ne!(
+        server_result,
+        Ok(("untrusted.prod.workloads.example".to_owned(), vec![0; 32])),
+    );
+}
+
+#[test]
+fn identity_is_unavailable_before_handshake_completion() {
+    let identity = rcgen::generate_simple_self_signed(vec!["payments.prod.workloads.example".to_owned()])
+        .expect("generate client certificate");
+    let server_identity = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
+        .expect("generate server certificate");
+    let acceptor = acceptor(identity.cert.der().clone(), &server_identity);
+    let connection = acceptor.accept().expect("create pending connection");
+    assert_eq!(connection.validate_hybrid_mtls(), Err(ConnectionReject::HandshakeIncomplete));
+}
