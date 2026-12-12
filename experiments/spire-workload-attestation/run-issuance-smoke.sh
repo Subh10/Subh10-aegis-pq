@@ -92,7 +92,7 @@ UID_SELECTOR="$(id -u)"
 "$SERVER" entry create -socketPath "$LAB_DIR/socket/server.sock" \
   -parentID spiffe://example.org/agent/aegis-lab \
   -spiffeID spiffe://example.org/workload/aegis-prototype \
-  -selector "unix:uid:$UID_SELECTOR" \\
+  -selector "unix:uid:$UID_SELECTOR" \
   -x509SVIDTTL 30s
 
 "$AGENT" api fetch x509 -socketPath "$LAB_DIR/socket/agent.sock" -write "$LAB_DIR"
