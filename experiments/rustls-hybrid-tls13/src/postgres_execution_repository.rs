@@ -1430,6 +1430,58 @@ mod tests {
         ).bind(&tenant_id).bind(unknown_intent.execution_id)
         .fetch_one(&pool).await.expect("read denied execution state");
         assert_eq!(denied_state, "leased", "denial must leave intent leased and must not dispatch");
+        // Independently revoke the exact verifier profile bound to this already-
+        // authenticated connection while issuer and leaf registrations remain active.
+        // The dispatch gate must revalidate the immutable profile version in PostgreSQL.
+        let mut revoke_profile = pool.begin().await.expect("begin verifier-profile revocation");
+        set_tenant(&mut revoke_profile, &tenant_id).await.expect("set verifier-profile revocation tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_verifier_profiles SET status='revoked',revoked_at=clock_timestamp(),updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id=$2 AND profile_version=1 AND environment='prod'"
+        ).bind(&tenant_id).bind(&profile_id)
+         .execute(&mut *revoke_profile).await.expect("revoke exact verifier profile");
+        revoke_profile.commit().await.expect("commit verifier-profile revocation");
+
+        let profile_revoked_intent = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(),
+                grant_id: grant_id.clone(),
+                operation_id: "list".into(),
+                resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-revoked-profile-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-revoked-profile-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create intent for revoked verifier-profile test");
+        let profile_revoked_claim = repository.claim_one(&tenant_id, "e2e-worker-profile-revoked", 60).await
+            .expect("claim revoked-profile intent").expect("one revoked-profile intent claimed");
+        assert_eq!(profile_revoked_intent.execution_id, profile_revoked_claim.execution_id);
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &profile_revoked_claim,
+            ).await.expect("revoked verifier profile must deny dispatch"),
+            "revoking the exact verifier profile must deny dispatch on a connection authenticated under that profile"
+        );
+        let mut profile_status_tx = pool.begin().await.expect("begin revoked-profile status read");
+        set_tenant(&mut profile_status_tx, &tenant_id).await.expect("set revoked-profile status tenant");
+        let profile_denied_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(profile_revoked_intent.execution_id)
+         .fetch_one(&mut *profile_status_tx).await.expect("read revoked-profile execution status");
+        profile_status_tx.commit().await.expect("commit revoked-profile status read");
+        assert_eq!(profile_denied_status, "leased", "verifier-profile revocation denial must not cross into dispatching");
+
+        // Restore only the disposable fixture row so issuer and certificate
+        // revocation are independently exercised below. This is not a supported
+        // production reactivation path; lifecycle policy remains revoke-terminal.
+        let mut restore_profile = pool.begin().await.expect("begin verifier-profile fixture reset");
+        set_tenant(&mut restore_profile, &tenant_id).await.expect("set verifier-profile fixture reset tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_verifier_profiles SET status='active',revoked_at=NULL,updated_at=clock_timestamp(),row_version=row_version+1 WHERE tenant_id=$1 AND profile_id=$2 AND profile_version=1 AND environment='prod'"
+        ).bind(&tenant_id).bind(&profile_id)
+         .execute(&mut *restore_profile).await.expect("restore profile for isolated downstream revocation tests");
+        restore_profile.commit().await.expect("commit verifier-profile fixture reset");
+
         // Independently revoke the registered issuer while the workload
         // certificate itself remains active. This proves issuer status is
         // rechecked at the database dispatch gate for an already-authenticated
