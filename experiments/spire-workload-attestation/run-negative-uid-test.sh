@@ -4,13 +4,12 @@ set -euo pipefail
 : "${SPIRE_HOME:?Set SPIRE_HOME to the extracted SPIRE 1.16.0 release directory}"
 : "${SPIRE_LAB_DIR:?Set SPIRE_LAB_DIR to the running lab directory}"
 AGENT="$(cd "$SPIRE_HOME" && pwd)/bin/spire-agent"
-SOCKET="$SPIRE_LAB_DIR/socket/agent.sock"
+SOCKET="/tmp/spire-workload-attestation-agent.sock"
 command -v sudo >/dev/null || { echo "sudo is required for the distinct-UID negative test" >&2; exit 2; }
 [[ -S "$SOCKET" ]] || { echo "Agent Workload API socket not found: $SOCKET" >&2; exit 2; }
 
 # Permit the unprivileged test process to connect; SPIRE must still deny it
 # because its Unix UID has no matching registration entry.
-chmod 0711 "$SPIRE_LAB_DIR" "$SPIRE_LAB_DIR/socket"
 chmod 0666 "$SOCKET"
 OUT="$(mktemp -d)"
 chmod 0777 "$OUT"
