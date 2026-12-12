@@ -1688,6 +1688,60 @@ mod tests {
          .execute(&mut *restore_registration).await.expect("restore registration window for isolated subsequent cases");
         restore_registration.commit().await.expect("commit workload registration fixture reset");
 
+        // A production-authenticated workload must not invoke an agent whose
+        // durable service binding has been moved to a different environment.
+        // Keep the TLS peer, certificate, issuer, agent and grant otherwise valid.
+        let environment_mismatch_intent = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(),
+                grant_id: grant_id.clone(),
+                operation_id: "list".into(),
+                resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-environment-mismatch-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-environment-mismatch-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create intent before invocation environment mismatch");
+        let environment_mismatch_claim = claim_specific_for_test(
+            &pool, &tenant_id, environment_mismatch_intent.execution_id,
+            "e2e-worker-environment-mismatch",
+        ).await;
+        let mut move_binding_environment = pool.begin().await.expect("begin invocation environment mismatch");
+        set_tenant(&mut move_binding_environment, &tenant_id).await.expect("set invocation environment mismatch tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.agent_invocation_bindings
+             SET environment='staging'
+             WHERE tenant_id=$1 AND agent_id=$2 AND principal_type='service'
+               AND subject_id=$3 AND environment='prod' AND revoked_at IS NULL"
+        ).bind(&tenant_id).bind(&agent_id).bind(&principal.subject_id)
+         .execute(&mut *move_binding_environment).await.expect("move exact invocation binding to staging");
+        move_binding_environment.commit().await.expect("commit invocation environment mismatch");
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &environment_mismatch_claim,
+            ).await.expect("environment-mismatched invocation binding must deny dispatch"),
+            "a prod-authenticated workload must not dispatch through a staging-only invocation binding"
+        );
+        let mut environment_mismatch_status_tx = pool.begin().await.expect("begin environment-mismatch status read");
+        set_tenant(&mut environment_mismatch_status_tx, &tenant_id).await.expect("set environment-mismatch status tenant");
+        let environment_mismatch_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(environment_mismatch_intent.execution_id)
+         .fetch_one(&mut *environment_mismatch_status_tx).await.expect("read environment-mismatch execution status");
+        environment_mismatch_status_tx.commit().await.expect("commit environment-mismatch status read");
+        assert_eq!(environment_mismatch_status, "leased", "environment-mismatch denial must not cross into dispatching");
+        let mut restore_binding_environment = pool.begin().await.expect("begin invocation environment fixture reset");
+        set_tenant(&mut restore_binding_environment, &tenant_id).await.expect("set invocation environment fixture reset tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.agent_invocation_bindings
+             SET environment='prod'
+             WHERE tenant_id=$1 AND agent_id=$2 AND principal_type='service'
+               AND subject_id=$3 AND environment='staging' AND revoked_at IS NULL"
+        ).bind(&tenant_id).bind(&agent_id).bind(&principal.subject_id)
+         .execute(&mut *restore_binding_environment).await.expect("restore exact invocation binding environment");
+        restore_binding_environment.commit().await.expect("commit invocation environment fixture reset");
+
         // Independently revoke the registered issuer while the workload
         // certificate itself remains active. This proves issuer status is
         // rechecked at the database dispatch gate for an already-authenticated
