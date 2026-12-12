@@ -171,3 +171,48 @@ fn identity_is_unavailable_before_handshake_completion() {
     let connection = acceptor.accept().expect("create pending connection");
     assert_eq!(connection.validate_hybrid_mtls(), Err(ConnectionReject::HandshakeIncomplete));
 }
+
+#[test]
+fn real_hybrid_mtls_handshake_rejects_client_without_certificate() {
+    let trusted_identity = rcgen::generate_simple_self_signed(vec![
+        "payments.prod.workloads.example".to_owned(),
+    ]).expect("generate trusted client certificate");
+    let server_identity = rcgen::generate_simple_self_signed(vec![
+        "localhost".to_owned(),
+    ]).expect("generate server certificate");
+
+    let acceptor = acceptor(trusted_identity.cert.der().clone(), &server_identity);
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind TLS listener");
+    let address = listener.local_addr().expect("listener address");
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept client");
+        let mut connection = acceptor.accept().expect("create acceptor-owned connection");
+        while connection.is_handshaking() {
+            if let Err(error) = connection.complete_io(&mut stream) {
+                return Err(error);
+            }
+        }
+        connection.peer_identity().map_err(|_| {
+            io::Error::new(io::ErrorKind::PermissionDenied, "client certificate required")
+        })
+    });
+
+    let mut roots = RootCertStore::empty();
+    roots.add(server_identity.cert.der().clone()).expect("add server trust anchor");
+    let config = ClientConfig::builder_with_provider(hybrid_provider())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3 client profile")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let server_name = ServerName::try_from("localhost".to_owned()).expect("server name");
+    let mut client = ClientConnection::new(Arc::new(config), server_name)
+        .expect("create TLS client without client identity");
+    let mut stream = TcpStream::connect(address).expect("connect to TLS acceptor");
+    let client_result = complete_client(&mut client, &mut stream);
+    drop(stream);
+    let server_result = server.join().expect("join server");
+    assert!(client_result.is_err() || server_result.is_err(),
+        "mandatory mTLS must reject a client without a certificate");
+    assert!(server_result.is_err(),
+        "server must not expose an identity without a client certificate");
+}
