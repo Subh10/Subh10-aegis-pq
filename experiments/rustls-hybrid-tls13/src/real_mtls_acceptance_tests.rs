@@ -101,7 +101,8 @@ fn real_hybrid_mtls_handshake_extracts_identity_from_authenticated_peer() {
     let mut stream = TcpStream::connect(address).expect("connect to TLS acceptor");
     complete_client(&mut client, &mut stream).expect("complete client handshake");
 
-    let (dns_name, fingerprint) = server.join().expect("join server");
+    let (dns_name, fingerprint) = server.join().expect("join server")
+        .expect("authenticated peer identity");
     assert_eq!(dns_name, "payments.prod.workloads.example");
     assert_eq!(fingerprint.len(), 32);
     assert_eq!(
