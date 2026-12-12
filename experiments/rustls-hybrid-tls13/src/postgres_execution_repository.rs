@@ -1635,6 +1635,59 @@ mod tests {
         assert_eq!(profile_denied_status, "leased", "verifier-profile revocation denial must not cross into dispatching");
 
 
+        // An already-authenticated workload must also be denied when its
+        // durable certificate registration window expires before dispatch.
+        // The leaf certificate and issuer remain valid; only the registration
+        // validity window is expired for this isolated assertion.
+        let expired_registration_intent = repository.create_intent(
+            &principal,
+            &NewExecutionIntent {
+                agent_id: agent_id.clone(),
+                grant_id: grant_id.clone(),
+                operation_id: "list".into(),
+                resource_id: "app:crm".into(),
+                idempotency_key: format!("e2e-expired-registration-{suffix}"),
+                request_digest: Sha256::digest(format!("e2e-expired-registration-request-{suffix}").as_bytes()).into(),
+                intent: serde_json::json!({"resource":"app:crm"}),
+            },
+        ).await.expect("create intent before workload registration expiry");
+        let expired_registration_claim = claim_specific_for_test(
+            &pool, &tenant_id, expired_registration_intent.execution_id,
+            "e2e-worker-expired-registration",
+        ).await;
+        let mut expire_registration = pool.begin().await.expect("begin workload registration expiry");
+        set_tenant(&mut expire_registration, &tenant_id).await.expect("set workload registration expiry tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_certificates
+             SET registration_not_after=clock_timestamp()-interval '1 second',updated_at=clock_timestamp()
+             WHERE tenant_id=$1 AND certificate_id=$2 AND status='active'"
+        ).bind(&tenant_id).bind(&certificate_id)
+         .execute(&mut *expire_registration).await.expect("expire exact workload registration window");
+        expire_registration.commit().await.expect("commit workload registration expiry");
+        assert!(
+            !repository.begin_dispatch_with_authenticated_workload(
+                &authenticated_connection, &expired_registration_claim,
+            ).await.expect("expired workload registration must deny dispatch"),
+            "an expired durable workload registration must deny dispatch on an already-authenticated connection"
+        );
+        let mut expired_registration_status_tx = pool.begin().await.expect("begin expired-registration status read");
+        set_tenant(&mut expired_registration_status_tx, &tenant_id).await.expect("set expired-registration status tenant");
+        let expired_registration_status: String = sqlx::query_scalar(
+            "SELECT status FROM aegis_authority.tool_execution_intents WHERE tenant_id=$1 AND execution_id=$2"
+        ).bind(&tenant_id).bind(expired_registration_intent.execution_id)
+         .fetch_one(&mut *expired_registration_status_tx).await.expect("read expired-registration execution status");
+        expired_registration_status_tx.commit().await.expect("commit expired-registration status read");
+        assert_eq!(expired_registration_status, "leased", "registration-expiry denial must not cross into dispatching");
+        let mut restore_registration = pool.begin().await.expect("begin workload registration fixture reset");
+        set_tenant(&mut restore_registration, &tenant_id).await.expect("set workload registration fixture reset tenant");
+        sqlx::query(
+            "UPDATE aegis_authority.workload_certificates
+             SET registration_not_after=clock_timestamp()+interval '1 hour',updated_at=clock_timestamp()
+             WHERE tenant_id=$1 AND certificate_id=$2 AND status='active'"
+        ).bind(&tenant_id).bind(&certificate_id)
+         .execute(&mut *restore_registration).await.expect("restore registration window for isolated subsequent cases");
+        restore_registration.commit().await.expect("commit workload registration fixture reset");
+
         // Independently revoke the registered issuer while the workload
         // certificate itself remains active. This proves issuer status is
         // rechecked at the database dispatch gate for an already-authenticated
